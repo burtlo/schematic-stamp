@@ -229,8 +229,9 @@ current tick highlighted; click a step to go to it.
 **Every block has an id.** Each block that carries, makes or reacts to a signal (dust, torches, repeaters, lamps,
 pistons, levers…) is numbered per kind from the saved schematic: `lamp#1`, `lamp#2`, `dust#3`, shown as *Lamp #2*.
 Numbers go in reading order: bottom layer first, then north to south, then west to east. They don't change during
-the replay. A named port keeps its name (*Lamp L1*) and shows its block id beside it, so in the night light the
-middle lamp, which is not a port, is still *Lamp #2*.
+the replay. A port's block is always shown by its port name (*Lamp L1*, tagged *output*), never by its number,
+so in the night light the lamps read *Lamp L1* to *Lamp L3*, while the dust, which has no ports, reads *Dust #1*
+to *Dust #3*. A block that is not a port keeps its number (*Lamp #2*).
 
 **One selection everywhere.** Click a block in the 3D view, on the map, in the Blocks list, or on a replay pill. It is
 - outlined in yellow in the 3D view, with a tag hanging off its top corner naming it ("Lamp L1") and giving its state at the current tick;

@@ -2,7 +2,7 @@
  * Every block a circuit is made of gets one identity the whole debugger uses: an id like `lamp#2` and a label like
  * "Lamp #2". Blocks are numbered per kind in reading order of the saved schematic (bottom layer first, then north to
  * south, then west to east), so a block keeps its number through the whole replay. Named ports (L1, D) keep their
- * names; the block under a port has its id as well.
+ * names: a port's block is labelled by its port ("Lamp L1"), never "Lamp #1", though it keeps its id underneath.
  */
 import type { Port } from "./benchDebug";
 import type { MapSize, StateAt } from "./benchMap";
@@ -74,7 +74,8 @@ export function blockIds(size: MapSize, stateAt: StateAt, ports: Port[]): BlockI
         const n = (counts.get(kind) ?? 0) + 1;
         counts.set(kind, n);
         const id = `${kind}#${n}`;
-        out.push({ id, label: idLabel(id)!, kind, x, y, z, state, port });
+        const label = port ? `${idLabel(id)!.replace(/ #\d+$/, "")} ${port.name}` : idLabel(id)!;
+        out.push({ id, label, kind, x, y, z, state, port });
       }
     }
   }

@@ -23,12 +23,12 @@ const ports: Port[] = [
 const ids = blockIds({ width: 4, height: 2, length: 1 }, (x, y, z) => blocks[`${x},${y},${z}`], ports);
 
 describe("block ids", () => {
-  it("numbers every lamp, including the one that is not a port", () => {
+  it("numbers every lamp, and labels a port's lamp by its port", () => {
     const lamps = ids.filter((b) => b.kind === "lamp");
     assert.deepEqual(lamps.map((b) => [b.id, b.label, b.x, b.port?.name]), [
-      ["lamp#1", "Lamp #1", 1, "L1"],
+      ["lamp#1", "Lamp L1", 1, "L1"],
       ["lamp#2", "Lamp #2", 2, undefined],
-      ["lamp#3", "Lamp #3", 3, "L3"],
+      ["lamp#3", "Lamp L3", 3, "L3"],
     ]);
   });
 

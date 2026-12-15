@@ -197,10 +197,13 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
       const port = portAtCell(cell);
       return `${port ? portLabel(port) : id?.label ?? `${cell.x},${cell.y},${cell.z}`} · ${cell.prop}`;
     }
-    if (circuit?.ports.some((p) => p.name === name) || idLabel(name)) return nameLabel(circuit, name);
+    if (idLabel(name)) return idName(name);
+    if (circuit?.ports.some((p) => p.name === name)) return nameLabel(circuit, name);
     const id = cell && idMap().get(cellKey(cell.x, cell.y, cell.z));
     return id ? `${id.label} “${name}”` : name;
   };
+  /** A block id's label: its port's ("Lamp L1") when it is one, else "Lamp #2". */
+  const idName = (id: string): string => ids().find((b) => b.id === id)?.label ?? idLabel(id) ?? id;
   /** Whether a daylight detector port is inverted in the schematic (on at night). */
   const inverted = (name: string) => {
     const p = portOf(name);
@@ -444,7 +447,7 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
   }
 
   function signalLabel(signal: Signal): string {
-    return signal.group === "Selected" ? (idLabel(signal.name) ?? signal.name) : label(signal.name);
+    return signal.group === "Selected" ? idName(signal.name) : label(signal.name);
   }
 
   /** Builds the timeline: a ruler, the test's events, then each signal group. Keeps the scroll where it was. */
@@ -642,8 +645,8 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
     const id = idOf(block);
     const now = (run?.traced ? run.stateAt(block.x, block.y, block.z, tick) : undefined) ?? block.state;
     const port = portAtCell(block);
-    return `<b>${esc(id ? id.label : blockWord(block.state))}</b>${port ? ` <span class="bench-chip ${port.kind}">${esc(portLabel(port))}</span>` : ""}
-      <span class="bench-meta">at ${block.x},${block.y},${block.z}${id ? ` · id ${esc(id.id)}` : ""}</span>
+    return `<b>${esc(id ? id.label : port ? portLabel(port) : blockWord(block.state))}</b>${port ? ` <span class="bench-chip ${port.kind}">${port.kind}</span>` : ""}
+      <span class="bench-meta">at ${block.x},${block.y},${block.z}${id && !port ? ` · id ${esc(id.id)}` : ""}</span>
       <span class="bench-state${stateValue(now) > 0 ? " on" : ""}">${esc(stateWords(now))}</span>`;
   }
 
@@ -677,7 +680,7 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
       <h4>Blocks <span class="bench-meta">${ids().length}</span></h4>
       <ul class="bench-blocks">${ids().map((b) => {
         const now = (run?.traced ? run.stateAt(b.x, b.y, b.z, tick) : undefined) ?? b.state;
-        return `<li class="${isSelected(b) ? "selected" : ""}">${selectButton(b, `<b>${esc(b.label)}</b>${b.port ? ` <span class="bench-chip ${b.port.kind}">${esc(b.port.name)}</span>` : ""}`)}
+        return `<li class="${isSelected(b) ? "selected" : ""}">${selectButton(b, `<b>${esc(b.label)}</b>${b.port ? ` <span class="bench-chip ${b.port.kind}">${b.port.kind}</span>` : ""}`)}
           <span class="bench-state${stateValue(now) > 0 ? " on" : ""}">${esc(stateWords(now))}</span>
           <span class="bench-meta">${b.x},${b.y},${b.z}</span></li>`;
       }).join("")}</ul>`;
