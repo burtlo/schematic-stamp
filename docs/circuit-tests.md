@@ -187,7 +187,9 @@ current tick highlighted; click a step to go to it.
    stay in the workspace you are in. Afterwards each row shows the tick it ran at, and each EXPECT ✓ (green) or ✗
    (red); click the tick to see it in the Debugger. Green and red only ever mean a result. Editing a test clears its
    results until it runs again.
-3. **Debugger.** The replay of the last run is on the left, as a timeline like a logic analyzer's:
+3. **Debugger.** While you debug, the stamp's right column turns into a **Debug** panel holding the map and the
+   inspector (the shopping list, settings and block info come back with **Exit debug**). That leaves the whole dock to
+   the replay of the last run, as a timeline like a logic analyzer's:
    - one row per signal, grouped as **Inputs**, **Outputs**, **Watches** and the **Selected** block, with its value
      at the playhead beside its name. On/off blocks draw as a high or low line, redstone power as steps from 0 to 15,
      other numbers (a repeater's delay, a composter's level) as labelled steps. Hover an edge or a step for its tick
@@ -208,7 +210,7 @@ current tick highlighted; click a step to go to it.
    The timeline uses what the bench already records (every block's state changes, the outputs' and watches' readings
    and the step log), so it needs no extra instrumentation.
 
-   The **map** sits beside the timeline and draws one layer from above (north at the top) as redstone symbols,
+   The **map**, at the top of the Debug panel, draws one layer from above (north at the top) as redstone symbols,
    live at the playhead:
    - pick the layer with its number (1 is the bottom), step with ▾ ▴, or show **all** of them; selecting a block
      elsewhere turns the map to its layer, and its layer's number is underlined;
@@ -219,7 +221,7 @@ current tick highlighted; click a step to go to it.
      under the map);
    - click a block to select it everywhere (3D view, inspector, timeline row), right-click it for watch and pause
      actions;
-   - ▸ folds the map to a strip so the timeline gets the width; **◂ Map** brings it back.
+   - click **Map** (or **Inspector**) to fold that section away; the choice is remembered.
 
    Keys: `,` `.` step, `[` `]` previous and next point, `Home` `End` the start and the end, `P` plays.
 4. **Save** (in the Test Builder or the toolbar) writes the file.
@@ -240,7 +242,7 @@ selected in all of them:
 Selecting never switches workspace, and **Esc** clears it. The selection card shows the block's id, its port if it
 has one, where it is, and its state at the replay's tick ("lit", "power 11", "delay 2, locked").
 
-**Watching and pausing** happens on the selected block, in the Debugger's inspector on the right.
+**Watching and pausing** happens on the selected block, in the inspector in the Debug panel on the right.
 
 - Select a block (3D view, map, timeline or the Blocks list). The inspector shows its id, where it is, its state now,
   its state before its last change and the tick it changed (click it to go there).

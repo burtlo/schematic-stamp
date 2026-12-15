@@ -328,7 +328,7 @@ async function viewStamp(stamp: Stamp): Promise<void> {
     const focus = schematicFocus(next.mesh);
     camera.setFit(focus.center, focus.extent);
     setStatus("");
-    void bench?.show(stamp);
+    void bench?.show({ id: stamp.id, schem: stamp.schem, title: stamp.name });
     if (import.meta.env.DEV) {
       loadTimings.push({ id: stamp.id, ms: Math.round(performance.now() - started), ...lastLoadPhases });
       if (loadTimings.length > 2000) loadTimings.shift();
@@ -425,6 +425,7 @@ async function main(): Promise<void> {
       assetsReady = await loadMcAssets(String(Date.now()));
       refreshAppearance();
     },
+    sideHost: () => document.querySelector<HTMLElement>(".hud-col-right"),
     onDock: (height) => {
       dockHeight = height;
       centreAboveDock();

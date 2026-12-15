@@ -89,13 +89,15 @@ export type BenchHooks = {
   reloadAssets: () => Promise<void>;
   /** The open schematic as saved: its size and the block at a cell. */
   schematic: () => { size: MapSize; stateAt: StateAt } | null;
+  /** Where the Debug side panel goes (the right column), so the dock below keeps its width for the timeline. */
+  sideHost: () => HTMLElement | null;
   /** The dock's height in pixels from the bottom of the window (0 when hidden), so the 3D view can centre above it. */
   onDock: (height: number) => void;
 };
 
 export type BenchPanel = {
   /** Loads the stamp's test file and last bench run; shows the panel's toolbar when there is either. */
-  show: (stamp: { id: string; schem: string }) => Promise<void>;
+  show: (stamp: { id: string; schem: string; title?: string }) => Promise<void>;
   hide: () => void;
   /** True while the panel waits for a block to be clicked in the view. */
   picking: () => boolean;
@@ -124,6 +126,12 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
   panel.hidden = true;
   panel.setAttribute("aria-label", "Circuit debugger");
   parent.append(panel);
+  /** The Debug side panel: the map and the inspector, in the right column while debugging. */
+  const side = document.createElement("aside");
+  side.className = "bench-side";
+  side.hidden = true;
+  side.setAttribute("aria-label", "Debug");
+  let stampTitle = "";
 
   let run: BenchRun | null = null;
   let circuit: CircuitFile | null = null;
@@ -171,6 +179,7 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
   let loadToken = 0;
   let help = localStorage.getItem("bench-help") !== "hidden";
   let showMap = localStorage.getItem("bench-map") !== "hidden";
+  let showInspector = localStorage.getItem("bench-inspector") !== "hidden";
   /** The map layer shown, or -1 for every layer. */
   let mapLayer = Number(localStorage.getItem("bench-map-layer") ?? 0);
 
@@ -333,18 +342,18 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
   }
 
   /**
-   * The map beside the timeline: one layer at a time (or all), seen from above, live at the replay's tick, with the
-   * selected block, inputs, outputs, watched blocks and pause points marked. Folds to a strip to give the timeline room.
+   * The map in the Debug side panel: one layer at a time (or all), seen from above, live at the replay's tick, with the
+   * selected block, inputs, outputs, watched blocks and pause points marked. Folds to its heading.
    */
   function mapHtml(): string {
     const schem = hooks.schematic();
     if (!schem || !circuit) return "";
-    if (!showMap) return `<button type="button" class="bench-map-fold" data-act="map-toggle" title="Show the map" aria-label="Show the map">◂ Map</button>`;
+    if (!showMap) return `<div class="bench-map-head"><button type="button" class="bench-side-fold" data-act="map-toggle" aria-expanded="false" title="Show the map">▸ <b>Map</b></button></div>`;
     const layers = mapLayerList();
     if (mapLayer >= 0 && !layers.includes(mapLayer)) mapLayer = layers[0] ?? 0;
     const at: StateAt = (x, y, z) => (run?.traced ? run.stateAt(x, y, z, tick) : undefined) ?? schem.stateAt(x, y, z);
     const shown = mapLayer < 0 ? layers : [mapLayer];
-    const cell = Math.max(14, Math.min(34, Math.floor(250 / Math.max(schem.size.width, schem.size.length))));
+    const cell = Math.max(14, Math.min(34, Math.floor(300 / Math.max(schem.size.width, schem.size.length))));
     const { watched, breaks } = debugCells();
     const drawn = mapLayers(schem.size, at, circuit.ports, cell, {
       ids: idMap(),
@@ -359,14 +368,13 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
       const has = picked && picked.y === y;
       return `<button type="button" data-act="map-layer" data-layer="${y}" aria-pressed="${mapLayer === y}" title="Layer ${layerName(y)}${has ? " (the selected block is here)" : ""}"${has ? ' class="has-picked"' : ""}>${y + 1}</button>`;
     }).join("");
-    return `<div class="bench-map-head"><b>Map</b>
+    return `<div class="bench-map-head"><button type="button" class="bench-side-fold" data-act="map-toggle" aria-expanded="true" title="Fold the map away">▾ <b>Map</b></button>
         <span class="bench-map-layers" role="group" aria-label="Layer">
           <button type="button" data-act="map-layer" data-layer="${layers[Math.max(0, index - 1)] ?? 0}" ${index > 0 ? "" : "disabled"} aria-label="Layer below">▾</button>
           ${tabs}
           <button type="button" data-act="map-layer" data-layer="${layers[index + 1] ?? layers[layers.length - 1]}" ${index >= 0 && index < layers.length - 1 ? "" : "disabled"} aria-label="Layer above">▴</button>
           <button type="button" data-act="map-layer" data-layer="-1" aria-pressed="${mapLayer < 0}" title="Every layer">all</button>
-        </span>
-        <button type="button" class="bench-x" data-act="map-toggle" title="Fold the map away" aria-label="Fold the map">▸</button></div>
+        </span></div>
       <div class="bench-map">${drawn.map((l) => `<figure><figcaption>Layer ${layerName(l.y)} <span class="bench-meta">of ${layers.length}, from above, north up</span></figcaption>${l.svg}</figure>`).join("")}</div>
       <p class="bench-map-key"><span class="k-sel"></span>selected <span class="k-in"></span>input <span class="k-out"></span>output <span class="k-watch"></span>watched <span class="k-break"></span>pause point</p>`;
   }
@@ -415,10 +423,7 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
           <button type="button" data-act="zoom-in" aria-label="Zoom in">+</button>
         </span>
       </div>
-      <div class="bench-scope${showMap ? "" : " map-folded"}">
-        <div class="wave"></div>
-        <div class="bench-map-wrap">${mapHtml()}</div>
-      </div>
+      <div class="bench-scope"><div class="wave"></div></div>
       <p class="bench-step"></p>
       <div class="bench-script-wrap"></div>
       <details class="bench-events"><summary>All events (${run.marks.length})</summary><ol class="bench-marks">${run.marks
@@ -755,7 +760,40 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
 
   /** The Debugger workspace: the replay on the left, what to watch and pause on at the right. */
   function debuggerHtml(): string {
-    return `<div class="bench-debugger"><div class="bench-replay">${replayHtml()}</div><aside class="bench-inspector">${inspectorHtml()}</aside></div>`;
+    return `<div class="bench-debugger"><div class="bench-replay">${replayHtml()}</div></div>`;
+  }
+
+  /**
+   * The Debug side panel in the right column while debugging: the map, then the inspector (selected block, ports,
+   * watches, pause points, blocks). It stands in for the shopping list and block info, which come back on leaving.
+   */
+  function sideHtml(): string {
+    return `<header class="bench-side-head"><div><h2>Debug</h2><p class="meta">${esc(stampTitle || stampId)}</p></div>
+        <button type="button" data-act="close" title="Stop debugging: back to the shopping list and the schematic as saved">Exit debug</button></header>
+      <div class="bench-side-body bench-body">
+        <section class="bench-map-wrap">${mapHtml()}</section>
+        <section class="bench-inspect">
+          <div class="bench-map-head"><button type="button" class="bench-side-fold" data-act="inspector-toggle" aria-expanded="${showInspector}" title="${showInspector ? "Fold" : "Show"} the inspector">${showInspector ? "▾" : "▸"} <b>Inspector</b></button></div>
+          ${showInspector ? `<div class="bench-inspector">${inspectorHtml()}</div>` : ""}
+        </section>
+      </div>`;
+  }
+
+  /** Shows the Debug side panel while debugging, in the right column in place of the stamp's lists. */
+  function renderSide(): void {
+    const host = hooks.sideHost();
+    const on = open && !panel.hidden && Boolean(circuit || run) && Boolean(host);
+    if (host && side.parentElement !== host) host.append(side);
+    document.body.classList.toggle("bench-debugging", on);
+    side.hidden = !on;
+    if (!on) {
+      side.innerHTML = "";
+      return;
+    }
+    const body = side.querySelector(".bench-side-body");
+    const top = body?.scrollTop ?? 0;
+    side.innerHTML = sideHtml();
+    side.querySelector(".bench-side-body")!.scrollTop = top;
   }
 
   /** The circuit's inputs and outputs by name, with watch and pause buttons. */
@@ -1042,6 +1080,7 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
       ${shown ? `<div class="bench-body">${helpHtml()}${tab === "debug" ? debuggerHtml() : testHtml()}</div>
       ${output ? `<details class="bench-output"><summary>Bench output</summary><pre>${esc(output)}</pre></details>` : ""}` : ""}`;
     reportDock();
+    renderSide();
     if (shown && tab === "debug") drawWave();
     update();
   }
@@ -1112,7 +1151,7 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
     }
     const script = panel.querySelector(".bench-script-wrap");
     if (script) script.innerHTML = scriptHtml();
-    const map = panel.querySelector(".bench-map-wrap");
+    const map = side.querySelector(".bench-map-wrap");
     if (map) map.innerHTML = mapHtml();
     refreshInspector();
   }
@@ -1124,7 +1163,7 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
    * playing, and never under a field being edited.
    */
   function refreshInspector(): void {
-    const aside = panel.querySelector<HTMLElement>(".bench-inspector");
+    const aside = side.querySelector<HTMLElement>(".bench-inspector");
     if (!aside) return;
     const focus = document.activeElement;
     if (focus && aside.contains(focus) && /^(INPUT|SELECT|TEXTAREA)$/.test(focus.tagName)) return;
@@ -1136,10 +1175,8 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
     }
     inspectorAt = performance.now();
     const open = [...aside.querySelectorAll<HTMLDetailsElement>("details[open]")].map((d) => d.closest<HTMLElement>("[data-bp]")?.dataset.bp);
-    const top = aside.scrollTop;
     aside.innerHTML = inspectorHtml();
     for (const i of open) aside.querySelector<HTMLDetailsElement>(`[data-bp="${i}"] details`)?.setAttribute("open", "");
-    aside.scrollTop = top;
   }
 
   /** The name for a cell: its port's, else an existing watch's, else a new watch. */
@@ -1322,8 +1359,12 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
       case "map-toggle":
         showMap = !showMap;
         localStorage.setItem("bench-map", showMap ? "shown" : "hidden");
-        panel.querySelector(".bench-scope")?.classList.toggle("map-folded", !showMap);
-        render();
+        renderSide();
+        return;
+      case "inspector-toggle":
+        showInspector = !showInspector;
+        localStorage.setItem("bench-inspector", showInspector ? "shown" : "hidden");
+        renderSide();
         return;
       case "save":
         void save();
@@ -1725,7 +1766,7 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
     }
   });
 
-  panel.addEventListener("contextmenu", (event) => {
+  for (const root of [panel, side]) root.addEventListener("contextmenu", (event) => {
     const cell = (event.target as Element).closest<HTMLElement | SVGGElement>(".map-cell, [data-act=select][data-x]");
     if (!cell) return;
     event.preventDefault();
@@ -1747,7 +1788,7 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
     }
   }, true);
 
-  panel.addEventListener("click", (event) => {
+  for (const root of [panel, side]) root.addEventListener("click", (event) => {
     const cell = (event.target as Element).closest<SVGGElement>(".map-cell");
     if (cell) {
       const [x, y, z] = ["x", "y", "z"].map((k) => Number(cell.dataset[k]));
@@ -1758,7 +1799,7 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
     if (!el || el.tagName === "INPUT" || el.tagName === "SELECT") return;
     act(el.dataset.act!, el);
   });
-  panel.addEventListener("change", (event) => {
+  for (const root of [panel, side]) root.addEventListener("change", (event) => {
     const el = event.target as HTMLElement;
     if (!el.dataset.act || el.dataset.act === "scrub" || el.hasAttribute("data-keep")) return;
     act(el.dataset.act, el);
@@ -1809,7 +1850,7 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
     clearDrop();
     panel.querySelectorAll(".dragging").forEach((n) => n.classList.remove("dragging"));
   });
-  panel.addEventListener("input", (event) => {
+  for (const root of [panel, side]) root.addEventListener("input", (event) => {
     const el = event.target as HTMLElement;
     if (el.dataset.act === "scrub" || el.dataset.act === "tb-name" || el.dataset.act === "tb-description") act(el.dataset.act, el);
   });
@@ -1837,6 +1878,7 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
     async show(stamp) {
       const token = ++loadToken;
       stampId = stamp.id;
+      stampTitle = stamp.title ?? "";
       const [foundRun, foundCircuit, available] = await Promise.all([
         loadBenchRun(stamp.id),
         loadCircuit(stamp.schem),
@@ -1862,6 +1904,7 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
       recompute();
       panel.hidden = !run && !circuit;
       render();
+      renderSide();
       if (panel.hidden) hooks.onDock(0);
     },
     hide() {
@@ -1871,6 +1914,7 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
       run = null;
       circuit = null;
       panel.hidden = true;
+      renderSide();
       hooks.onCells([]);
       hooks.onSelect(null);
       hooks.onDock(0);

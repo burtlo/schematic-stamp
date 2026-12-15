@@ -1592,3 +1592,25 @@ span.tb-result { cursor: default; }
 .tb-k.set { color: rgb(var(--tb-set)); }
 .tb-k.wait { color: rgb(var(--tb-wait)); }
 .tb-k.expect { color: rgb(var(--tb-expect)); }
+
+/* Debug mode: the map and inspector take the right column in place of the stamp's lists, so the dock is all timeline. */
+body.bench-debugging .hud-col-right > .hud-materials,
+body.bench-debugging .hud-col-right > .hud-info { display: none; }
+.bench-side {
+  flex: 1 1 0; min-height: 0; display: flex; flex-direction: column;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 4px 20px rgba(var(--shadow-rgb), 0.5);
+  font-size: 0.78rem; color: var(--text);
+}
+.bench-side[hidden] { display: none; }
+.bench-side-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; padding: 0.5rem 0.75rem; border-bottom: 1px solid var(--line); }
+.bench-side-head h2 { margin: 0; font-size: 1rem; color: var(--gold, var(--accent)); }
+.bench-side-head .meta { margin: 0; color: var(--muted); }
+.bench-side-body { flex: 1 1 0; min-height: 0; overflow: auto; }
+.bench-side .bench-map-wrap, .bench-side .bench-inspect { border-bottom: 1px solid var(--line); }
+.bench-side .bench-map-head { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 5px 10px; background: var(--panel); }
+.bench-side .bench-map { flex-direction: column; flex-wrap: nowrap; }
+.bench-side .bench-side-fold { background: none; border: 0; padding: 0; color: var(--text); font: inherit; cursor: pointer; }
+.bench-side .bench-side-fold b { font-size: 0.78rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--gold, var(--accent)); }
+.bench-side .bench-inspector { border-left: 0; }
+.bench-debugger { grid-template-columns: minmax(0, 1fr); }
+.bench-scope { grid-template-columns: minmax(0, 1fr); }
