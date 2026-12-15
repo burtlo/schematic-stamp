@@ -27,7 +27,7 @@ export type BenchReport = { circuits: BenchCircuit[] };
 /** A moment on the timeline: a breakpoint, a failure or the start of a test. */
 export type BenchMark = { tick: number; kind: "break" | "log" | "fail" | "test" | "input" | "output"; label: string };
 
-type Change = { tick: number; value: string };
+export type Change = { tick: number; value: string };
 
 function parseChanges(changes: string[]): Change[] {
   return changes.map((change) => {
@@ -129,6 +129,16 @@ export class BenchRun {
     return Number.isFinite(n) ? n : undefined;
   }
 
+  /** Every recorded state of the block at x,y,z, in tick order (empty if it was not traced). */
+  changesAt(x: number, y: number, z: number): Change[] {
+    return this.byCell.get(`${x},${y},${z}`) ?? [];
+  }
+
+  /** The bench's own reading of an output or watch over the run ("1", or "7 comparator[...]"), in tick order. */
+  lineChanges(name: string): Change[] {
+    return this.lines[name] ?? [];
+  }
+
   /** The traced block at x,y,z at the tick ("redstone_lamp[lit=true]", "air"), if it was traced. */
   stateAt(x: number, y: number, z: number, tick: number): string | undefined {
     const changes = this.byCell.get(`${x},${y},${z}`);
@@ -140,7 +150,7 @@ export class BenchRun {
     let test = "";
     for (const step of this.circuit.log ?? []) {
       if (step.tick >= tick) break;
-      if (step.step.startsWith("start ")) test = step.test;
+      if (step.step.startsWith("start ") && step.test) test = step.test;
     }
     return test;
   }

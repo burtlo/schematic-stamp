@@ -166,17 +166,26 @@ it.
    off*. A test with no check always passes, and the Test Builder says so.
 2. **▶ Run.** It plays the test picked in the toolbar (or all of them), then yours, in a real Minecraft server in the
    background (nothing in your own world changes). It takes 15–30 seconds. You stay in the workspace you are in.
-3. **Debugger.** The replay of the last run is on the left:
-   - ⏮ previous point (or the start), **−1** step back a tick, ▶ play, **+1** step forward a tick, ⏭ next point (or
-     the end). Play stops at a pause point or a failed check, like a debugger's continue;
-   - the points are the coloured marks: test starts (blue), input changes such as *Make it night* (green), output
-     changes such as *Lamp L1 turns on* (grey), pause points (orange), logpoints (purple) and failed checks (red, in
-     words: "Lamp L1 should be off but is on");
+3. **Debugger.** The replay of the last run is on the left, as a timeline like a logic analyzer's:
+   - one row per signal, grouped as **Inputs**, **Outputs**, **Watches** and the **Selected** block, with its value
+     at the playhead beside its name. On/off blocks draw as a high or low line, redstone power as steps from 0 to 15,
+     other numbers (a repeater's delay, a composter's level) as labelled steps. Hover an edge or a step for its tick
+     and state. Comparing where the edges fall shows propagation delays: in the repeater clock the dust powers at
+     tick 61, *Repeater #1* at 68, *Repeater #3* at 76 and *Repeater #4* at 84;
+   - the **Test** row shows what the test did at each tick: ▶ a test starts, ◆ it changes an input, ✓ a check passed,
+     ✗ a check failed (red, at the tick it failed, in words: "Lamp L1 should be off but is on"), ⏸ a pause point hit.
+     Click one to jump there;
+   - click or drag anywhere on the tracks to move the playhead; the 3D view, the map and the inspector follow it;
+   - controls: ⏮ start, ◂◆ previous event, **−1** previous tick, ▶ play/pause, **+1** next tick, ◆▸ next event,
+     ⏭ end, and the speed (¼× to 8×; 1× is the game's 20 ticks a second). Play stops at a pause point or a failed
+     check, like a debugger's continue. **−** / **Fit** / **+** (or Ctrl + wheel) zoom the timeline;
+   - the tick shows as *tick 76 / 259 · 3.80 s of 12.95 s*;
    - before the first test (tick 60) the bench has built the circuit and lets it settle. Every run starts at noon in
      clear weather, so a daylight detector reads the same each time;
-   - picking a test in the toolbar jumps to where it starts;
-   - the pills show each output and watch;
-   - the 3D view shows the blocks as the game had them.
+   - picking a test in the toolbar jumps to where it starts; *All events* below lists every mark in words.
+
+   The timeline uses what the bench already records (every block's state changes, the outputs' and watches' readings
+   and the step log), so it needs no extra instrumentation.
 
    The **map** below draws each layer from above (north at the top) as redstone symbols, live at the tick:
    - dust glows with its power;

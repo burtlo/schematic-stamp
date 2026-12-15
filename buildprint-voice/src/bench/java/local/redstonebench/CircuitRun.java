@@ -108,7 +108,7 @@ public final class CircuitRun {
 	 */
 	public void settle() {
 		steps.addFirst(wait(SETTLE_TICKS, "let the circuit settle"));
-		steps.addFirst(once("start at noon", () -> {
+		steps.addFirst(once("set noon and clear weather", () -> {
 			command("weather clear");
 			level.setRainLevel(0.0F);
 			level.setThunderLevel(0.0F);

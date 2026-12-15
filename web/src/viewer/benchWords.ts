@@ -152,7 +152,7 @@ export function logWords(line: string, circuit: CircuitFile | null, inverted: (n
   if (m) return stepWords({ press: m[1] }, circuit, inverted);
   if (line.startsWith("row ")) return `Check this row of the table: ${line.slice(4)}`;
   if (line === "let the circuit settle") return "Letting the circuit settle after it is built";
-  if (line === "start at noon") return "Setting the time to noon, clear weather, before settling";
+  if (line === "set noon and clear weather" || line === "start at noon") return "Setting the time to noon, clear weather, before settling";
   if (line.startsWith("start ")) return `Starting ${testWords(line.slice(6), circuit)}`;
   return line;
 }

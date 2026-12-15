@@ -26,6 +26,8 @@ import {
   type Test,
 } from "./benchDebug";
 import { type BlockId, blockIds, cellKey, idLabel } from "./benchIds";
+import { NAME_WIDTH, eventsSvg, rulerSvg, trackSvg } from "./benchTimeline";
+import { eventsOf, pointAt, signalsOf, type Signal, type SignalPoint, type TimelineEvent } from "./benchWaves";
 import { mapLayers, type MapSize, type StateAt } from "./benchMap";
 import {
   TRUTH_ROW_TICKS,
@@ -106,6 +108,12 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
   /** The test the toolbar runs and jumps to: its index in the file, or -1 for all of them. */
   let testPick = -1;
   let timer = 0;
+  /** Pixels per tick on the timeline; 0 fits the whole run in the width. */
+  let zoom = 0;
+  let pxPerTick = 1;
+  let speed = Number(localStorage.getItem("bench-speed")) || 1;
+  let signals: Signal[] = [];
+  let events: TimelineEvent[] = [];
   /** The selected block: one selection the inspector, map, 3D view, replay and Test Builder all show. */
   let picked: PickedBlock | null = null;
   let idCache: { stamp: string; list: BlockId[]; map: Map<string, BlockId> } = { stamp: "", list: [], map: new Map() };
@@ -158,7 +166,7 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
   }
 
   function stop(): void {
-    window.clearInterval(timer);
+    window.cancelAnimationFrame(timer);
     timer = 0;
   }
 
@@ -169,7 +177,10 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
     update();
   }
 
-  /** Plays the replay; like a debugger's continue, it stops at a pause point or a failed check. */
+  /**
+   * Plays the replay at the chosen speed (1× is the game's own 20 ticks a second). Like a debugger's continue, it
+   * stops at a pause point or a failed check. The view is redrawn once a frame, however many ticks that covers.
+   */
   function play(): void {
     if (!run) return;
     if (timer) {
@@ -178,20 +189,41 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
       return;
     }
     if (tick >= run.circuit.ticks) go(0);
-    const stops = new Set(run.marks.filter((m) => m.kind === "break" || m.kind === "fail").map((m) => m.tick));
-    timer = window.setInterval(() => {
-      if (!run || tick >= run.circuit.ticks) {
+    const stops = new Set([
+      ...run.marks.filter((m) => m.kind === "break" || m.kind === "fail").map((m) => m.tick),
+      ...events.filter((e) => e.kind === "check" && !e.ok).map((e) => e.tick),
+    ]);
+    let last = performance.now();
+    let carry = 0;
+    const frame = (now: number) => {
+      if (!run) return stop();
+      carry += ((now - last) / 1000) * 20 * speed;
+      last = now;
+      let next = tick;
+      while (carry >= 1 && next < run.circuit.ticks) {
+        carry -= 1;
+        next += 1;
+        if (stops.has(next)) {
+          stop();
+          go(next);
+          return;
+        }
+      }
+      if (next !== tick) go(next);
+      if (tick >= run.circuit.ticks) {
         stop();
         update();
         return;
       }
-      go(tick + 1);
-      if (stops.has(tick)) {
-        stop();
-        update();
-      }
-    }, 50);
+      timer = window.requestAnimationFrame(frame);
+    };
+    timer = window.requestAnimationFrame(frame);
     update();
+  }
+
+  /** Every tick worth jumping to: marks (tests, inputs, outputs, pause points, failures) and checks. */
+  function eventTicks(): number[] {
+    return [...new Set([...(run?.marks ?? []).map((m) => m.tick), ...events.map((e) => e.tick)])].sort((a, b) => a - b);
   }
 
   function lineHtml(name: string, value: number | undefined, state?: string): string {
@@ -199,11 +231,11 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
   }
 
   const HELP: Record<Tab, string> = {
-    debug: `<b>Debugger</b> replays the last time the circuit ran in Minecraft, one tick at a time (20 ticks is a second).
-      Drag the slider or press ▶: the 3D view and the map show every block as the game had it.
-      Controls: ⏮ previous point (or the start), −1 step back a tick, ▶ play, +1 step forward a tick, ⏭ next point (or the end).
-      Points are the coloured marks: a test starts (blue), the test changes an input, such as making it night (green), an output changes (grey), a pause point hits (orange) or a check failed (red).
-      On the right, <b>watch</b> a block to follow its value, or add a <b>pause point</b> ("pause when Lamp L1 turns on"). Pick blocks in the 3D view or on the map.`,
+    debug: `<b>Debugger</b> replays the last time the circuit ran in Minecraft as a timeline, like a logic analyzer.
+      Each row is a signal over time: on/off blocks as a high or low line, redstone power as steps from 0 to 15.
+      The <b>Test</b> row shows what the test did: ▶ a test starts, ◆ it changes an input, ✓ a check passed, ✗ a check failed.
+      Click or drag on the timeline to move the playhead: the 3D view, the map and the inspector follow it.
+      Ctrl + wheel zooms. Select a block (click its name, the 3D view or the map) to add its row and compare when things change.`,
     test: `<b>A test</b> is a short script the bench plays in a real Minecraft in the background (nothing in your world changes):
       1. set the inputs (flip a lever, make it night), 2. wait, 3. <b>check</b> the outputs.
       Press <b>Run</b> to try it (about 20 s) and watch it in the Debugger. When it does what you want, add it to the file and Save.`,
@@ -227,41 +259,126 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
       <div class="bench-map">${layers.map((l) => `<figure><figcaption>layer ${l.y + 1}${l.y === 0 ? " (bottom)" : ""}</figcaption>${l.svg}</figure>`).join("")}</div>`;
   }
 
+  const markWords = (m: BenchMark) =>
+    m.kind === "fail" ? failWords(m.label, circuit, inverted)
+      : m.kind === "input" ? logWords(m.label, circuit, inverted)
+        : m.kind === "test" ? `Starting ${testWords(m.label, circuit)}`
+          : m.kind === "output" ? m.label.split(",").map((kv) => { const [n, v] = kv.split("="); const w = words(n, Number(v)); return `${label(n)} ${/^(on|off)$/.test(w) ? "turns" : "is now"} ${w}`; }).join(", ")
+            : m.label;
+
+  /** A timeline event in words: "Starting Test 1: truth table", "Check: Lamp L1 is on ✓". */
+  function eventWords(e: TimelineEvent): string {
+    if (e.kind === "test") return `Starting ${testWords(e.test, circuit)}`;
+    if (e.kind === "fail") return failWords(e.step, circuit, inverted);
+    if (e.kind === "check") {
+      const failure = e.ok ? undefined : run?.circuit.failures.find((f) => f.tick === e.tick && (f.test ?? "") === e.test);
+      return failure ? failWords(failure.message, circuit, inverted) : `${stepLine(e.step, e.test)}: passed`;
+    }
+    if (e.kind === "input") return logWords(e.step, circuit, inverted);
+    return e.kind === "break" ? `Pause point: ${e.step}` : `Logpoint: ${e.step}`;
+  }
+
+  const SPEEDS = [0.25, 0.5, 1, 2, 4, 8];
+
   function replayHtml(): string {
     if (!run) {
       return `<p class="bench-hint">No bench run of this stamp yet. ${canRun ? "Press <b>▶ Run</b>." : "Run <code>npm run stamp -- test --trace " + esc(stampId) + "</code>, or open the viewer with <code>npm run dev</code> to run it from here."}</p>`;
     }
-    const c = run.circuit;
-    const markWords = (m: BenchMark) =>
-      m.kind === "fail" ? failWords(m.label, circuit, inverted)
-        : m.kind === "input" ? logWords(m.label, circuit, inverted)
-          : m.kind === "test" ? `Starting ${testWords(m.label, circuit)}`
-            : m.kind === "output" ? m.label.split(",").map((kv) => { const [n, v] = kv.split("="); const w = words(n, Number(v)); return `${label(n)} ${/^(on|off)$/.test(w) ? "turns" : "is now"} ${w}`; }).join(", ")
-              : m.label;
-    const notches = run.marks
-      .map((m) => `<span class="bench-notch ${m.kind}" style="left:${(m.tick / Math.max(1, c.ticks)) * 100}%" title="tick ${m.tick}: ${esc(markWords(m))}"></span>`)
-      .join("");
     return `
       ${run.traced ? "" : `<p class="bench-hint">This run has no block trace, so the view stays as saved. Run it again with a trace (▶ Run, or <code>stamp test --trace</code>).</p>`}
       <div class="bench-controls">
-        <button type="button" class="bench-tr" data-act="prev" title="Previous point, or the start ([ or Home)" aria-label="Previous point">⏮</button>
-        <button type="button" class="bench-tr" data-act="back" title="Step back one tick (,)" aria-label="Step back">−1</button>
-        <button type="button" class="bench-tr bench-play" data-act="play" title="Play or pause (P)" aria-label="Play">▶</button>
-        <button type="button" class="bench-tr" data-act="fwd" title="Step forward one tick (.)" aria-label="Step forward">+1</button>
-        <button type="button" class="bench-tr" data-act="next" title="Next point, or the end (] or End)" aria-label="Next point">⏭</button>
-        <div class="bench-track">
-          <input type="range" min="0" max="${c.ticks}" value="${tick}" aria-label="Tick" data-act="scrub">
-          <div class="bench-notches">${notches}</div>
-        </div>
+        <button type="button" class="bench-tr" data-act="start" title="Back to the start (Home)" aria-label="To the start">⏮</button>
+        <button type="button" class="bench-tr" data-act="prev" title="Previous event ([)" aria-label="Previous event">◂◆</button>
+        <button type="button" class="bench-tr" data-act="back" title="Previous tick (,)" aria-label="Previous tick">−1</button>
+        <button type="button" class="bench-tr bench-play" data-act="play" title="Play or pause (P); stops at pause points and failed checks" aria-label="Play">▶</button>
+        <button type="button" class="bench-tr" data-act="fwd" title="Next tick (.)" aria-label="Next tick">+1</button>
+        <button type="button" class="bench-tr" data-act="next" title="Next event (])" aria-label="Next event">◆▸</button>
+        <button type="button" class="bench-tr" data-act="end" title="To the end (End)" aria-label="To the end">⏭</button>
+        ${selectHtml("speed", SPEEDS.map(String), String(speed), `title="Playback speed: 1× is the game's 20 ticks a second" aria-label="Speed"`, SPEEDS.map((v) => `${v === 0.25 ? "¼" : v === 0.5 ? "½" : v}×`))}
         <span class="bench-tick"></span>
+        <span class="wave-zoom" title="Zoom the timeline (Ctrl + wheel over it)">
+          <button type="button" data-act="zoom-out" aria-label="Zoom out">−</button>
+          <button type="button" data-act="zoom-fit">Fit</button>
+          <button type="button" data-act="zoom-in" aria-label="Zoom in">+</button>
+        </span>
       </div>
+      <div class="wave"></div>
       <p class="bench-step"></p>
-      <div class="bench-script-wrap"></div>
-      <div class="bench-lines"></div>
-      <div class="bench-map-wrap">${mapHtml()}</div>
-      <ol class="bench-marks">${run.marks
+      <div class="bench-under">
+        <div class="bench-script-wrap"></div>
+        <div class="bench-map-wrap">${mapHtml()}</div>
+      </div>
+      <details class="bench-events"><summary>All events (${run.marks.length})</summary><ol class="bench-marks">${run.marks
         .map((m) => `<li><button type="button" class="${m.kind}" data-act="goto" data-tick="${m.tick}"><span>tick ${m.tick}</span> ${esc(markWords(m))}</button></li>`)
-        .join("")}</ol>`;
+        .join("")}</ol></details>`;
+  }
+
+  /** The words beside a signal's name for its value at the tick. */
+  function valueText(signal: Signal, point: SignalPoint | undefined): string {
+    if (!point) return "–";
+    if (signal.group === "Inputs" || signal.group === "Outputs") return words(signal.name, point.value);
+    if (signal.kind === "power") return point.value ? `power ${point.value}` : "off";
+    if (signal.kind === "number") return String(point.value);
+    return point.value > 0 ? "on" : "off";
+  }
+
+  function signalLabel(signal: Signal): string {
+    return signal.group === "Selected" ? (idLabel(signal.name) ?? signal.name) : label(signal.name);
+  }
+
+  /** Builds the timeline: a ruler, the test's events, then each signal group. Keeps the scroll where it was. */
+  function drawWave(): void {
+    const host = panel.querySelector<HTMLElement>(".wave");
+    if (!host || !run || !circuit) return;
+    const oldScroll = host.querySelector<HTMLElement>(".wave-scroll");
+    const keep = oldScroll ? [oldScroll.scrollLeft, oldScroll.scrollTop] : [0, 0];
+    signals = signalsOf(run, circuit, picked, (c) => idOf(c)?.id);
+    events = eventsOf(run);
+    const ticks = Math.max(1, run.circuit.ticks);
+    const fit = Math.max(100, host.clientWidth - NAME_WIDTH - 16) / ticks;
+    pxPerTick = zoom ? Math.max(fit, zoom) : fit;
+    const describe = (state: string, value: number) => (state ? stateWords(state) : String(value));
+    const rows: string[] = [
+      `<div class="wave-row wave-ruler-row"><div class="wave-name"><span class="bench-meta">tick</span></div><div class="wave-lane">${rulerSvg(ticks, pxPerTick)}</div></div>`,
+      `<div class="wave-row"><div class="wave-name"><b>Test</b> <span class="wave-val wave-test"></span></div><div class="wave-lane">${eventsSvg(events, ticks, pxPerTick, eventWords)}</div></div>`,
+    ];
+    let group = "";
+    for (const signal of signals) {
+      if (signal.group !== group) {
+        group = signal.group;
+        rows.push(`<div class="wave-group"><span>${group}</span></div>`);
+      }
+      const cell = signal.cell;
+      const name = `<b>${esc(signalLabel(signal))}</b> <span class="wave-val" data-key="${esc(signal.key)}"></span>`;
+      rows.push(`<div class="wave-row${cell && isSelected(cell) ? " selected" : ""}">${cell
+        ? `<button type="button" class="wave-name" data-act="select" data-x="${cell.x}" data-y="${cell.y}" data-z="${cell.z}" title="Select ${esc(signalLabel(signal))}">${name}</button>`
+        : `<div class="wave-name">${name}</div>`}<div class="wave-lane">${trackSvg(signal, ticks, pxPerTick, describe)}</div></div>`);
+    }
+    host.innerHTML = `<div class="wave-scroll"><div class="wave-inner" style="width:${NAME_WIDTH + ticks * pxPerTick}px">${rows.join("")}<div class="wave-head"></div></div></div>`;
+    const scroll = host.querySelector<HTMLElement>(".wave-scroll")!;
+    scroll.scrollLeft = keep[0];
+    scroll.scrollTop = keep[1];
+  }
+
+  /** Zooms the timeline by a factor, keeping the tick under the pointer (or the playhead) where it is. */
+  function zoomBy(factor: number, clientX?: number): void {
+    const scroll = panel.querySelector<HTMLElement>(".wave-scroll");
+    if (!scroll || !run) return;
+    const rect = scroll.getBoundingClientRect();
+    const anchor = clientX !== undefined ? clientX - rect.left - NAME_WIDTH : tick * pxPerTick - scroll.scrollLeft;
+    const anchorTick = (scroll.scrollLeft + anchor) / pxPerTick;
+    zoom = Math.min(80, pxPerTick * factor);
+    drawWave();
+    const fresh = panel.querySelector<HTMLElement>(".wave-scroll");
+    if (fresh) fresh.scrollLeft = anchorTick * pxPerTick - anchor;
+    update();
+  }
+
+  /** The tick under a pointer on the timeline. */
+  function tickAt(clientX: number): number | null {
+    const inner = panel.querySelector<HTMLElement>(".wave-inner");
+    if (!inner) return null;
+    return Math.round((clientX - inner.getBoundingClientRect().left - NAME_WIDTH) / pxPerTick);
   }
 
   function selectHtml(act: string, options: string[], value: string, attrs = "", labels?: string[]): string {
@@ -481,6 +598,20 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
     return steps.length ? `<ol class="bench-steps">${steps.map((st) => `<li>${esc(stepWords(st, circuit, inverted))}</li>`).join("")}</ol>` : `<p class="bench-meta">No steps.</p>`;
   }
 
+  /** A test by the name the bench logs it under ("test 1" for the first test when it has no name). */
+  function testNamed(name: string): Test | undefined {
+    const index = Number(name.match(/^test (\d+)$/)?.[1] ?? 0) - 1;
+    return index >= 0 ? circuit?.tests[index] : circuit?.tests.find((t) => t.name === name);
+  }
+
+  /** A logged step in words; a truth table row's check names the outputs it checks. */
+  function stepLine(step: string, testName: string): string {
+    const test = testNamed(testName);
+    if (!step.startsWith("row ") || !test?.truth) return logWords(step, circuit, inverted);
+    const row = truthRows({ ...(test.truth as Truth), rows: [step.slice(4)] }, circuit, inverted)[0];
+    return `Check: ${row.outputs}`;
+  }
+
   /** The running test's steps as the bench played them, with the ones done at this tick marked; click one to go there. */
   function scriptHtml(): string {
     if (!run) return "";
@@ -490,19 +621,16 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
     let name = "";
     for (const entry of log) {
       if (entry.tick > tick) break;
-      if (entry.step.startsWith("start ")) name = entry.test;
+      if (entry.step.startsWith("start ") && entry.test) name = entry.test;
     }
     const entries = log.filter((e) => e.test === name && !e.step.startsWith("start "));
     const at = Math.max(...entries.filter((e) => e.tick <= tick).map((e) => e.tick), -1);
-    const index = Number(name.match(/^test (\d+)$/)?.[1] ?? 0) - 1;
-    const test = index >= 0 ? circuit?.tests[index] : circuit?.tests.find((t) => t.name === name);
+    const test = testNamed(name);
     return `<div class="bench-script"><b>${esc(testWords(name, circuit))}</b>${test?.description ? ` <span class="bench-meta">${esc(test.description)}</span>` : ""}
       <ol>${entries.map((e) => `<li class="${e.tick === at ? "now" : e.tick < at ? "done" : ""}"><button type="button" data-act="goto" data-tick="${e.tick}"><span>tick ${e.tick}</span> ${esc(entryWords(e.step))}</button></li>`).join("")}</ol></div>`;
 
     function entryWords(step: string): string {
-      if (!step.startsWith("row ") || !test?.truth) return logWords(step, circuit, inverted);
-      const row = truthRows({ ...(test.truth as Truth), rows: [step.slice(4)] }, circuit, inverted)[0];
-      return `Check: ${row.outputs}`;
+      return stepLine(step, name);
     }
   }
 
@@ -541,6 +669,7 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
       ${shown ? `<div class="bench-body">${helpHtml()}${tab === "debug" ? debuggerHtml() : testHtml()}</div>
       ${output ? `<details class="bench-output"><summary>Bench output</summary><pre>${esc(output)}</pre></details>` : ""}` : ""}`;
     reportDock();
+    if (shown && tab === "debug") drawWave();
     update();
   }
 
@@ -568,12 +697,31 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
 
   function update(): void {
     if (!open) return;
-    const range = panel.querySelector<HTMLInputElement>('input[type="range"]');
-    if (range) range.value = String(tick);
+    const total = run?.circuit.ticks ?? 0;
     const tickLabel = panel.querySelector(".bench-tick");
-    if (tickLabel) tickLabel.textContent = `tick ${tick} · ${(tick / 20).toFixed(2)} s`;
+    if (tickLabel) tickLabel.textContent = `tick ${tick} / ${total} · ${(tick / 20).toFixed(2)} s of ${(total / 20).toFixed(2)} s`;
     const playButton = panel.querySelector(".bench-play");
     if (playButton) playButton.textContent = timer ? "❚❚" : "▶";
+    const head = panel.querySelector<HTMLElement>(".wave-head");
+    if (head) {
+      head.style.left = `${NAME_WIDTH + tick * pxPerTick}px`;
+      const scroll = panel.querySelector<HTMLElement>(".wave-scroll")!;
+      const x = tick * pxPerTick;
+      const view = scroll.clientWidth - NAME_WIDTH;
+      if (x < scroll.scrollLeft || x > scroll.scrollLeft + view) scroll.scrollLeft = Math.max(0, x - view * 0.2);
+    }
+    panel.querySelectorAll<HTMLElement>(".wave-val[data-key]").forEach((el) => {
+      const signal = signals.find((k) => k.key === el.dataset.key);
+      const point = signal && pointAt(signal, tick);
+      el.textContent = signal ? valueText(signal, point) : "–";
+      el.classList.toggle("on", (point?.value ?? 0) > 0);
+    });
+    const testVal = panel.querySelector(".wave-test");
+    if (testVal && run) {
+      const latest = [...events].reverse().find((e) => e.tick <= tick && (e.kind === "check" || e.kind === "fail"));
+      testVal.textContent = latest ? (latest.ok ? "✓ last check passed" : "✗ a check failed") : "";
+      testVal.classList.toggle("bad", Boolean(latest && !latest.ok));
+    }
     const step = panel.querySelector(".bench-step");
     if (step && run) {
       const first = run.marks.find((m) => m.kind === "test")?.tick;
@@ -584,32 +732,7 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
         step.textContent = rest.length ? `${testWords(test, circuit)}: ${logWords(rest.join(" · "), circuit, inverted)}` : logWords(test, circuit, inverted);
       }
     }
-    const lines = panel.querySelector(".bench-lines");
-    if (lines && run) {
-      const names = circuit ? [...circuit.ports.filter((p) => p.kind === "output").map((p) => p.name), ...(circuit.debug?.watch ?? []).map(watchName)] : [];
-      const pill = (n: string, cell: { x: number; y: number; z: number } | undefined, value: number | undefined) => {
-        const html = lineHtml(n, value, cell ? run!.stateAt(cell.x, cell.y, cell.z, tick) : undefined);
-        return cell ? selectButton(cell, html).replace('class="bench-select"', `class="bench-select${isSelected(cell) ? " selected" : ""}"`) : html;
-      };
-      const unique = [...new Set(names)];
-      const extra = picked && !unique.some((n) => { const c = cellOf(circuit!, n); return c && isSelected(c); }) ? picked : null;
-      const shown = circuit
-        ? [
-          ...unique.map((n) => pill(n, cellOf(circuit!, n), valueAt(run!, circuit!, n, tick))),
-          ...(extra ? [(() => {
-            const id = idOf(extra);
-            const now = run!.stateAt(extra.x, extra.y, extra.z, tick) ?? extra.state;
-            return selectButton(extra, `<span class="bench-line selected-only${stateValue(now) > 0 ? " on" : ""}" title="${esc(now)}"><b>${esc(id?.label ?? blockWord(extra.state))}</b> ${esc(stateWords(now))}</span>`)
-              .replace('class="bench-select"', 'class="bench-select selected"');
-          })()] : []),
-        ]
-        : run.linesAt(tick).map(({ name, value }) => {
-          const [number, ...state] = value.split(" ");
-          return lineHtml(name, number === "" ? undefined : Number(number), state.join(" "));
-        });
-      lines.innerHTML = shown.join("");
-    }
-    panel.querySelectorAll<HTMLButtonElement>("[data-tick]").forEach((b) => b.classList.toggle("here", Number(b.dataset.tick) === tick));
+    panel.querySelectorAll<HTMLButtonElement>("button[data-tick]").forEach((b) => b.classList.toggle("here", Number(b.dataset.tick) === tick));
     const now = panel.querySelector(".bench-now");
     if (now && run && circuit) {
       now.textContent = `${circuit.ports.filter((p) => p.kind === "output").map((p) => `${portLabel(p)} ${words(p.name, valueAt(run!, circuit!, p.name, tick))}`).join(", ")} (replay at tick ${tick})`;
@@ -755,18 +878,28 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
       case "prev":
       case "next": {
         stop();
-        const to = run?.nextMark(tick, what === "next" ? 1 : -1);
-        go(to ?? (what === "next" ? run?.circuit.ticks ?? tick : 0));
+        const ticks = eventTicks();
+        const to = what === "next" ? ticks.find((t) => t > tick) : [...ticks].reverse().find((t) => t < tick);
+        if (to !== undefined) go(to);
         return;
       }
+      case "speed":
+        speed = Number(val) || 1;
+        localStorage.setItem("bench-speed", String(speed));
+        return;
+      case "zoom-in":
+      case "zoom-out":
+        zoomBy(what === "zoom-in" ? 2 : 0.5);
+        return;
+      case "zoom-fit":
+        zoom = 0;
+        drawWave();
+        update();
+        return;
       case "start":
       case "end":
         stop();
         go(what === "start" ? 0 : run?.circuit.ticks ?? tick);
-        return;
-      case "scrub":
-        stop();
-        go(Number(val));
         return;
       case "goto":
         stop();
@@ -961,6 +1094,32 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
   }
 
   panel.addEventListener("pointerdown", (event) => {
+    const lane = (event.target as Element).closest(".wave-lane");
+    if (!lane || event.button !== 0 || (event.target as Element).closest(".wave-ev")) return;
+    event.preventDefault();
+    stop();
+    const at = tickAt(event.clientX);
+    if (at !== null) go(at);
+    document.body.classList.add("wave-scrubbing");
+    const move = (e: PointerEvent) => {
+      const t = tickAt(e.clientX);
+      if (t !== null && t !== tick) go(t);
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      document.body.classList.remove("wave-scrubbing");
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  });
+  panel.addEventListener("wheel", (event) => {
+    if (!(event.ctrlKey || event.metaKey) || !(event.target as Element).closest(".wave-scroll")) return;
+    event.preventDefault();
+    zoomBy(event.deltaY < 0 ? 1.25 : 0.8, event.clientX);
+  }, { passive: false });
+
+  panel.addEventListener("pointerdown", (event) => {
     if (!(event.target as Element).closest("[data-grip]")) return;
     event.preventDefault();
     const startY = event.clientY;
@@ -984,6 +1143,10 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
     if (panel.hidden) return;
     if (open && !collapsed) panel.style.height = `${Math.min(dockHeight, dockMax())}px`;
     reportDock();
+    if (!zoom && open && !collapsed && tab === "debug") {
+      drawWave();
+      update();
+    }
   });
 
   panel.addEventListener("click", (event) => {

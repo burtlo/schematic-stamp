@@ -1404,3 +1404,59 @@ body.bench-resizing canvas { pointer-events: none; }
 .bench-script li.done button { opacity: 0.55; }
 .bench-script li.now button { background: rgba(var(--accent-rgb), 0.2); font-weight: 600; }
 .bench-script li span { display: inline-block; min-width: 58px; opacity: 0.7; font-variant-numeric: tabular-nums; }
+
+/* The replay timeline: names and values on the left, signal tracks on the right, a playhead over both. */
+.wave { margin: 2px 10px 4px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.wave-scroll { overflow: auto; max-height: 240px; }
+.wave-inner { position: relative; }
+.wave-row { display: flex; align-items: stretch; border-bottom: 1px solid rgba(var(--fg-rgb), 0.06); }
+.wave-row.selected .wave-name { box-shadow: inset 3px 0 0 #ffd84a; background: color-mix(in srgb, var(--panel) 85%, #ffd84a); }
+.wave-name { position: sticky; left: 0; z-index: 3; flex: none; width: 190px; box-sizing: border-box; display: flex; align-items: center; gap: 6px;
+  padding: 0 8px; background: var(--panel); border: 0; border-right: 1px solid var(--line); color: var(--text); font: inherit; text-align: left; white-space: nowrap; overflow: hidden; }
+button.wave-name { cursor: pointer; }
+button.wave-name:hover b { text-decoration: underline; }
+.wave-name b { overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+.wave-val { margin-left: auto; padding: 0 5px; border-radius: 7px; border: 1px solid var(--line); font-size: 0.7rem; font-variant-numeric: tabular-nums; flex: none; }
+.wave-val.on { border-color: #ff5a4a; background: rgba(255, 70, 50, 0.22); }
+.wave-val:empty { display: none; }
+.wave-test { border-color: rgba(95, 211, 138, 0.6); }
+.wave-test.bad { border-color: #ff6b5e; background: rgba(255, 90, 80, 0.2); }
+.wave-lane { flex: none; cursor: crosshair; }
+.wave-group { position: sticky; left: 0; width: max-content; z-index: 3; padding: 3px 8px 1px; font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.05em; opacity: 0.7; background: var(--panel); }
+.wave-ruler-row { position: sticky; top: 0; z-index: 4; background: var(--panel); }
+.wave-ruler-row .wave-name { z-index: 5; }
+.wave-head { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #ffd84a; pointer-events: none; z-index: 2; box-shadow: 0 0 4px rgba(255, 216, 74, 0.7); }
+.wave svg { display: block; }
+.wave-tick { stroke: rgba(var(--fg-rgb), 0.45); }
+.wave-label { font-size: 9px; fill: var(--text); opacity: 0.7; }
+.wave-grid { stroke: rgba(var(--fg-rgb), 0.08); }
+.wave-line { fill: none; stroke-width: 1.6; stroke: #ffcd5a; }
+.wave-fill { fill: rgba(255, 205, 90, 0.16); }
+.group-inputs .wave-line { stroke: #6aa8ff; } .group-inputs .wave-fill { fill: rgba(106, 168, 255, 0.16); }
+.group-watches .wave-line { stroke: #ff5ad2; } .group-watches .wave-fill { fill: rgba(255, 90, 210, 0.14); }
+.group-selected .wave-line { stroke: #ffd84a; } .group-selected .wave-fill { fill: rgba(255, 216, 74, 0.14); }
+.wave-value { font-size: 9px; fill: var(--text); }
+.wave-hit { fill: transparent; }
+.wave-edge { stroke: transparent; stroke-width: 6; }
+.wave-ev { cursor: pointer; }
+.wave-ev-stem { stroke: rgba(var(--fg-rgb), 0.25); }
+.wave-ev-glyph { font-size: 11px; fill: var(--text); }
+.wave-ev-label { font-size: 9px; fill: var(--text); opacity: 0.8; }
+.wave-ev.test .wave-ev-glyph { fill: #6aa8ff; }
+.wave-ev.input .wave-ev-glyph { fill: #5fd38a; }
+.wave-ev.check.ok .wave-ev-glyph { fill: #5fd38a; }
+.wave-ev.check.bad .wave-ev-glyph, .wave-ev.fail .wave-ev-glyph { fill: #ff6b5e; font-weight: 700; font-size: 13px; }
+.wave-ev.check.bad .wave-ev-stem, .wave-ev.fail .wave-ev-stem { stroke: #ff6b5e; stroke-width: 2; }
+.wave-ev.break .wave-ev-glyph { fill: #f0b443; }
+.wave-ev.log .wave-ev-glyph { fill: #b48cff; }
+.wave-ev:hover .wave-ev-glyph { font-size: 14px; }
+.wave-zoom { display: inline-flex; gap: 2px; margin-left: auto; }
+.bench-body .wave-zoom button { height: 24px; min-width: 26px; padding: 0 6px; }
+.bench-controls select { height: 24px; }
+.bench-controls .bench-tick { min-width: 0; margin-left: 6px; }
+body.wave-scrubbing { cursor: ew-resize; user-select: none; }
+.bench-under { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4px; }
+@container (max-width: 760px) { .bench-under { grid-template-columns: 1fr; } }
+.bench-events summary { cursor: pointer; padding: 2px 10px; opacity: 0.8; }
+.bench-body .bench-script li button { height: auto; line-height: 1.35; }
+.bench-debugger { grid-template-columns: minmax(0, 1fr) minmax(240px, 300px); }
