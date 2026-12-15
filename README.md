@@ -74,7 +74,8 @@ See `buildprint-voice/README.md` for the voice companion and the redstone bench 
 
 A schematic can carry its own tests in a file beside it (`my-door.litematic` with `my-door.circuit.json`).
 `npm run stamp -- test` builds each one in a headless Minecraft server, drives its levers and buttons, and checks
-its outputs tick by tick. `npm run stamp -- circuit new <schematic>` writes a first test file. `docs/circuit-tests.md` has the
+its outputs tick by tick. A test file can also watch
+blocks and set breakpoints that snapshot the circuit. `npm run stamp -- circuit new <schematic>` writes a first test file. `docs/circuit-tests.md` has the
 format and `examples/redstone/` has worked examples.
 
 ## Checks
