@@ -155,21 +155,38 @@ what it does (a lamp, a piston). Each has a letter in the test file, and the deb
 The usual loop:
 
 A test without a name in the file is called by its number and kind: the night light's built-in test is *Test 1:
-truth table*. The Test Builder writes every test out at the top: a truth table as a table ("Set: Daylight detector D
-night. Then check: Lamp L1 on, Lamp L2 on, Lamp L3 on"), a step test as its steps. In the Debugger, the replay shows
-the running test's script under the step line, with the step at the current tick highlighted; click a step to go to
-it.
+truth table*. In the Debugger, the replay shows the running test's script under the step line, with the step at the
+current tick highlighted; click a step to go to it.
 
-1. **Test Builder.** Under *Write a new test*, add steps in order:
-   - change an input in words: turn *Lever A* on, make it *night*, press *Button B*, put 3 items in *Chest C*;
-   - wait some ticks (20 ticks is a second);
-   - check an output: *Lamp L1 should be on*. *All as the replay shows now* checks every output as the replay has it
-     at the tick you are on.
+1. **Test Builder.** The saved tests are listed at the left, each with its size, its planned length and ✓ or ✗ from
+   the last run. **+ New** starts a test; pick one to open it. Its **Name** and **Description** are at the top (typing
+   a name renames it), with **⧉ Duplicate** and **Delete**.
 
-   A block you pick shows at the top with the steps that suit it: a lamp offers *should be on / off*, a lever *on /
-   off*. A test with no check always passes, and the Test Builder says so.
-2. **▶ Run.** It plays the test picked in the toolbar (or all of them), then yours, in a real Minecraft server in the
-   background (nothing in your own world changes). It takes 15–30 seconds. You stay in the workspace you are in.
+   A test is a sequence of instructions, one row each, numbered and coloured by type:
+   - **SET** (blue) changes an input: turn *Lever A* on, make it *night*, put 3 items in *Chest C*, or switch the
+     row to *press* for a button. **+ input** changes another input at the same moment;
+   - **WAIT** (grey) lets ticks pass. Type ticks or seconds; each fills in the other (20 ticks is a second);
+   - **EXPECT** (purple) checks an output: *Lamp L1 is on*, or a power from 0 to 15 for dust. **+ output** checks
+     another at the same moment;
+   - **NOTE** writes a line in the log. Rarer steps (`changed`, `count`, `mark`…) show in words with their JSON,
+     editable in place.
+
+   Every row is edited where it is: pick another input or output, change a value or the ticks. Drag ⠿ to move a row
+   (or use ↑ ↓), ⧉ duplicates it and × deletes it. Hover between two rows and press **+** to insert a SET, WAIT,
+   EXPECT or note there; the buttons under the sequence add one at the end. With a block selected they offer
+   *+ SET* or *+ EXPECT* for it (any block can be checked, not just outputs: the test watches it), and after a run
+   *+ EXPECT outputs as at tick N* checks every output as the replay has it. Each row shows when it starts
+   (*+1.5 s*), and the summary above counts the instructions of each type and adds up the planned waits. A test
+   with no EXPECT always passes, and the builder says so.
+
+   A truth table shows as a table. **Edit as instructions** writes each row out as SET, WAIT, EXPECT, which the
+   bench plays exactly as it played the table. Instructions are saved in the bench's own format (`set`, `press`,
+   `run`, `expect`…), so tests written by hand or before the builder open and run unchanged.
+2. **▶ Run test** plays the open test in a real Minecraft server in the background (nothing in your own world
+   changes); **▶ Run** in the toolbar plays the test picked there, or all of them. It takes 15–30 seconds, and you
+   stay in the workspace you are in. Afterwards each row shows the tick it ran at, and each EXPECT ✓ (green) or ✗
+   (red); click the tick to see it in the Debugger. Green and red only ever mean a result. Editing a test clears its
+   results until it runs again.
 3. **Debugger.** The replay of the last run is on the left, as a timeline like a logic analyzer's:
    - one row per signal, grouped as **Inputs**, **Outputs**, **Watches** and the **Selected** block, with its value
      at the playhead beside its name. On/off blocks draw as a high or low line, redstone power as steps from 0 to 15,
@@ -205,7 +222,7 @@ it.
    - ▸ folds the map to a strip so the timeline gets the width; **◂ Map** brings it back.
 
    Keys: `,` `.` step, `[` `]` previous and next point, `Home` `End` the start and the end, `P` plays.
-4. **Add to the test file** in the Test Builder, then **Save**.
+4. **Save** (in the Test Builder or the toolbar) writes the file.
 
 **Every block has an id.** Each block that carries, makes or reacts to a signal (dust, torches, repeaters, lamps,
 pistons, levers…) is numbered per kind from the saved schematic: `lamp#1`, `lamp#2`, `dust#3`, shown as *Lamp #2*.
@@ -219,7 +236,7 @@ selected in all of them:
 - ringed on the map;
 - highlighted in the lists;
 - given a pill on the replay;
-- shown at the top of the Test Builder.
+- offered as *+ SET* or *+ EXPECT* in the Test Builder.
 Selecting never switches workspace, and **Esc** clears it. The selection card shows the block's id, its port if it
 has one, where it is, and its state at the replay's tick ("lit", "power 11", "delay 2, locked").
 
@@ -239,8 +256,8 @@ has one, where it is, and its state at the replay's tick ("lit", "power 11", "de
   how many times it hit (click to go to the first), and under *more* a name, one test only, some hits only (`2`,
   `2-4`) or *log only* (notes the values without stopping). *Pause on a failed check* makes ▶ play stop at a failed
   check too (on by default).
-- In the Test Builder, *should be on / off* works for any selected block, not just outputs: the test watches it and
-  the bench checks it.
+- In the Test Builder, *+ EXPECT* works for any selected block, not just outputs: the test watches it and the bench
+  checks it.
 - **▶ Run** records the blocks at each pause point.
 
 **Save** writes `schematic.circuit.json` with your tests, watches and pause points, and keeps the old file in

@@ -171,16 +171,35 @@ export function pointAt(signal: Signal, tick: number): SignalPoint | undefined {
  * The test's own events against the same timeline: tests starting, inputs changing, every check (passed or failed at
  * its tick), failures no check accounts for, and pause point and logpoint hits.
  */
+/**
+ * Whether the check logged as `step` failed. A failure names its check at the start of its message
+ * ("expect {"L2":1}: L2 should be 1 but is 0"), so two checks on one tick are told apart; a failure that names none of
+ * the steps logged at its tick counts against all of them.
+ */
+export function failedStep(
+  failures: { tick: number; test?: string; message: string }[],
+  log: { tick: number; step: string; test: string }[],
+  tick: number,
+  test: string,
+  step: string,
+): boolean {
+  const here = failures.filter((f) => f.tick === tick && (f.test ?? "") === test);
+  if (!here.length) return false;
+  const steps = log.filter((e) => e.tick === tick && e.test === test).map((e) => e.step);
+  return here.some((f) => f.message.startsWith(step) || !steps.some((s) => f.message.startsWith(s)));
+}
+
 export function eventsOf(run: BenchRun): TimelineEvent[] {
   const failures = run.circuit.failures;
-  const failedAt = (tick: number, test: string) => failures.some((f) => f.tick === tick && (f.test ?? "") === test);
+  const log = run.circuit.log ?? [];
+  const failedAt = (tick: number, test: string, step: string) => failedStep(failures, log, tick, test, step);
   const events: TimelineEvent[] = [];
   const checked = new Set<number>();
-  for (const e of run.circuit.log ?? []) {
+  for (const e of log) {
     if (e.step.startsWith("start ") && e.test) events.push({ tick: e.tick, kind: "test", step: e.step, test: e.test });
     else if (/^(set|press|bump) /.test(e.step)) events.push({ tick: e.tick, kind: "input", step: e.step, test: e.test });
     else if (/^(expect|row|changed|count) /.test(e.step)) {
-      const ok = !failedAt(e.tick, e.test);
+      const ok = !failedAt(e.tick, e.test, e.step);
       if (!ok) checked.add(e.tick);
       events.push({ tick: e.tick, kind: "check", step: e.step, test: e.test, ok });
     }

@@ -21,7 +21,6 @@ import {
   type CircuitFile,
   type Hit,
   type Op,
-  type Port,
   type Step,
   type Test,
   CONDITIONS,
@@ -34,8 +33,29 @@ import {
 } from "./benchDebug";
 import { type BlockId, blockIds, cellKey, idLabel } from "./benchIds";
 import { NAME_WIDTH, eventsSvg, rulerSvg, trackSvg } from "./benchTimeline";
-import { eventsOf, pointAt, signalsOf, type Signal, type SignalPoint, type TimelineEvent } from "./benchWaves";
+import { eventsOf, failedStep, pointAt, signalsOf, type Signal, type SignalPoint, type TimelineEvent } from "./benchWaves";
 import { mapLayers, type MapSize, type StateAt } from "./benchMap";
+import {
+  KIND_WORDS,
+  copyOf,
+  duration,
+  firstValue,
+  freeName,
+  isStrength,
+  kindOfStep,
+  moveStep,
+  newExpect,
+  newSet,
+  plannedTicks,
+  pressable,
+  seconds,
+  settable,
+  startTicks,
+  stepResults,
+  truthToSteps,
+  type InstructionKind,
+  type StepResult,
+} from "./benchBuilder";
 import {
   TRUTH_ROW_TICKS,
   blockWord,
@@ -136,7 +156,13 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
   /** The selected block: one selection the inspector, map, 3D view, replay and Test Builder all show. */
   let picked: PickedBlock | null = null;
   let idCache: { stamp: string; list: BlockId[]; map: Map<string, BlockId> } = { stamp: "", list: [], map: new Map() };
-  let draft: Test = { name: "", description: "", steps: [] };
+  /** The test open in the Test Builder (its index in the file), and where the inline add menu is open in its sequence. */
+  let editIndex = 0;
+  let insertAt: number | null = null;
+  /** The instruction being dragged to a new place. */
+  let dragFrom = -1;
+  /** Tests edited since the last run, whose results it no longer shows. */
+  let stale = new WeakSet<Test>();
   let canRun = false;
   let busy = false;
   let status = "";
@@ -258,9 +284,9 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
       The <b>Test</b> row shows what the test did: ▶ a test starts, ◆ it changes an input, ✓ a check passed, ✗ a check failed.
       Click or drag on the timeline to move the playhead: the 3D view, the map and the inspector follow it.
       Ctrl + wheel zooms. Select a block (click its name, the 3D view or the map) to add its row and compare when things change.`,
-    test: `<b>A test</b> is a short script the bench plays in a real Minecraft in the background (nothing in your world changes):
-      1. set the inputs (flip a lever, make it night), 2. wait, 3. <b>check</b> the outputs.
-      Press <b>Run</b> to try it (about 20 s) and watch it in the Debugger. When it does what you want, add it to the file and Save.`,
+    test: `<b>A test</b> is a sequence of instructions the bench plays in a real Minecraft in the background (nothing in your world changes):
+      <b class="tb-k set">SET</b> changes an input, <b class="tb-k wait">WAIT</b> lets ticks pass (20 ticks is 1 s), <b class="tb-k expect">EXPECT</b> checks an output.
+      Edit any row in place; drag ⠿ or use ↑ ↓ to reorder; hover between rows and press + to insert. <b>Run test</b> plays it (about 30 s) and marks each check ✓ or ✗; <b>Save</b> writes the file.`,
   };
 
   function helpHtml(): string {
@@ -732,27 +758,6 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
     return `<div class="bench-debugger"><div class="bench-replay">${replayHtml()}</div><aside class="bench-inspector">${inspectorHtml()}</aside></div>`;
   }
 
-  /** The selected block in the Test Builder, with the steps that suit it. */
-  function selectionHtml(): string {
-    if (!picked || !circuit) return `<p class="bench-meta bench-pad">Select a block (3D view, map or the Debugger's list) to add steps for it.</p>`;
-    const port = portAtCell(picked);
-    const id = idOf(picked);
-    let actions = `<span class="bench-meta">A test can check this block but not change it.</span>`;
-    const checks = (name: string, p?: Port) => `should be ${[1, 0].map((v) => `<button type="button" data-act="add-check" data-name="${esc(name)}" data-value="${v}"${p ? "" : ` data-cell="${picked!.x},${picked!.y},${picked!.z}"`}>${esc(valueWords(p, v))}</button>`).join(" ")}`;
-    if (port?.kind === "output") actions = checks(port.name, port);
-    else if (port) {
-      const choices = inputChoices(port, inverted(port.name));
-      actions = choices === "press"
-        ? `<button type="button" data-act="add-press" data-name="${esc(port.name)}">Press it</button>`
-        : choices === "number"
-          ? `<span class="bench-meta">Put items in with step 1 below.</span>`
-          : choices.map((c) => `<button type="button" data-act="add-set" data-name="${esc(port.name)}" data-value="${c.value}">${esc(c.label)}</button>`).join(" ");
-    } else if (id) actions = checks(id.id);
-    return `<div class="bench-picked"><div class="bench-picked-head">${selectedHead(picked)}
-      <button type="button" class="bench-x" data-act="pick-cancel" aria-label="Clear the selection">×</button></div>
-      <div class="bench-row">${actions}</div></div>`;
-  }
-
   /** The circuit's inputs and outputs by name, with watch and pause buttons. */
   function portsHtml(): string {
     const group = (kind: "input" | "output", title: string) => {
@@ -764,53 +769,193 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
     return group("input", "Inputs (what you change):") + group("output", "Outputs (what the circuit does):");
   }
 
+  /** The test open in the Test Builder, or undefined when the file has none. */
+  function editing(): Test | undefined {
+    if (!circuit?.tests.length) return undefined;
+    editIndex = Math.max(0, Math.min(editIndex, circuit.tests.length - 1));
+    return circuit.tests[editIndex];
+  }
+
+  /** The name the bench logs a test under. */
+  function benchName(t: Test, i: number): string {
+    return t.name || `test ${i + 1}`;
+  }
+
+  /** What the last run did with each instruction of a test, or null when it did not run it as it is now. */
+  function resultsOf(t: Test, i: number): StepResult[] | null {
+    if (!run || stale.has(t) || !t.steps) return null;
+    const name = benchName(t, i);
+    const log = (run.circuit.log ?? []).filter((e) => e.test === name && !e.step.startsWith("start "));
+    return stepResults(t.steps, log, (at, step) => failedStep(run!.circuit.failures, run!.circuit.log ?? [], at, name, step));
+  }
+
+  /** Whether the last run passed a test: true, false, or undefined when it did not run it. */
+  function passedTest(t: Test, i: number): boolean | undefined {
+    if (!run || stale.has(t)) return undefined;
+    const name = benchName(t, i);
+    if (!(run.circuit.log ?? []).some((e) => e.test === name)) return undefined;
+    return !run.circuit.failures.some((f) => (f.test ?? "") === name);
+  }
+
+  /** The Test Builder workspace: the saved tests at the left, the open test's details and instruction sequence at the right. */
   function testHtml(): string {
     if (!circuit) return `<p class="bench-hint">This stamp has no circuit test file. Write one with <code>npm run stamp -- circuit new</code>.</p>`;
-    const steps = draft.steps ?? [];
-    const inputRows = circuit.ports.filter((p) => p.kind === "input").map((p) => {
-      const choices = inputChoices(p, inverted(p.name));
-      const name = esc(p.name);
-      if (choices === "press") return `<span class="bench-input"><b>${esc(portLabel(p))}</b> <button type="button" data-act="add-press" data-name="${name}">Press it</button></span>`;
-      if (choices === "number") {
-        return `<span class="bench-input"><b>${esc(portLabel(p))}</b> put in <input type="number" min="0" max="64" value="1" data-keep data-act="set-value" data-name="${name}" aria-label="Items in ${esc(portLabel(p))}"> items
-          <button type="button" data-act="add-set" data-name="${name}">Add</button></span>`;
-      }
-      const verb = /daylight_detector/.test(p.block ?? "") ? "Make it" : /lever/.test(p.block ?? "") ? "Turn it" : "Set it to";
-      return `<span class="bench-input"><b>${esc(portLabel(p))}</b> ${verb} ${choices.map((c) => `<button type="button" data-act="add-set" data-name="${name}" data-value="${c.value}">${esc(c.label)}</button>`).join(" ")}</span>`;
-    });
-    const outputs = circuit.ports.filter((p) => p.kind === "output");
-    const now = run ? outputs.map((p) => `${portLabel(p)} ${words(p.name, valueAt(run!, circuit!, p.name, tick))}`).join(", ") : "";
-    const checks = checksSomething(steps);
-    return `
-      <h4>Tests in the file</h4>
-      <ol class="bench-tests">${circuit.tests.map((t, i) => `<li><details open><summary><b>${esc(testTitle(t, i))}</b>${t.description ? ` <span class="bench-meta">${esc(t.description)}</span>` : ""}
-          <button type="button" class="bench-x" data-act="test-remove" data-i="${i}" aria-label="Remove ${esc(testTitle(t, i))}" title="Remove it from the file (nothing is written until Save)">×</button></summary>
-        ${testBodyHtml(t)}</details></li>`).join("")}</ol>
-      <h4>Write a new test</h4>
-      ${selectionHtml()}
-      <div class="bench-row">
-        <input type="text" data-act="draft-name" value="${esc(draft.name ?? "")}" placeholder="Test name, e.g. lamps light at night" aria-label="Test name">
-        <input type="text" class="bench-wide" data-act="draft-description" value="${esc(draft.description ?? "")}" placeholder="What it shows (optional)" aria-label="Description">
+    const t = editing();
+    const list = circuit.tests.map((test, i) => {
+      const passed = passedTest(test, i);
+      const size = test.truth ? `truth table · ${(test.truth as Truth).rows.length} rows` : `${test.steps?.length ?? 0} instruction${test.steps?.length === 1 ? "" : "s"}`;
+      return `<li><button type="button" data-act="tb-pick" data-i="${i}" aria-current="${i === editIndex}" class="${i === editIndex ? "on" : ""}">
+          <span class="tb-test-name" data-name-of="${i}">${esc(testTitle(test, i))}</span>
+          <span class="bench-meta">${size} · ${seconds(plannedTicks(test))}</span>
+          ${passed === undefined ? "" : `<span class="tb-result ${passed ? "pass" : "fail"}" title="${passed ? "Passed" : "Failed"} on the last run">${passed ? "✓" : "✗"}</span>`}
+        </button></li>`;
+    }).join("");
+    return `<div class="tb">
+      <nav class="tb-tests" aria-label="Saved tests">
+        <div class="tb-tests-head"><b>Tests</b> <button type="button" data-act="tb-new" title="Start a new, empty test">+ New</button></div>
+        <ol>${list || `<li class="bench-meta">No tests yet.</li>`}</ol>
+      </nav>
+      <div class="tb-main">${t ? editorHtml(t, editIndex) : `<p class="bench-hint">This file has no tests yet. Press <b>+ New</b> to write one.</p>`}</div>
+    </div>`;
+  }
+
+  function editorHtml(t: Test, index: number): string {
+    const steps = t.steps ?? [];
+    const results = resultsOf(t, index);
+    const starts = startTicks(steps);
+    const counts = { set: 0, wait: 0, expect: 0, other: 0 };
+    for (const s of steps) counts[kindOfStep(s)]++;
+    const planned = plannedTicks(t);
+    const gap = (at: number) => insertAt === at
+      ? `<li class="tb-gap open">${addButtons(at)} <button type="button" class="bench-link" data-act="tb-insert-cancel">cancel</button></li>`
+      : `<li class="tb-gap"><button type="button" data-act="tb-insert" data-at="${at}" title="Insert an instruction here" aria-label="Insert an instruction before ${at + 1}">+</button></li>`;
+    const sequence = t.truth
+      ? `<div class="tb-truth">${testBodyHtml(t)}
+          <p class="bench-row"><button type="button" data-act="tb-unroll" title="Write each row out as SET, WAIT and EXPECT instructions; the bench plays them exactly as it plays the table">Edit as instructions</button>
+          <span class="bench-meta">A truth table runs each row as SET the inputs, WAIT ${duration((t.truth as Truth).ticks ?? TRUTH_ROW_TICKS)}, EXPECT the outputs.</span></p></div>`
+      : `<ol class="tb-seq">${gap(0)}${steps.map((s, i) => rowHtml(s, i, i === steps.length - 1, starts[i], results?.[i]) + gap(i + 1)).join("")}</ol>
+        ${steps.length ? "" : `<p class="bench-meta bench-pad">No instructions yet: add them below. A test usually goes SET an input, WAIT, EXPECT an output, and again.</p>`}`;
+    const warn = !t.truth && steps.length && !checksSomething(steps) ? `<span class="bench-warn">No EXPECT yet, so this test always passes.</span>` : "";
+    const last = results ? `<span class="bench-meta">Results from the last run: click a tick to see it in the Debugger.</span>` : stale.has(t) ? `<span class="bench-meta">Changed since the last run.</span>` : "";
+    return `<div class="tb-meta">
+        <label class="tb-field"><span>Name</span><input type="text" data-act="tb-name" value="${esc(t.name ?? "")}" placeholder="e.g. lamps light at night" aria-label="Test name"></label>
+        <label class="tb-field tb-desc"><span>Description</span><textarea rows="2" data-act="tb-description" placeholder="What the test shows, e.g. the lamps come on when it gets dark and go off at day" aria-label="Description">${esc(t.description ?? "")}</textarea></label>
+        <div class="tb-test-acts">
+          <button type="button" data-act="tb-duplicate" title="Copy this test as a new one">⧉ Duplicate</button>
+          <button type="button" data-act="tb-delete" title="Remove this test from the file (nothing is written until Save)">Delete</button>
+        </div>
       </div>
-      <ol class="bench-steps">${steps.map((s, i) => `<li>${esc(stepWords(s, circuit, inverted))}
-        <button type="button" class="bench-x" data-act="step-up" data-i="${i}" ${i ? "" : "disabled"} aria-label="Move up">↑</button>
-        <button type="button" class="bench-x" data-act="step-remove" data-i="${i}" aria-label="Remove step">×</button></li>`).join("") || `<li class="bench-meta">No steps yet: add them below, in order.</li>`}</ol>
-      <div class="bench-add">
-        <p class="bench-add-title">1. Change an input</p>
-        <div class="bench-row">${inputRows.join("") || `<span class="bench-meta">This circuit has no inputs.</span>`}</div>
-        <p class="bench-add-title">2. Wait</p>
-        <div class="bench-row">${[10, 20, 40, 100].map((t) => `<button type="button" data-act="add-run" data-ticks="${t}">${t} ticks (${t / 20} s)</button>`).join("")}
-          <span><input type="number" min="1" value="60" data-keep data-act="add-run-ticks" aria-label="Ticks"> ticks <button type="button" data-act="add-run">Add</button></span></div>
-        <p class="bench-add-title">3. Check the outputs</p>
-        <div class="bench-row">${outputs.map((p) => `<span class="bench-input"><b>${esc(portLabel(p))}</b> should be ${[1, 0].map((v) => `<button type="button" data-act="add-check" data-name="${esc(p.name)}" data-value="${v}">${esc(valueWords(p, v))}</button>`).join(" ")}</span>`).join("")}</div>
-        ${run ? `<div class="bench-row"><button type="button" data-act="add-expect" title="Check that every output is as the replay shows it now">All as the replay shows now</button> <span class="bench-meta bench-now">${esc(now)} (replay at tick ${tick})</span></div>` : ""}
-        <div class="bench-row"><input type="text" data-keep data-act="add-note-text" placeholder="A note for the log" aria-label="Note"> <button type="button" data-act="add-note">Add note</button></div>
+      <div class="tb-summary">
+        <span><b>${t.truth ? (t.truth as Truth).rows.length * 3 : steps.length}</b> instruction${steps.length === 1 ? "" : "s"}</span>
+        ${t.truth ? "" : `<span class="tb-count set">${counts.set} SET</span><span class="tb-count wait">${counts.wait} WAIT</span><span class="tb-count expect">${counts.expect} EXPECT</span>`}
+        <span>waits <b>${duration(planned)}</b> in all</span>
+        ${last} ${warn}
       </div>
-      <div class="bench-row">
-        <button type="button" data-act="draft-keep" ${steps.length ? "" : "disabled"}>Add to the test file</button>
-        <span class="bench-meta">${steps.length && !checks ? `<span class="bench-warn">This test checks nothing yet, so it always passes: add a check (step 3).</span> ` : ""}Run plays the test picked in the toolbar (or all of them), then this one.</span>
-      </div>
-`;
+      ${sequence}
+      ${t.truth ? "" : `<div class="tb-add"><span class="bench-meta">Add at the end:</span> ${addButtons(steps.length)} ${selectionAdds()}</div>`}
+      <div class="tb-foot">
+        ${canRun ? `<button type="button" class="tb-run" data-act="tb-run" ${busy ? "disabled" : ""} title="Run this test in a headless Minecraft server (about half a minute); the Debugger replays it">${busy ? "Running…" : "▶ Run test"}</button>` : `<span class="bench-meta">Run and Save need the dev server.</span>`}
+        ${canRun ? `<button type="button" data-act="save" ${dirty() && !busy ? "" : "disabled"} title="Write schematic.circuit.json (the old one is kept in build/bench/backups)">Save</button>` : ""}
+        <span class="bench-meta">${dirty() ? "Unsaved changes." : "Saved."}</span>
+      </div>`;
+  }
+
+  /** Buttons that add a SET, WAIT, EXPECT or note at a position. */
+  function addButtons(at: number): string {
+    return (["set", "wait", "expect", "other"] as InstructionKind[])
+      .map((k) => `<button type="button" class="tb-new ${k}" data-act="tb-add" data-kind="${k}" data-at="${at}">+ ${KIND_WORDS[k]}</button>`).join("");
+  }
+
+  /** Quick adds for the selected block: SET it if it is an input, EXPECT it as the replay shows it now. */
+  function selectionAdds(): string {
+    const out: string[] = [];
+    if (picked) {
+      const port = portAtCell(picked);
+      const name = port?.name ?? idOf(picked)?.id;
+      if (name && port?.kind === "input") out.push(`<button type="button" class="tb-new set" data-act="tb-add" data-kind="set" data-name="${esc(name)}">+ SET ${esc(label(name))}</button>`);
+      else if (name) out.push(`<button type="button" class="tb-new expect" data-act="tb-add" data-kind="expect" data-name="${esc(name)}">+ EXPECT ${esc(label(name))}</button>`);
+    }
+    if (run) out.push(`<button type="button" class="tb-new expect" data-act="tb-add-replay" title="EXPECT every output as the replay shows it at tick ${tick}">+ EXPECT outputs as at tick ${tick}</button>`);
+    return out.length ? `<span class="tb-quick">${out.join("")}</span>` : "";
+  }
+
+  /** One instruction as an editable row. */
+  function rowHtml(s: Step, i: number, lastRow: boolean, start: number, result: StepResult | undefined): string {
+    const kind = kindOfStep(s);
+    const res = result
+      ? `<button type="button" class="tb-result${result.ok === undefined ? "" : result.ok ? " pass" : " fail"}" data-act="tb-goto" data-tick="${result.tick}" title="Show tick ${result.tick} in the Debugger">${result.ok === undefined ? "" : result.ok ? "✓ " : "✗ "}tick ${result.tick}</button>`
+      : "";
+    return `<li class="tb-row ${kind}" data-step="${i}">
+      <span class="tb-grip" draggable="true" title="Drag to move" aria-hidden="true">⠿</span>
+      <span class="tb-num">${i + 1}</span>
+      <span class="tb-kind">${KIND_WORDS[kind]}</span>
+      <span class="tb-edit">${editHtml(s, kind)}</span>
+      <span class="tb-at" title="Starts ${duration(start)} into the test">+${seconds(start)}</span>
+      ${res}
+      <span class="tb-acts">
+        <button type="button" class="bench-x" data-act="tb-up" ${i ? "" : "disabled"} title="Move up" aria-label="Move up">↑</button>
+        <button type="button" class="bench-x" data-act="tb-down" ${lastRow ? "disabled" : ""} title="Move down" aria-label="Move down">↓</button>
+        <button type="button" class="bench-x" data-act="tb-copy" title="Duplicate" aria-label="Duplicate">⧉</button>
+        <button type="button" class="bench-x" data-act="tb-remove" title="Delete" aria-label="Delete">×</button>
+      </span>
+    </li>`;
+  }
+
+  /** The controls that edit an instruction in place. */
+  function editHtml(s: Step, kind: InstructionKind): string {
+    const ports = circuit!.ports;
+    if ("run" in s) {
+      const n = Math.max(1, Number(s.run) || 1);
+      return `wait <input type="number" min="1" step="1" value="${n}" data-act="tb-ticks" aria-label="Ticks"> ticks
+        <span class="tb-or">=</span> <input type="number" min="0.05" step="0.05" value="${n / 20}" data-act="tb-seconds" aria-label="Seconds"> s`;
+    }
+    if ("press" in s || "bump" in s) {
+      const mode = "press" in s ? "press" : "bump";
+      const names = [...new Set([...(mode === "press" ? pressable(ports) : ports.filter((p) => p.kind === "input")).map((p) => p.name), String(s[mode])])];
+      return `${modeSelect(mode)} ${selectHtml("tb-target", names, String(s[mode]), `data-key="${esc(String(s[mode]))}" aria-label="Input"`, names.map(label))}`;
+    }
+    if ("set" in s) {
+      const set = s.set as Record<string, number>;
+      const inputs = settable(ports);
+      const pairs = Object.entries(set).map(([name, v]) => {
+        const names = [...new Set([...inputs.map((p) => p.name), name])];
+        const p = portOf(name);
+        const choices = p ? inputChoices(p, inverted(name)) : "number";
+        const value = Array.isArray(choices)
+          ? selectHtml("tb-value", choices.map((c) => String(c.value)), String(v), `data-key="${esc(name)}" aria-label="Value"`, choices.map((c) => c.label))
+          : `<input type="number" min="0" max="${choices === "number" && /container|chest|barrel|hopper|dropper|dispenser|shulker/.test(p?.block ?? "") ? 64 : 15}" value="${v}" data-act="tb-value" data-key="${esc(name)}" aria-label="Value">${choices === "number" ? " items" : ""}`;
+        return `<span class="tb-pair">${selectHtml("tb-target", names, name, `data-key="${esc(name)}" aria-label="Input"`, names.map(label))} to ${value}
+          ${Object.keys(set).length > 1 ? `<button type="button" class="bench-x" data-act="tb-unpair" data-key="${esc(name)}" title="Take this input out" aria-label="Take ${esc(label(name))} out">×</button>` : ""}</span>`;
+      });
+      const more = inputs.some((p) => !(p.name in set)) ? `<button type="button" class="bench-link" data-act="tb-pair" title="Change another input at the same moment">+ input</button>` : "";
+      return `${pressable(ports).length ? modeSelect("set") : "set"} ${pairs.join(" ")} ${more}`;
+    }
+    if ("expect" in s) {
+      const expect = s.expect as Record<string, number>;
+      const outputs = ports.filter((p) => p.kind === "output").map((p) => p.name);
+      const pairs = Object.entries(expect).map(([name, v]) => {
+        const names = [...new Set([...outputs, name])];
+        const p = portOf(name);
+        const value = isStrength(p, v)
+          ? `<input type="number" min="0" max="15" value="${v}" data-act="tb-value" data-key="${esc(name)}" aria-label="Value">`
+          : selectHtml("tb-value", ["1", "0"], String(v ? 1 : 0), `data-key="${esc(name)}" aria-label="Value"`, [valueWords(p, 1, inverted(name)), valueWords(p, 0, inverted(name))]);
+        return `<span class="tb-pair">${selectHtml("tb-target", names, name, `data-key="${esc(name)}" aria-label="Output"`, names.map(label))} is ${value}
+          ${Object.keys(expect).length > 1 ? `<button type="button" class="bench-x" data-act="tb-unpair" data-key="${esc(name)}" title="Take this output out" aria-label="Take ${esc(label(name))} out">×</button>` : ""}</span>`;
+      });
+      const more = outputs.some((n) => !(n in expect)) ? `<button type="button" class="bench-link" data-act="tb-pair" title="Check another output at the same moment">+ output</button>` : "";
+      return `${pairs.join(" ")} ${more}`;
+    }
+    if ("note" in s && Object.keys(s).length === 1) {
+      return `<input type="text" class="tb-note" value="${esc(String(s.note))}" data-act="tb-note" placeholder="A note for the log" aria-label="Note">`;
+    }
+    return `<span class="bench-meta">${esc(stepWords(s, circuit, inverted))}</span>
+      <input type="text" class="tb-raw" value="${esc(JSON.stringify(s))}" data-act="tb-raw" title="As the test file writes it" aria-label="${KIND_WORDS[kind]} as JSON">`;
+  }
+
+  /** The SET row's verb: set an input, or press (or bump) one. */
+  function modeSelect(mode: "set" | "press" | "bump"): string {
+    const modes = ["set", "press", ...(mode === "bump" ? ["bump"] : [])];
+    return selectHtml("tb-mode", modes, mode, `aria-label="Change"`, modes.map((m) => (m === "set" ? "set" : m === "press" ? "press" : "bump")));
   }
 
   /** A test written out: a truth table as a table, a step test as its steps. */
@@ -869,7 +1014,7 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
       : `<span class="bench-meta">not run yet</span>`;
     const shown = open && !collapsed;
     const tabs = (["debug", "test"] as Tab[]).map((t) => `<button type="button" role="tab" data-act="tab" data-tab="${t}" aria-selected="${open && t === tab}">${
-      t === "debug" ? "Debugger" : `Test Builder${draft.steps?.length ? ` <small>(${draft.steps.length} new step${draft.steps.length === 1 ? "" : "s"})</small>` : ""}`}</button>`).join("");
+      t === "debug" ? "Debugger" : "Test Builder"}</button>`).join("");
     const tests = circuit?.tests ?? [];
     const picker = tests.length
       ? selectHtml("test-pick", ["-1", ...tests.map((_, i) => String(i))], String(testPick), `title="Which test Run plays, and where the replay jumps" aria-label="Test"`,
@@ -880,7 +1025,7 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
         <strong>Circuit</strong> ${result}
         <nav class="bench-tabs" role="tablist">${tabs}</nav>
         ${picker}
-        ${canRun && circuit ? `<button type="button" class="bench-tool" data-act="run" ${busy ? "disabled" : ""} title="Run ${testPick < 0 ? "the tests" : "this test"}${draft.steps?.length ? " and the one you are building" : ""} in a headless Minecraft server">${busy ? "Running…" : "▶ Run"}</button>
+        ${canRun && circuit ? `<button type="button" class="bench-tool" data-act="run" ${busy ? "disabled" : ""} title="Run ${testPick < 0 ? "the tests" : "this test"} in a headless Minecraft server">${busy ? "Running…" : "▶ Run"}</button>
           <button type="button" class="bench-tool" data-act="save" ${dirty() && !busy ? "" : "disabled"} title="Write schematic.circuit.json (the old one is kept in build/bench/backups)">Save</button>` : ""}
         <span class="bench-status" title="${esc(status)}">${esc(status)}</span>
         ${open && !help ? `<button type="button" class="bench-x" data-act="help-show" title="How this works" aria-label="How this works">?</button>` : ""}
@@ -1038,7 +1183,7 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
       const res = await fetch("/bench/run", {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Stamp-Bench": "1" },
-        body: JSON.stringify({ id: stampId, circuit: forBench(testPick < 0 ? circuit : { ...circuit, tests: circuit.tests.filter((_, k) => k === testPick) }, draft) }),
+        body: JSON.stringify({ id: stampId, circuit: forBench(testPick < 0 ? circuit : { ...circuit, tests: circuit.tests.filter((_, k) => k === testPick) }) }),
       });
       const reply = await res.json().catch(() => ({ error: `The dev server said ${res.status}` }));
       output = reply.output ?? "";
@@ -1054,6 +1199,7 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
       const fresh = await loadBenchRun(stampId);
       if (fresh) {
         run = fresh;
+        stale = new WeakSet();
         tick = Math.min(tick, run.circuit.ticks);
         recompute();
         hooks.onTick(run, tick);
@@ -1283,68 +1429,189 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
       return;
     }
     if (!circuit) return;
-    const field = (act: string) => panel.querySelector<HTMLInputElement | HTMLSelectElement>(`[data-act="${act}"]`)?.value ?? "";
-    const steps = (draft.steps ??= []);
-    const push = (step: Step) => {
-      steps.push(step);
-      render();
+    const t = editing();
+    const steps = t?.steps;
+    const row = Number(el.closest<HTMLElement>("[data-step]")?.dataset.step ?? -1);
+    const step = steps && row >= 0 ? steps[row] : undefined;
+    const key = el.dataset.key ?? "";
+    /** Records an edit to the open test: it is now unsaved, and the last run no longer says how it does. */
+    const edited = (rerender = true) => {
+      if (t) stale.add(t);
+      if (rerender) render();
     };
+    const rename = <V,>(record: Record<string, V>, from: string, to: string): Record<string, V> =>
+      Object.fromEntries(Object.entries(record).map(([k, v]) => (k === from ? [to, v] : [k, v])));
     switch (what) {
-      case "draft-name":
-        draft.name = val;
-        return;
-      case "draft-description":
-        draft.description = val;
-        return;
-      case "add-set": {
-        const name = el.dataset.name!;
-        const value = el.dataset.value ?? panel.querySelector<HTMLInputElement>(`[data-act="set-value"][data-name="${CSS.escape(name)}"]`)?.value;
-        push({ set: { [name]: Number(value) || 0 } });
-        return;
-      }
-      case "add-press":
-        push({ press: el.dataset.name! });
-        return;
-      case "add-run":
-        push({ run: Math.max(1, Number(el.dataset.ticks ?? field("add-run-ticks")) || 1) });
-        return;
-      case "add-check": {
-        const name = el.dataset.name!;
-        if (el.dataset.cell) {
-          const [x, y, z] = el.dataset.cell.split(",").map(Number);
-          addWatch(watchCell(x, y, z, name));
-          recompute();
-        }
-        push({ expect: { [name]: Number(el.dataset.value) } });
-        return;
-      }
-      case "add-expect":
-        if (run) push(expectAt(run, circuit, tick));
-        return;
-      case "add-note":
-        if (field("add-note-text").trim()) push({ note: field("add-note-text").trim() });
-        return;
-      case "step-remove":
-        steps.splice(i, 1);
+      case "tb-pick":
+        editIndex = i;
+        insertAt = null;
+        testPick = i;
         render();
         return;
-      case "step-up":
-        if (i > 0) [steps[i - 1], steps[i]] = [steps[i], steps[i - 1]];
-        render();
+      case "tb-new": {
+        const test: Test = { name: freeName("new test", circuit.tests), description: "", steps: [] };
+        circuit.tests.push(test);
+        editIndex = testPick = circuit.tests.length - 1;
+        insertAt = null;
+        changed();
+        panel.querySelector<HTMLInputElement>('[data-act="tb-name"]')?.select();
         return;
-      case "draft-keep":
-        circuit.tests.push(draft.name ? { ...draft } : { description: draft.description, steps: draft.steps });
-        draft = { name: "", description: "", steps: [] };
-        status = "Added. Press Save to keep it in the test file.";
+      }
+      case "tb-duplicate":
+        if (!t) return;
+        circuit.tests.splice(editIndex + 1, 0, { ...copyOf(t), name: freeName(`${testTitle(t, editIndex)} (copy)`, circuit.tests) });
+        editIndex = testPick = editIndex + 1;
         changed();
         return;
-      case "test-remove":
-        if (window.confirm(`Remove “${testTitle(circuit.tests[i], i)}” from the test file? (Nothing is written until you save.)`)) {
-          circuit.tests.splice(i, 1);
+      case "tb-delete":
+        if (t && window.confirm(`Delete “${testTitle(t, editIndex)}”? (Nothing is written until you save.)`)) {
+          circuit.tests.splice(editIndex, 1);
+          editIndex = Math.max(0, editIndex - 1);
+          testPick = -1;
           changed();
         }
         return;
+      case "tb-name":
+        if (!t) return;
+        if (val) t.name = val;
+        else delete t.name;
+        panel.querySelectorAll<HTMLElement>(`[data-name-of="${editIndex}"]`).forEach((n) => (n.textContent = testTitle(t, editIndex)));
+        return;
+      case "tb-description":
+        if (!t) return;
+        if (val) t.description = val;
+        else delete t.description;
+        return;
+      case "tb-unroll":
+        if (!t?.truth) return;
+        t.steps = truthToSteps(t.truth as Truth);
+        delete t.truth;
+        edited();
+        return;
+      case "tb-insert":
+        insertAt = Number(el.dataset.at);
+        render();
+        return;
+      case "tb-insert-cancel":
+        insertAt = null;
+        render();
+        return;
+      case "tb-add":
+      case "tb-add-replay": {
+        if (!t) return;
+        const list = (t.steps ??= []);
+        const at = el.dataset.at !== undefined ? Number(el.dataset.at) : list.length;
+        const name = el.dataset.name;
+        const kind = el.dataset.kind as InstructionKind | undefined;
+        let made: Step;
+        if (what === "tb-add-replay") {
+          if (!run) return;
+          made = expectAt(run, circuit, tick);
+        } else if (kind === "set") made = newSet(circuit.ports, name, inverted);
+        else if (kind === "wait") made = { run: 20 };
+        else if (kind === "expect") {
+          if (name && picked && !portOf(name)) {
+            addWatch(watchCell(picked.x, picked.y, picked.z, name));
+            recompute();
+          }
+          const target = name ?? circuit.ports.find((p) => p.kind === "output")?.name;
+          const now = run && target ? valueAt(run, circuit, target, tick) : undefined;
+          made = newExpect(circuit.ports, target, now ?? 1);
+        } else made = { note: "" };
+        list.splice(at, 0, made);
+        insertAt = null;
+        edited();
+        panel.querySelector<HTMLElement>(`[data-step="${at}"] input, [data-step="${at}"] select`)?.focus();
+        return;
+      }
+      case "tb-up":
+      case "tb-down":
+        if (!steps || row < 0) return;
+        moveStep(steps, row, what === "tb-up" ? row - 1 : row + 2);
+        edited();
+        panel.querySelector<HTMLElement>(`[data-step="${what === "tb-up" ? row - 1 : Math.min(row + 1, steps.length - 1)}"] [data-act="${what}"]`)?.focus();
+        return;
+      case "tb-copy":
+        if (!steps || !step) return;
+        steps.splice(row + 1, 0, copyOf(step));
+        edited();
+        return;
+      case "tb-remove":
+        if (!steps || !step) return;
+        steps.splice(row, 1);
+        edited();
+        return;
+      case "tb-goto":
+        tab = "debug";
+        localStorage.setItem("bench-tab", tab);
+        stop();
+        go(Number(el.dataset.tick));
+        render();
+        return;
+      case "tb-run":
+        if (!t) return;
+        testPick = editIndex;
+        void runOnBench();
+        return;
     }
+    if (!steps || !step) return;
+    switch (what) {
+      case "tb-ticks":
+        step.run = Math.max(1, Math.round(Number(val)) || 1);
+        break;
+      case "tb-seconds":
+        step.run = Math.max(1, Math.round(Number(val) * 20) || 1);
+        break;
+      case "tb-mode": {
+        const from = "set" in step ? Object.keys(step.set as object)[0] : String(step.press ?? step.bump ?? "");
+        const fresh: Step = val === "set" ? newSet(circuit.ports, settable(circuit.ports).some((p) => p.name === from) ? from : undefined, inverted)
+          : { [val]: val === "press" && !pressable(circuit.ports).some((p) => p.name === from) ? pressable(circuit.ports)[0]?.name ?? from : from };
+        steps[row] = fresh;
+        break;
+      }
+      case "tb-target": {
+        if ("press" in step) step.press = val;
+        else if ("bump" in step) step.bump = val;
+        else if ("set" in step) {
+          const p = portOf(val);
+          step.set = rename(step.set as Record<string, number>, key, val);
+          if (p) (step.set as Record<string, number>)[val] = firstValue(p, inverted(val));
+        } else if ("expect" in step) step.expect = rename(step.expect as Record<string, number>, key, val);
+        break;
+      }
+      case "tb-value": {
+        const record = (step.set ?? step.expect) as Record<string, number> | undefined;
+        if (record) record[key] = Math.max(0, Math.round(Number(val)) || 0);
+        break;
+      }
+      case "tb-pair": {
+        if ("set" in step) {
+          const p = settable(circuit.ports).find((q) => !(q.name in (step.set as object)));
+          if (p) (step.set as Record<string, number>)[p.name] = firstValue(p, inverted(p.name));
+        } else if ("expect" in step) {
+          const p = circuit.ports.find((q) => q.kind === "output" && !(q.name in (step.expect as object)));
+          if (p) (step.expect as Record<string, number>)[p.name] = run ? valueAt(run, circuit, p.name, tick) ?? 1 : 1;
+        }
+        break;
+      }
+      case "tb-unpair":
+        delete ((step.set ?? step.expect) as Record<string, number>)[key];
+        break;
+      case "tb-note":
+        step.note = val;
+        break;
+      case "tb-raw":
+        try {
+          const parsed = JSON.parse(val);
+          if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) steps[row] = parsed as Step;
+        } catch {
+          status = "That is not valid JSON: the instruction is unchanged.";
+        }
+        break;
+      default:
+        return;
+    }
+    edited();
   }
 
   function editBreakpoint(bp: Breakpoint, what: string, el: HTMLElement): void {
@@ -1496,9 +1763,55 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
     if (!el.dataset.act || el.dataset.act === "scrub" || el.hasAttribute("data-keep")) return;
     act(el.dataset.act, el);
   });
+  panel.addEventListener("dragstart", (event) => {
+    const grip = (event.target as Element).closest?.(".tb-grip");
+    const row = grip?.closest<HTMLElement>("[data-step]");
+    if (!row || !event.dataTransfer) return;
+    dragFrom = Number(row.dataset.step);
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData("text/plain", String(dragFrom));
+    event.dataTransfer.setDragImage(row, 12, 12);
+    row.classList.add("dragging");
+  });
+  /** Where a drop over a row puts the dragged instruction: before it, or after it when over its lower half. */
+  const dropAt = (event: DragEvent): { row: HTMLElement; at: number } | null => {
+    const row = (event.target as Element).closest?.<HTMLElement>(".tb-row, .tb-gap");
+    if (!row || dragFrom < 0) return null;
+    if (row.classList.contains("tb-gap")) {
+      const next = row.nextElementSibling as HTMLElement | null;
+      return { row, at: next?.dataset.step ? Number(next.dataset.step) : panel.querySelectorAll(".tb-row").length };
+    }
+    const box = row.getBoundingClientRect();
+    return { row, at: Number(row.dataset.step) + (event.clientY > box.top + box.height / 2 ? 1 : 0) };
+  };
+  const clearDrop = () => panel.querySelectorAll(".drop-before, .drop-after").forEach((n) => n.classList.remove("drop-before", "drop-after"));
+  panel.addEventListener("dragover", (event) => {
+    const target = dropAt(event);
+    if (!target) return;
+    event.preventDefault();
+    clearDrop();
+    const box = target.row.getBoundingClientRect();
+    target.row.classList.add(target.row.classList.contains("tb-row") && event.clientY > box.top + box.height / 2 ? "drop-after" : "drop-before");
+  });
+  panel.addEventListener("drop", (event) => {
+    const target = dropAt(event);
+    const t = circuit?.tests[editIndex];
+    clearDrop();
+    if (!target || !t?.steps) return;
+    event.preventDefault();
+    moveStep(t.steps, dragFrom, target.at);
+    dragFrom = -1;
+    stale.add(t);
+    render();
+  });
+  panel.addEventListener("dragend", () => {
+    dragFrom = -1;
+    clearDrop();
+    panel.querySelectorAll(".dragging").forEach((n) => n.classList.remove("dragging"));
+  });
   panel.addEventListener("input", (event) => {
     const el = event.target as HTMLElement;
-    if (el.dataset.act === "scrub" || el.dataset.act === "draft-name" || el.dataset.act === "draft-description") act(el.dataset.act, el);
+    if (el.dataset.act === "scrub" || el.dataset.act === "tb-name" || el.dataset.act === "tb-description") act(el.dataset.act, el);
   });
 
   document.addEventListener("keydown", (event) => {
@@ -1540,7 +1853,9 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
       open = false;
       picked = null;
       hooks.onSelect(null);
-      draft = { name: "", description: "", steps: [] };
+      editIndex = 0;
+      insertAt = null;
+      stale = new WeakSet();
       status = "";
       output = "";
       hits = [];
