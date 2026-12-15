@@ -337,7 +337,7 @@ public final class CircuitRun {
 
 	private Step expect(Map<String, Integer> values, String text) {
 		return once(text, () -> values.forEach((port, want) -> {
-			int got = read(port);
+			int got = valueOf(port);
 			if (got != want) fail(text + ": " + port + " should be " + want + " but is " + got, want, got);
 		}));
 	}
