@@ -123,7 +123,9 @@ export function loadMaterials(stamp: Stamp): Promise<void> {
       })
       .then(() => fetch(stamp.schem.replace(/schematic\.schem$/, "stamp.json")))
       .then((res) => (res.ok ? res.json() : {}))
-      .then((data: StampJson) => {
+      .then(async (data: StampJson) => {
+        const circuit = await fetch(stamp.schem.replace(/\.schem$/, ".circuit.json")).then((res) => (res.ok ? res.json() : null)).catch(() => null);
+        if (circuit?.ports) data = { ...data, circuit };
         Object.assign(stamp, stampInfo(data));
       })
       .catch(() => {

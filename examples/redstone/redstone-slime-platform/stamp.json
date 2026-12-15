@@ -1,0 +1,17 @@
+{
+  "id": "redstone-slime-platform",
+  "category": "redstone",
+  "name": "Slime platform",
+  "description": "Slime blocks stick to their neighbours, so a piston that pushes one slime block moves the whole row and whatever rests on it. The lever fires the sticky piston underneath the middle slime block and the three planks rise one block; switch off and they come back down. Slime drags along any block touching it (except obsidian and a few others), so keep the sides and the underside of the outer slime blocks clear. Built from the classic design; proved on the redstone bench. Ports: in A (lever); out P (sticky piston). Signals (20 ticks is 1 second): A off → P off | A on → P on.",
+  "tags": [
+    "redstone",
+    "circuit",
+    "piston",
+    "slime",
+    "easy"
+  ],
+  "author": "Buildprint",
+  "source": "https://redstonestudio.org/examples/slime-platform",
+  "nickname": "slime platform",
+  "license": "CC0-1.0"
+}

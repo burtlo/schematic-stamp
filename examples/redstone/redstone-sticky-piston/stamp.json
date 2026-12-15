@@ -1,0 +1,16 @@
+{
+  "id": "redstone-sticky-piston",
+  "category": "redstone",
+  "name": "Sticky piston",
+  "description": "The simplest machine: the lever powers the dust, the dust points into the sticky piston, and the piston pushes the plank out. Turn the lever off and the sticky piston pulls the plank back. A plain piston would leave it behind. Built from the classic design; proved on the redstone bench. Ports: in A (lever); out P (sticky piston). Signals (20 ticks is 1 second): A off → P off | A on → P on.",
+  "tags": [
+    "redstone",
+    "circuit",
+    "piston",
+    "easy"
+  ],
+  "author": "Buildprint",
+  "source": "https://redstonestudio.org/examples/piston-push",
+  "nickname": "sticky piston",
+  "license": "CC0-1.0"
+}

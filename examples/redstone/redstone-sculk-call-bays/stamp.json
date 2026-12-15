@@ -1,0 +1,41 @@
+{
+  "id": "redstone-sculk-call-bays",
+  "category": "redstone",
+  "name": "Sculk Call Bays",
+  "description": "Three call bays for brewers in a row, signalling with calibrated sculk sensors instead of wire. Each bay has a stone button one block above the floor and, at the top of its wool-lined shaft, a calibrated sculk sensor tuned to frequency 10 (a button press) that lights a lamp; in a real build the lamp is the brewer's trigger. The sensors sit 10, 12 and 15 blocks above their buttons: past a plain sensor's 8 but inside a calibrated sensor's 16. One wool column between bays is enough to keep each press out of the neighbours' shafts, and the wool front keeps out room noise: opening a chest or flipping a lever is also frequency 10, so a sensor must only see its own button. Tuning: the lectern behind each sensor holds a 15-page book and quill open at page 10; its comparator feeds that into the sensor's amethyst-free back side. The chest, the piston and the spot in front of bay A are only there for the bench's noise tests. Proved on the redstone bench.",
+  "tags": [
+    "redstone",
+    "sculk",
+    "wireless",
+    "test",
+    "lamp",
+    "brewer"
+  ],
+  "author": "Buildprint",
+  "source": "https://minecraft.wiki/w/Calibrated_Sculk_Sensor",
+  "nickname": "sculk bays",
+  "setup": [
+    "Each lectern: a book and quill with exactly 15 pages, open at page 10. The comparator then reads 10, which tunes the sensor to a button press; any other page count or page calls nothing."
+  ],
+  "blockNotes": [
+    {
+      "x": 1,
+      "y": 11,
+      "z": 5,
+      "note": "Put a book and quill with exactly 15 pages here, open at page 10 (comparator signal 10)."
+    },
+    {
+      "x": 3,
+      "y": 13,
+      "z": 5,
+      "note": "Put a book and quill with exactly 15 pages here, open at page 10 (comparator signal 10)."
+    },
+    {
+      "x": 5,
+      "y": 16,
+      "z": 5,
+      "note": "Put a book and quill with exactly 15 pages here, open at page 10 (comparator signal 10)."
+    }
+  ],
+  "license": "CC0-1.0"
+}

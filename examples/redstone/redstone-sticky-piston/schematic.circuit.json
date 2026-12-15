@@ -1,0 +1,60 @@
+{
+  "format": "stamp-circuit/1",
+  "name": "Sticky piston",
+  "schematic": "schematic.schem",
+  "description": "The simplest machine: the lever powers the dust, the dust points into the sticky piston, and the piston pushes the plank out. Turn the lever off and the sticky piston pulls the plank back. A plain piston would leave it behind. Built from the classic design; proved on the redstone bench. Ports: in A (lever); out P (sticky piston). Signals (20 ticks is 1 second): A off → P off | A on → P on.",
+  "source": {
+    "author": "Buildprint",
+    "source": "https://redstonestudio.org/examples/piston-push"
+  },
+  "ports": [
+    {
+      "name": "A",
+      "kind": "input",
+      "x": 0,
+      "y": 1,
+      "z": 0,
+      "facing": "east",
+      "block": "lever",
+      "description": "lever: flip it on or off",
+      "join": "replace",
+      "attach": "down",
+      "drives": "east"
+    },
+    {
+      "name": "P",
+      "kind": "output",
+      "x": 2,
+      "y": 1,
+      "z": 0,
+      "facing": "east",
+      "block": "sticky_piston",
+      "description": "sticky piston: extends while the output is on",
+      "join": "beside",
+      "attach": null,
+      "drives": null
+    }
+  ],
+  "signals": [
+    "A off → P off",
+    "A on → P on"
+  ],
+  "tests": [
+    {
+      "name": "lever drives the piston",
+      "description": "The piston extends with the lever on and pulls back with it off.",
+      "truth": {
+        "in": [
+          "A"
+        ],
+        "out": [
+          "P"
+        ],
+        "rows": [
+          "0:0",
+          "1:1"
+        ]
+      }
+    }
+  ]
+}

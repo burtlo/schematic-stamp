@@ -60,6 +60,9 @@ public final class CircuitRun {
 	private int tick;
 	private int stepIndex;
 	private int stepCount;
+	private int testCount;
+	private String testName = "";
+	private final List<Map<String, Object>> stepLog = new ArrayList<>();
 
 	/** @param size the box (x, y, z) from {@code origin} that failure snapshots cover */
 	public CircuitRun(String id, ServerLevel level, BlockPos origin, int[] size, JsonObject circuit) {
@@ -97,7 +100,8 @@ public final class CircuitRun {
 		watch();
 		while (!steps.isEmpty()) {
 			if (!steps.peekFirst().tick()) return true;
-			steps.removeFirst();
+			Step done = steps.removeFirst();
+			stepLog.add(Map.of("tick", tick, "test", testName, "step", done.describe()));
 			stepIndex++;
 		}
 		for (ArmorStand stand : standing.values()) stand.discard();
@@ -115,6 +119,8 @@ public final class CircuitRun {
 	}
 
 	private void compile(JsonObject test) {
+		String name = test.has("name") ? test.get("name").getAsString() : "test " + (++testCount);
+		steps.add(once("start " + name, () -> testName = name));
 		if (test.has("truth")) {
 			JsonObject truth = test.getAsJsonObject("truth");
 			List<String> in = strings(truth.getAsJsonArray("in"));
@@ -135,7 +141,8 @@ public final class CircuitRun {
 	}
 
 	private void compileStep(JsonObject step) {
-		if (step.has("set")) steps.add(set(values(step.getAsJsonObject("set"))));
+		if (step.has("note") && step.size() == 1) steps.add(once("note: " + step.get("note").getAsString(), () -> {}));
+		else if (step.has("set")) steps.add(set(values(step.getAsJsonObject("set"))));
 		else if (step.has("run")) steps.add(wait(step.get("run").getAsInt(), "run " + step.get("run").getAsInt() + " ticks"));
 		else if (step.has("expect")) steps.add(expect(values(step.getAsJsonObject("expect")), "expect " + step.get("expect")));
 		else if (step.has("press")) steps.add(once("press " + step.get("press").getAsString(), () -> press(step.get("press").getAsString())));
@@ -365,6 +372,7 @@ public final class CircuitRun {
 	private void fail(String message, Object expected, Object actual) {
 		Map<String, Object> f = new LinkedHashMap<>();
 		f.put("tick", tick);
+		f.put("test", testName);
 		f.put("step", stepIndex);
 		f.put("message", message);
 		if (expected != null) f.put("expected", expected);
@@ -495,7 +503,10 @@ public final class CircuitRun {
 
 	/** Reads a port as a number: 1/0 for lamps, pistons, hoppers and switches, dust and others by signal. */
 	public int read(String name) {
-		BlockPos pos = port(name);
+		return readAt(port(name));
+	}
+
+	private int readAt(BlockPos pos) {
 		BlockState state = level.getBlockState(pos);
 		if (state.hasProperty(BlockStateProperties.LIT) && state.is(Blocks.REDSTONE_LAMP)) return state.getValue(BlockStateProperties.LIT) ? 1 : 0;
 		if (state.hasProperty(BlockStateProperties.EXTENDED)) return state.getValue(BlockStateProperties.EXTENDED) ? 1 : 0;
@@ -514,15 +525,17 @@ public final class CircuitRun {
 		out.put("origin", List.of(origin.getX(), origin.getY(), origin.getZ()));
 		out.put("ticks", tick);
 		out.put("steps", stepCount);
+		out.put("size", List.of(size[0], size[1], size[2]));
 		out.put("failures", failures);
 		out.put("outputs", timeline);
+		out.put("log", stepLog);
 		return out;
 	}
 
 	public List<String> summary() {
 		List<String> lines = new ArrayList<>();
 		lines.add((passed() ? "PASS " : "FAIL ") + id);
-		for (Map<String, Object> f : failures) lines.add("    tick " + f.get("tick") + ": " + f.get("message"));
+		for (Map<String, Object> f : failures) lines.add("    tick " + f.get("tick") + " (" + f.get("test") + "): " + f.get("message"));
 		return lines;
 	}
 

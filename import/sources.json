@@ -162,11 +162,11 @@
     },
     {
       "id": "abfielder-brewer",
-      "name": "Simple auto potion brewer",
-      "author": "Carnage808OG",
+      "name": "Fully Automatic Potion Brewer",
+      "author": "Rexxstone",
       "url": "https://abfielder.com/Products/ProductDetails.php?id=2475",
-      "licence": "purchased",
-      "paid": true,
+      "licence": "free download, credit the creator (no licence text on the page)",
+      "paid": false,
       "format": "litematic",
       "folder": "abfielder",
       "category": "redstone",
@@ -179,8 +179,10 @@
       ],
       "fetch": {
         "kind": "manual",
-        "steps": "Buy or download it from https://abfielder.com/Products/ProductDetails.php?id=2475, then put its files in import/abfielder/ (or set sources.abfielder-brewer in stamp.config.json to where they are)."
-      }
+        "steps": "Download it (free) from https://abfielder.com/Products/ProductDetails.php?id=2475 and put the .litematic in import/abfielder/."
+      },
+      "video": "https://www.youtube.com/watch?v=tafjYzMePg0",
+      "note": "Free on abfielder.com; the setup video is on Rexxstone's YouTube channel. The Litematica file names Carnage808OG as its author."
     },
     {
       "id": "ingame",
@@ -196,14 +198,14 @@
           "file": "auto-brewer-clean.litematic",
           "id": "redstone-potion-brewer-save",
           "name": "Potion Brewer (in-game save)",
-          "author": "Carnage808OG",
+          "author": "Rexxstone",
           "source": "https://abfielder.com/Products/ProductDetails.php?id=2475"
         },
         {
           "file": "auto-brewer-complete.litematic",
           "id": "redstone-brewer-chest",
           "name": "Chest Brewer",
-          "author": "Carnage808OG",
+          "author": "Rexxstone",
           "source": "https://abfielder.com/Products/ProductDetails.php?id=2475"
         },
         {

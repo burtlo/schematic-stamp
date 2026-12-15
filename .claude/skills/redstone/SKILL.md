@@ -13,8 +13,10 @@ reading of the layout is not.
 
 1. **Read it as text.** `.venv/Scripts/python.exe tools/schem_layers.py library/redstone/<id>` prints the legend,
    the ports, and one grid per layer (x across, z down, layers bottom to top).
-2. **Know what it should do.** `stamp.json` → `circuit.ports` (name, kind, x/y/z, block, join, attach, drives) and
-   `circuit.tests`. Test forms:
+2. **Know what it should do.** The circuit test file beside the schematic (`schematic.circuit.json` in a stamp,
+   `<name>.circuit.json` beside any `.schem`/`.litematic`) holds `ports` (name, kind, x/y/z, block, join, attach,
+   drives) and `tests`; it wins over the older `circuit` section in `stamp.json`. Full format:
+   `docs/circuit-tests.md`. Test forms:
    - `truth`: `in`, `out`, `rows` like `"01:1"`, one hex digit per port; optional `ticks` per row (default 30).
    - `steps`: `set` {port: value}, `run` n ticks, `expect` {port: value}, `press` port, `bump` port, `mark` port,
      `changed` {port: 0|1} (compared with the last mark), `count` {out, ticks, `on` [min,max] or `toggles` [min,max]}.
@@ -32,11 +34,13 @@ reading of the layout is not.
    `observer-sees-piston` (a piston pushes into the spot an observer watches, which can loop).
    The linter is a first pass: it assumes every source is on and does not model timing, so only the bench proves
    behaviour. Its rules are pinned in `tools/test_redstone_lint.py`; add a case when the bench teaches a new one.
-4. **Run it.** From `buildprint-voice/`: `./gradlew.bat runBench --offline` (all circuits, about 30 s), or add
-   `-PbenchOnly=redstone-xor-gate,redstone-or-gate`. Output lines start with `[redstone-bench]`.
-5. **Read the report.** `buildprint-voice/redstone-bench/report.json`: per circuit `passed`, `failures` (tick,
-   message, and `blocks`, a snapshot of every stateful block at that moment in stamp coordinates) and `outputs`
-   (each output's changes as `tick:value`). `wires.json` has the same for wires, plus the planned pieces.
+4. **Run it.** `npm run stamp -- test library/redstone/<id>` (or any schematic, test file or folder; no path runs
+   all of library/redstone, about 25 s). It skips the wire scenarios; for those run `./gradlew.bat runBench --offline`
+   from `buildprint-voice/`. A new circuit gets a first test file from `npm run stamp -- circuit new <schematic>`.
+5. **Read the report.** `build/bench/report.json` (`buildprint-voice/redstone-bench/report.json` for a direct
+   `runBench`): per circuit `passed`, `failures` (tick, test name, message, and `blocks`, a snapshot of every stateful
+   block at that moment in stamp coordinates), `outputs` (each output's changes as `tick:value`), `log` (each step
+   with the tick it finished). `wires.json` has the same for wires.
 6. **Fix and run again** until it passes, then re-render (`tools/render_ingame_preview.py --schem <dir>`,
    `tools/make_thumbs.py --category redstone --force`, `web: npm run generate-guides`).
 

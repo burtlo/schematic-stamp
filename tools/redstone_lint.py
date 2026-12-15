@@ -298,7 +298,11 @@ def lint_stamp(folder: Path) -> list[Finding]:
 	w, h, l, arr, palette = load_schem(folder / "schematic.schem")
 	cells = {(x, y, z): palette[arr[x + z * w + y * w * l]] for y in range(h) for z in range(l) for x in range(w)}
 	stamp = folder / "stamp.json"
-	circuit = (json.loads(stamp.read_text(encoding="utf-8")).get("circuit") if stamp.is_file() else None) or None
+	tests = folder / "schematic.circuit.json"
+	if tests.is_file():
+		circuit = json.loads(tests.read_text(encoding="utf-8"))
+	else:
+		circuit = (json.loads(stamp.read_text(encoding="utf-8")).get("circuit") if stamp.is_file() else None) or None
 	return lint(cells, (w, h, l), circuit)
 
 

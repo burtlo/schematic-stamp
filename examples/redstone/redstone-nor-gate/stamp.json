@@ -1,0 +1,16 @@
+{
+  "id": "redstone-nor-gate",
+  "category": "redstone",
+  "name": "NOR gate",
+  "description": "The lamp is on only while both levers are off. Either lever powers the shared line into the block, which switches off the torch on its far side. It is an OR gate followed by a NOT. Built from the classic design; proved on the redstone bench. Ports: in A (lever), B (lever); out Q (redstone lamp). Signals (20 ticks is 1 second): A off, B off → Q on | A off, B on → Q off | A on, B off → Q off | A on, B on → Q off.",
+  "tags": [
+    "redstone",
+    "circuit",
+    "logic",
+    "easy"
+  ],
+  "author": "Buildprint",
+  "source": "https://minecraft.wiki/w/Redstone_circuits/Logic",
+  "nickname": "nor gate",
+  "license": "CC0-1.0"
+}

@@ -1,0 +1,78 @@
+{
+  "format": "stamp-circuit/1",
+  "name": "NAND gate",
+  "schematic": "schematic.schem",
+  "description": "The lamp goes off only when both levers are on. Each lever switches off its own torch; the torches share the line to the lamp, so one lit torch is enough to keep it on. Built from the classic design; proved on the redstone bench. Ports: in A (lever), B (lever); out Q (redstone lamp). Signals (20 ticks is 1 second): A off, B off → Q on | A off, B on → Q on | A on, B off → Q on | A on, B on → Q off.",
+  "source": {
+    "author": "Buildprint",
+    "source": "https://minecraft.wiki/w/Redstone_circuits/Logic"
+  },
+  "ports": [
+    {
+      "name": "A",
+      "kind": "input",
+      "x": 0,
+      "y": 1,
+      "z": 0,
+      "facing": "east",
+      "block": "lever",
+      "description": "lever: flip it on or off",
+      "join": "replace",
+      "attach": "down",
+      "drives": "east"
+    },
+    {
+      "name": "B",
+      "kind": "input",
+      "x": 0,
+      "y": 1,
+      "z": 2,
+      "facing": "west",
+      "block": "lever",
+      "description": "lever: flip it on or off",
+      "join": "replace",
+      "attach": "down",
+      "drives": "east"
+    },
+    {
+      "name": "Q",
+      "kind": "output",
+      "x": 6,
+      "y": 1,
+      "z": 1,
+      "facing": null,
+      "block": "redstone_lamp",
+      "description": "redstone lamp: lights while the output is on",
+      "join": "replace",
+      "attach": null,
+      "drives": null
+    }
+  ],
+  "signals": [
+    "A off, B off → Q on",
+    "A off, B on → Q on",
+    "A on, B off → Q on",
+    "A on, B on → Q off"
+  ],
+  "tests": [
+    {
+      "name": "truth table",
+      "description": "Every lever combination; the lamp is off only with both levers on.",
+      "truth": {
+        "in": [
+          "A",
+          "B"
+        ],
+        "out": [
+          "Q"
+        ],
+        "rows": [
+          "00:1",
+          "01:1",
+          "10:1",
+          "11:0"
+        ]
+      }
+    }
+  ]
+}

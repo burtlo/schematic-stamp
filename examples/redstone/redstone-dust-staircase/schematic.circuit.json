@@ -1,0 +1,60 @@
+{
+  "format": "stamp-circuit/1",
+  "name": "Dust staircase (signal up or down)",
+  "schematic": "schematic.schem",
+  "description": "Redstone dust climbs the side of a block onto the dust on top of it, so a staircase of solid blocks carries a signal up one block per step. Flip the lever at the bottom and the lamp at the top lights. Dust works both ways, so the same staircase carries a signal down if you put the lever at the top. Every step must be a full solid block, and nothing solid may sit right above a dust that climbs, or the step is cut. Built from the classic design; proved on the redstone bench. Ports: in A (lever); out Q (redstone lamp). Signals (20 ticks is 1 second): A off → Q off | A on → Q on.",
+  "source": {
+    "author": "Buildprint",
+    "source": "https://redstonestudio.org/examples/vertical-wire"
+  },
+  "ports": [
+    {
+      "name": "A",
+      "kind": "input",
+      "x": 0,
+      "y": 1,
+      "z": 0,
+      "facing": "east",
+      "block": "lever",
+      "description": "lever: flip it on or off",
+      "join": "replace",
+      "attach": "down",
+      "drives": "east"
+    },
+    {
+      "name": "Q",
+      "kind": "output",
+      "x": 6,
+      "y": 5,
+      "z": 0,
+      "facing": null,
+      "block": "redstone_lamp",
+      "description": "redstone lamp: lights while the output is on",
+      "join": "replace",
+      "attach": null,
+      "drives": null
+    }
+  ],
+  "signals": [
+    "A off → Q off",
+    "A on → Q on"
+  ],
+  "tests": [
+    {
+      "name": "signal climbs the stairs",
+      "description": "The lever at the bottom lights the lamp five blocks up.",
+      "truth": {
+        "in": [
+          "A"
+        ],
+        "out": [
+          "Q"
+        ],
+        "rows": [
+          "0:0",
+          "1:1"
+        ]
+      }
+    }
+  ]
+}

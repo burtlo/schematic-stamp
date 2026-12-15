@@ -1,0 +1,336 @@
+{
+  "format": "stamp-circuit/1",
+  "name": "Sculk Call Bays",
+  "schematic": "schematic.schem",
+  "description": "Three call bays for brewers in a row, signalling with calibrated sculk sensors instead of wire. Each bay has a stone button one block above the floor and, at the top of its wool-lined shaft, a calibrated sculk sensor tuned to frequency 10 (a button press) that lights a lamp; in a real build the lamp is the brewer's trigger. The sensors sit 10, 12 and 15 blocks above their buttons: past a plain sensor's 8 but inside a calibrated sensor's 16. One wool column between bays is enough to keep each press out of the neighbours' shafts, and the wool front keeps out room noise: opening a chest or flipping a lever is also frequency 10, so a sensor must only see its own button. Tuning: the lectern behind each sensor holds a 15-page book and quill open at page 10; its comparator feeds that into the sensor's amethyst-free back side. The chest, the piston and the spot in front of bay A are only there for the bench's noise tests. Proved on the redstone bench.",
+  "source": {
+    "author": "Buildprint",
+    "source": "https://minecraft.wiki/w/Calibrated_Sculk_Sensor"
+  },
+  "ports": [
+    {
+      "name": "A",
+      "kind": "input",
+      "x": 1,
+      "y": 1,
+      "z": 3,
+      "facing": "north",
+      "block": "stone_button",
+      "description": "stone button: press to call this bay"
+    },
+    {
+      "name": "QA",
+      "kind": "output",
+      "x": 1,
+      "y": 12,
+      "z": 3,
+      "facing": null,
+      "block": "redstone_lamp",
+      "description": "redstone lamp: lights when bay A is called"
+    },
+    {
+      "name": "B",
+      "kind": "input",
+      "x": 3,
+      "y": 1,
+      "z": 3,
+      "facing": "north",
+      "block": "stone_button",
+      "description": "stone button: press to call this bay"
+    },
+    {
+      "name": "QB",
+      "kind": "output",
+      "x": 3,
+      "y": 14,
+      "z": 3,
+      "facing": null,
+      "block": "redstone_lamp",
+      "description": "redstone lamp: lights when bay B is called"
+    },
+    {
+      "name": "C",
+      "kind": "input",
+      "x": 5,
+      "y": 1,
+      "z": 3,
+      "facing": "north",
+      "block": "stone_button",
+      "description": "stone button: press to call this bay"
+    },
+    {
+      "name": "QC",
+      "kind": "output",
+      "x": 5,
+      "y": 17,
+      "z": 3,
+      "facing": null,
+      "block": "redstone_lamp",
+      "description": "redstone lamp: lights when bay C is called"
+    },
+    {
+      "name": "N",
+      "kind": "input",
+      "x": 3,
+      "y": 1,
+      "z": 0,
+      "facing": null,
+      "block": "chest",
+      "description": "chest in the room: noise source (opening it is frequency 10, like a button)"
+    },
+    {
+      "name": "P",
+      "kind": "input",
+      "x": 1,
+      "y": 1,
+      "z": 2,
+      "facing": null,
+      "block": "air",
+      "description": "where you stand to press bay A: noise source"
+    },
+    {
+      "name": "M",
+      "kind": "input",
+      "x": 7,
+      "y": 9,
+      "z": 3,
+      "facing": null,
+      "block": "piston",
+      "description": "piston beside the bays, like brewer machinery: noise source"
+    }
+  ],
+  "signals": [
+    "A press → QA lights once; QB and QC stay dark",
+    "B press → QB lights once; QA and QC stay dark",
+    "C press → QC lights once; QA and QB stay dark",
+    "chest opened in the room, a press or footsteps where you stand, a piston beside the bays → no lamp",
+    "anything but a press at a button (its release, a step, a block changing) → no lamp, because of the tuning"
+  ],
+  "tests": [
+    {
+      "name": "each button calls only its own bay",
+      "description": "Press A, B, C and A again; only the pressed bay's lamp may light (seen), the others must stay dark.",
+      "steps": [
+        {
+          "run": 20
+        },
+        {
+          "press": "A"
+        },
+        {
+          "seen": {
+            "QA": 1,
+            "QB": 0,
+            "QC": 0
+          },
+          "ticks": 60
+        },
+        {
+          "run": 40
+        },
+        {
+          "press": "B"
+        },
+        {
+          "seen": {
+            "QA": 0,
+            "QB": 1,
+            "QC": 0
+          },
+          "ticks": 60
+        },
+        {
+          "run": 40
+        },
+        {
+          "press": "C"
+        },
+        {
+          "seen": {
+            "QA": 0,
+            "QB": 0,
+            "QC": 1
+          },
+          "ticks": 60
+        },
+        {
+          "run": 40
+        },
+        {
+          "press": "A"
+        },
+        {
+          "seen": {
+            "QA": 1,
+            "QB": 0,
+            "QC": 0
+          },
+          "ticks": 60
+        },
+        {
+          "run": 40
+        }
+      ]
+    },
+    {
+      "name": "one press is one pulse",
+      "description": "A press makes the lamp switch exactly twice: on, then off (count toggles).",
+      "steps": [
+        {
+          "run": 20
+        },
+        {
+          "press": "B"
+        },
+        {
+          "count": {
+            "out": "QB",
+            "ticks": 80,
+            "toggles": [
+              2,
+              2
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "room noise calls nothing",
+      "description": "Opening the chest, a press or footsteps where you stand, and the piston: no lamp lights.",
+      "steps": [
+        {
+          "run": 20
+        },
+        {
+          "vibrate": "container_open",
+          "at": "N"
+        },
+        {
+          "seen": {
+            "QA": 0,
+            "QB": 0,
+            "QC": 0
+          },
+          "ticks": 60
+        },
+        {
+          "vibrate": "block_activate",
+          "at": "P"
+        },
+        {
+          "seen": {
+            "QA": 0,
+            "QB": 0,
+            "QC": 0
+          },
+          "ticks": 60
+        },
+        {
+          "vibrate": "step",
+          "at": "P"
+        },
+        {
+          "seen": {
+            "QA": 0,
+            "QB": 0,
+            "QC": 0
+          },
+          "ticks": 60
+        },
+        {
+          "vibrate": "block_activate",
+          "at": "M"
+        },
+        {
+          "seen": {
+            "QA": 0,
+            "QB": 0,
+            "QC": 0
+          },
+          "ticks": 60
+        },
+        {
+          "vibrate": "block_deactivate",
+          "at": "M"
+        },
+        {
+          "seen": {
+            "QA": 0,
+            "QB": 0,
+            "QC": 0
+          },
+          "ticks": 60
+        }
+      ]
+    },
+    {
+      "name": "only a press counts",
+      "description": "A button's release, a chest closing, a step, a block changing or being placed are other frequencies: no lamp.",
+      "steps": [
+        {
+          "run": 20
+        },
+        {
+          "vibrate": "block_deactivate",
+          "at": "A"
+        },
+        {
+          "seen": {
+            "QA": 0,
+            "QB": 0,
+            "QC": 0
+          },
+          "ticks": 60
+        },
+        {
+          "vibrate": "container_close",
+          "at": "B"
+        },
+        {
+          "seen": {
+            "QA": 0,
+            "QB": 0,
+            "QC": 0
+          },
+          "ticks": 60
+        },
+        {
+          "vibrate": "step",
+          "at": "C"
+        },
+        {
+          "seen": {
+            "QA": 0,
+            "QB": 0,
+            "QC": 0
+          },
+          "ticks": 60
+        },
+        {
+          "vibrate": "block_change",
+          "at": "A"
+        },
+        {
+          "seen": {
+            "QA": 0,
+            "QB": 0,
+            "QC": 0
+          },
+          "ticks": 60
+        },
+        {
+          "vibrate": "block_place",
+          "at": "B"
+        },
+        {
+          "seen": {
+            "QA": 0,
+            "QB": 0,
+            "QC": 0
+          },
+          "ticks": 60
+        }
+      ]
+    }
+  ]
+}

@@ -42,7 +42,8 @@ npm run dev                     # http://localhost:5174
 | `web/` | the stamp book and 3D viewer (Vite, TypeScript, three.js) | yes |
 | `mod/` | Schematic Stamp, a Fabric client mod (ghost preview, stamp book, HUD) | yes |
 | `buildprint-voice/` | voice commands for BuildPrint, and the redstone bench | yes |
-| `docs/` | pipeline, decisions | yes |
+| `examples/redstone/` | example circuits with test files; copy them in with `stamp examples` | yes |
+| `docs/` | pipeline, decisions, circuit tests | yes |
 
 ## Viewer
 
@@ -69,10 +70,18 @@ gradlew installSurvival        # copies the jar and the library into gameProfile
 
 See `buildprint-voice/README.md` for the voice companion and the redstone bench (`gradlew runBench`).
 
+## Circuit tests
+
+A schematic can carry its own tests in a file beside it (`my-door.litematic` with `my-door.circuit.json`).
+`npm run stamp -- test` builds each one in a headless Minecraft server, drives its levers and buttons, and checks
+its outputs tick by tick. `npm run stamp -- circuit new <schematic>` writes a first test file. `docs/circuit-tests.md` has the
+format and `examples/redstone/` has worked examples.
+
 ## Checks
 
 ```
 npm run stamp -- check         # redstone lint, Python tests, web tests
+npm run stamp -- check --bench     # plus every circuit test in the headless server
 npm run stamp -- check --browser   # plus Playwright browser tests (built library needed)
 ```
 

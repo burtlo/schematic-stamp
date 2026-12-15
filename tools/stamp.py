@@ -32,6 +32,13 @@ LIBRARY = REPO / "library"
 MANIFEST = IMPORT / "sources.json"
 
 
+def circuit_tests():
+    """The circuit test tools, loaded only when a command needs them."""
+    import circuit_tests as module
+
+    return module
+
+
 def run(script: str, *args: object, cwd: Path = REPO) -> bool:
     """Run a tool script with this interpreter; True when it succeeds."""
     command = [sys.executable, str(TOOLS / script), *[str(a) for a in args]]
@@ -272,6 +279,8 @@ def cmd_check(args: argparse.Namespace) -> int:
         if args.browser:
             print("\n$ npm run e2e --prefix web", flush=True)
             ok = subprocess.run([npm, "run", "e2e", "--prefix", str(REPO / "web")], cwd=REPO).returncode == 0 and ok
+    if args.bench:
+        ok = circuit_tests().cmd_test([]) == 0 and ok
     return 0 if ok else 1
 
 
@@ -298,7 +307,30 @@ def main() -> int:
     p.add_argument("--category", help="previews and thumbnails for one category only")
     p.add_argument("--force", action="store_true", help="redo every preview and thumbnail")
     p.set_defaults(func=cmd_build)
+    p = sub.add_parser("test", help="run circuit test files in a headless Minecraft server")
+    p.add_argument("paths", nargs="*", help="schematics, .circuit.json files, stamp folders or folders (default: library/redstone)")
+    p.add_argument("--wires", action="store_true", help="also run the wire scenarios")
+    p.set_defaults(func=lambda a: circuit_tests().cmd_test(a.paths, a.wires))
+    p = sub.add_parser("circuit", help="write circuit test files")
+    circuit = p.add_subparsers(dest="action", required=True)
+    q = circuit.add_parser("new", help="a starter test file beside a schematic, ports found from its blocks")
+    q.add_argument("schematic")
+    q.add_argument("--force", action="store_true", help="replace an existing test file")
+    q.add_argument("--no-record", action="store_true", help="do not run the bench to record it at rest")
+    q.set_defaults(func=lambda a: circuit_tests().cmd_new(a.schematic, a.force, not a.no_record))
+    q = circuit.add_parser("split", help="write schematic.circuit.json for each library stamp from its stamp.json")
+    q.add_argument("--category", default="redstone")
+    q.add_argument("--library", type=Path, help="another library folder (default: library/)")
+    q.add_argument("--force", action="store_true", help="replace existing test files")
+    q.add_argument("--no-record", action="store_true", help="do not run the bench to record each starter at rest")
+    q.set_defaults(func=lambda a: circuit_tests().cmd_split(a.category, a.force, a.library, not a.no_record))
+    p = sub.add_parser("examples", help="copy the example circuits into library/redstone (never replaces a stamp)")
+    p.add_argument("ids", nargs="*", help="example ids (default: all)")
+    p.add_argument("--list", action="store_true", help="list the examples")
+    p.add_argument("--library", type=Path, help="another library folder (default: library/)")
+    p.set_defaults(func=lambda a: circuit_tests().cmd_examples(a.ids, a.list, a.library))
     p = sub.add_parser("check", help="redstone lint and all tests")
+    p.add_argument("--bench", action="store_true", help="also run every circuit test in the headless server")
     p.add_argument("--browser", action="store_true", help="also run the Playwright browser tests (needs a built library)")
     p.set_defaults(func=cmd_check)
     args = parser.parse_args()

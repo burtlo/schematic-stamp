@@ -1,0 +1,340 @@
+"""
+Circuit test files: tests that sit beside a schematic and run it in a real headless Minecraft server.
+
+A schematic `name.schem` or `name.litematic` pairs with `name.circuit.json` in the same folder (a library stamp's is
+`schematic.circuit.json`). The schematic stays untouched; the test file holds the ports, the tests and anything
+else about how the circuit behaves. See docs/circuit-tests.md for the format.
+
+    stamp test [paths...]          run every circuit test file found under the paths (default: library/redstone)
+    stamp circuit new <schematic>  write a starter test file, with ports found from levers, buttons, lamps...
+    stamp circuit split            write schematic.circuit.json for each library stamp from its stamp.json
+    stamp examples                 copy the example circuits into library/redstone, never replacing a stamp
+"""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import stamp_config
+from schem_io import idx_xyz, load_schem, parse_state
+
+REPO = stamp_config.REPO
+LIBRARY = REPO / "library"
+EXAMPLES = REPO / "examples" / "redstone"
+BENCH = REPO / "buildprint-voice"
+WORK = REPO / "build" / "bench"
+FORMAT = "stamp-circuit/1"
+SCHEMATICS = (".schem", ".litematic")
+
+INPUT_BLOCKS = {
+    "lever": "lever: flip it on or off",
+    "stone_button": "button: press it",
+    "oak_button": "button: press it",
+    "stone_pressure_plate": "pressure plate: stand on it",
+    "oak_pressure_plate": "pressure plate: stand on it",
+    "daylight_detector": "daylight sensor: day or night",
+}
+OUTPUT_BLOCKS = {
+    "redstone_lamp": "redstone lamp: lights while the output is on",
+    "piston": "piston: extends while the output is on",
+    "sticky_piston": "sticky piston: extends while the output is on",
+    "dispenser": "dispenser: fires when powered",
+    "dropper": "dropper: drops when powered",
+    "note_block": "note block: plays when powered",
+}
+
+
+def circuit_file(schematic: Path) -> Path:
+    """The test file that goes with a schematic."""
+    return schematic.with_name(schematic.stem + ".circuit.json")
+
+
+def read_json(path: Path) -> dict:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def write_json(path: Path, data: dict) -> None:
+    path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
+def stamp_circuit(stamp_dir: Path) -> dict | None:
+    """A library stamp's circuit: its schematic.circuit.json, else the circuit kept in stamp.json."""
+    file = circuit_file(stamp_dir / "schematic.schem")
+    if file.is_file():
+        return read_json(file)
+    stamp = stamp_dir / "stamp.json"
+    return read_json(stamp).get("circuit") if stamp.is_file() else None
+
+
+def find(paths: list[Path]) -> list[tuple[str, Path, dict]]:
+    """(id, schematic, circuit) for every schematic under the paths that has tests."""
+    found: list[tuple[str, Path, dict]] = []
+    seen: set[Path] = set()
+
+    def add(schematic: Path, circuit: dict | None, name: str) -> None:
+        key = schematic.resolve()
+        if key in seen or not circuit or not circuit.get("tests"):
+            return
+        seen.add(key)
+        found.append((name, schematic, circuit))
+
+    def visit(path: Path) -> None:
+        if path.is_file() and path.suffix.lower() in SCHEMATICS:
+            stamp_dir = path.parent if path.name == "schematic.schem" else None
+            circuit = stamp_circuit(stamp_dir) if stamp_dir else (read_json(circuit_file(path)) if circuit_file(path).is_file() else None)
+            add(path, circuit, stamp_dir.name if stamp_dir else path.stem)
+        elif path.is_file() and path.name.endswith(".circuit.json"):
+            for suffix in SCHEMATICS:
+                schematic = path.with_name(path.name[: -len(".circuit.json")] + suffix)
+                if schematic.is_file():
+                    visit(schematic)
+                    return
+            print(f"  no schematic beside {path}")
+        elif (path / "schematic.schem").is_file():
+            visit(path / "schematic.schem")
+        elif path.is_dir():
+            for child in sorted(path.iterdir()):
+                if child.is_dir() or child.suffix.lower() in SCHEMATICS:
+                    visit(child)
+
+    for path in paths:
+        if not path.exists():
+            raise SystemExit(f"Not found: {path}")
+        visit(path)
+    return found
+
+
+def as_schem(schematic: Path, name: str) -> Path:
+    """A Sponge v2 copy of the schematic the bench can read (litematics are converted into build/bench)."""
+    if schematic.suffix.lower() == ".schem":
+        return schematic.resolve()
+    from litematic_to_schem import convert
+
+    root, _ = convert(schematic)
+    out = WORK / "schems" / f"{name}.schem"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    root.save(out, gzipped=True)
+    return out.resolve()
+
+
+def gradle() -> list[str]:
+    return [str(BENCH / ("gradlew.bat" if os.name == "nt" else "gradlew"))]
+
+
+def run_bench(entries: list[tuple[str, Path, dict]], *, wires: bool = False, offline: bool = True) -> dict:
+    """Run the entries in the bench and return its report."""
+    WORK.mkdir(parents=True, exist_ok=True)
+    manifest = WORK / "manifest.json"
+    report = WORK / "report.json"
+    report.unlink(missing_ok=True)
+    manifest.write_text(json.dumps([{"id": name, "schem": str(as_schem(path, name)), "circuit": circuit}
+                                    for name, path, circuit in entries], indent=1), encoding="utf-8")
+    command = [*gradle(), "runBench", f"-PbenchManifest={manifest.resolve()}", f"-PbenchReport={report.resolve()}"]
+    if offline:
+        command.append("--offline")
+    if wires:
+        command.append("-PbenchWires=all")
+    print(f"$ {' '.join(command[1:2])} ({len(entries)} circuits)", flush=True)
+    result = subprocess.run(command, cwd=BENCH, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if not report.is_file():
+        tail = (result.stdout + result.stderr).strip().splitlines()[-30:]
+        raise SystemExit("The bench did not finish:\n" + "\n".join(tail))
+    return read_json(report)
+
+
+def print_report(report: dict) -> bool:
+    for circuit in report.get("circuits", []):
+        print(("PASS " if circuit["passed"] else "FAIL ") + circuit["id"] + f"  ({circuit['ticks']} ticks)")
+        failures = circuit.get("failures", [])
+        for failure in failures[:5]:
+            print(f"    tick {failure['tick']} ({failure.get('test', '')}): {failure['message']}")
+        if len(failures) > 5:
+            print(f"    ... {len(failures) - 5} more in the report")
+    for skipped in report.get("skipped", []):
+        print(f"SKIP {skipped['id']}: {skipped['reason']}")
+    print(f"\n{report.get('passed', 0)} passed, {report.get('failed', 0)} failed. Report: {WORK / 'report.json'}")
+    return not report.get("failed") and not any("could not" in s["reason"] for s in report.get("skipped", []))
+
+
+def cmd_test(paths: list[str], wires: bool = False) -> int:
+    entries = find([Path(p) for p in paths] or [LIBRARY / "redstone"])
+    if not entries:
+        print("No circuits with tests found. Write one with: npm run stamp -- circuit new <schematic>")
+        return 1
+    return 0 if print_report(run_bench(entries, wires=wires)) else 1
+
+
+def detect_ports(schematic: Path) -> list[dict]:
+    """Inputs (levers, buttons, plates, daylight sensors) and outputs (lamps, pistons...) found in the schematic."""
+    path = as_schem(schematic, schematic.stem) if schematic.suffix.lower() != ".schem" else schematic
+    width, height, length, blocks, palette = load_schem(path)
+    ports: list[dict] = []
+    counts = {"input": 0, "output": 0}
+    for y in range(height):
+        for z in range(length):
+            for x in range(width):
+                name, props = parse_state(palette.get(blocks[idx_xyz(x, y, z, width, length)], "minecraft:air"))
+                block = name.split(":")[-1]
+                kind = "input" if block in INPUT_BLOCKS else "output" if block in OUTPUT_BLOCKS else None
+                if not kind:
+                    continue
+                counts[kind] += 1
+                label = ("IN" if kind == "input" else "OUT") + str(counts[kind])
+                ports.append({"name": label, "kind": kind, "x": x, "y": y, "z": z, "block": block,
+                              "facing": props.get("facing"),
+                              "description": (INPUT_BLOCKS if kind == "input" else OUTPUT_BLOCKS)[block]})
+    return ports
+
+
+REST_TICKS = 20
+
+
+def rest_steps(ports: list[dict]) -> list[dict]:
+    """Every input off, then a short wait: the circuit at rest."""
+    inputs = [p["name"] for p in ports if p["kind"] == "input" and p.get("block") != "daylight_detector"]
+    return ([{"set": {i: 0 for i in inputs}}] if inputs else []) + [{"run": REST_TICKS}]
+
+
+def record_rest(circuits: list[tuple[str, Path, dict]]) -> None:
+    """Runs each circuit at rest in the bench and writes what its outputs then show as its first test, "at rest"."""
+    probes = []
+    for name, schematic, circuit in circuits:
+        if any(p["kind"] == "output" for p in circuit.get("ports", [])):
+            probes.append((name, schematic, {**circuit, "tests": [{"name": "record", "steps": rest_steps(circuit["ports"])}]}))
+    if not probes:
+        return
+    report = run_bench(probes)
+    states = {c["id"]: c.get("outputs", {}) for c in report.get("circuits", [])}
+    for name, _, circuit in circuits:
+        outputs = [p["name"] for p in circuit.get("ports", []) if p["kind"] == "output"]
+        if name not in states or not outputs:
+            continue
+        last = {o: int(states[name].get(o, ["0:0"])[-1].split(":")[1]) for o in outputs}
+        circuit["tests"] = [{"name": "at rest", "recorded": True,
+                             "steps": rest_steps(circuit["ports"]) + [{"expect": last}]}] + [
+            t for t in circuit.get("tests", []) if t.get("name") != "at rest"]
+
+
+def starter(schematic: Path, ports: list[dict], name: str | None = None) -> dict:
+    """A first test file: the ports found in the schematic; record_rest adds the "at rest" test."""
+    return {
+        "format": FORMAT,
+        "name": name or schematic.stem.replace("-", " ").replace("_", " "),
+        "schematic": schematic.name,
+        "description": "",
+        "ports": ports,
+        "signals": [],
+        "tests": [],
+        "todo": "Rename the ports, check the recorded \"at rest\" test, and add tests for what the circuit should do.",
+    }
+
+
+def cmd_new(schematic: str, force: bool = False, record: bool = True) -> int:
+    path = Path(schematic)
+    if not path.is_file() or path.suffix.lower() not in SCHEMATICS:
+        raise SystemExit(f"Give a .schem or .litematic file: {schematic}")
+    out = circuit_file(path)
+    if out.exists() and not force:
+        raise SystemExit(f"{out} already exists (pass --force to replace it)")
+    ports = detect_ports(path)
+    circuit = starter(path, ports)
+    if record:
+        record_rest([(path.stem, path, circuit)])
+    write_json(out, circuit)
+    print(f"Wrote {out} with {len(ports)} ports and {len(circuit['tests'])} recorded tests.")
+    print(f"Edit the tests, then run: npm run stamp -- test {out}")
+    return 0
+
+
+def from_stamp(stamp_dir: Path) -> dict | None:
+    """A circuit test file made from what a library stamp's stamp.json already knows."""
+    stamp = read_json(stamp_dir / "stamp.json")
+    circuit = stamp.get("circuit")
+    if not circuit:
+        return None
+    out = {"format": FORMAT, "name": stamp.get("name", stamp_dir.name), "schematic": "schematic.schem",
+           "description": stamp.get("description", ""),
+           "source": {k: stamp[k] for k in ("author", "source") if stamp.get(k)}}
+    out.update({k: v for k, v in circuit.items() if k not in ("library", "id")})
+    if not out.get("tests"):
+        out["tests"] = []
+        out["todo"] = "Check the recorded \"at rest\" test and add tests for what the circuit should do."
+    return out
+
+
+def cmd_split(category: str, force: bool = False, library: Path | None = None, record: bool = True) -> int:
+    """Writes a test file beside every stamp in a library category; existing test files are kept unless forced."""
+    folder = (library or LIBRARY) / category
+    written: list[tuple[str, Path, dict]] = []
+    kept = 0
+    for stamp_dir in sorted(p for p in folder.iterdir() if (p / "stamp.json").is_file()):
+        schematic = stamp_dir / "schematic.schem"
+        if not schematic.is_file():
+            continue
+        if circuit_file(schematic).exists() and not force:
+            kept += 1
+            continue
+        circuit = from_stamp(stamp_dir)
+        if circuit is None:
+            circuit = starter(schematic, detect_ports(schematic), read_json(stamp_dir / "stamp.json").get("name"))
+            circuit["schematic"] = "schematic.schem"
+        written.append((stamp_dir.name, schematic, circuit))
+    starters = [entry for entry in written if not entry[2].get("tests")]
+    if record and starters:
+        record_rest(starters)
+    for _, schematic, circuit in written:
+        write_json(circuit_file(schematic), circuit)
+    print(f"{len(written)} test files written ({len(starters)} starters with a recorded \"at rest\" test), {kept} kept")
+    return 0
+
+
+def cmd_examples(ids: list[str], list_only: bool = False, library: Path | None = None) -> int:
+    """Copy examples into library/redstone. Nothing already there is replaced.
+
+    An example becomes a new stamp. If a stamp of that id is already in the library, it is kept; when it has no test
+    file yet, the example's test file is added beside its schematic. A tests-only example (no schematic) only does that.
+    """
+    target = (library or LIBRARY) / "redstone"
+    examples = sorted(p for p in EXAMPLES.iterdir() if circuit_file(p / "schematic.schem").is_file())
+    if list_only:
+        for example in examples:
+            circuit = read_json(circuit_file(example / "schematic.schem"))
+            kind = "schematic + tests" if (example / "schematic.schem").is_file() else "tests only"
+            here = "  (in your library)" if (target / example.name).exists() else ""
+            print(f"  {example.name:34} {kind:18} {len(circuit.get('tests', []))} tests{here}")
+            if circuit.get("schematicNote"):
+                print(f"      {circuit['schematicNote']}")
+        return 0
+    copied = added = kept = 0
+    target.mkdir(parents=True, exist_ok=True)
+    for example in examples:
+        if ids and example.name not in ids:
+            continue
+        dest = target / example.name
+        tests = circuit_file(example / "schematic.schem")
+        if dest.exists():
+            kept += 1
+            if (dest / "schematic.schem").is_file() and not circuit_file(dest / "schematic.schem").exists():
+                shutil.copyfile(tests, circuit_file(dest / "schematic.schem"))
+                added += 1
+                print(f"  kept your {dest.name} and added the example's test file to it")
+            else:
+                print(f"  kept {dest.name}: already in the library")
+            continue
+        if not (example / "schematic.schem").is_file():
+            print(f"  {example.name}: tests only; get the schematic first (stamp examples --list says how)")
+            continue
+        shutil.copytree(example, dest)
+        copied += 1
+    print(f"{copied} examples copied and {added} test files added in {target}; {kept} stamps left as they were.")
+    if copied:
+        print("Run: npm run stamp -- build --category redstone")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(cmd_test(sys.argv[1:]))

@@ -91,7 +91,8 @@ loom {
             vmArg '-Dfabric-api.gametest'
             vmArg "-Dfabric-api.gametest.report-file=${projectDir}/redstone-bench/junit.xml"
             vmArg "-Dredstonebench.library=${project.findProperty('benchLibrary') ?: file('../library/redstone')}"
-            vmArg "-Dredstonebench.report=${projectDir}/redstone-bench/report.json"
+            vmArg "-Dredstonebench.report=${project.findProperty('benchReport') ?: "${projectDir}/redstone-bench/report.json"}"
+            if (project.hasProperty('benchManifest')) vmArg "-Dredstonebench.manifest=${project.property('benchManifest')}"
             if (project.hasProperty('benchOnly')) vmArg "-Dredstonebench.only=${project.property('benchOnly')}"
             if (project.hasProperty('benchWires')) vmArg "-Dredstonebench.wires=${project.property('benchWires')}"
         }

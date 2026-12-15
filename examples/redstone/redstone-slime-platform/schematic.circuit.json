@@ -1,0 +1,60 @@
+{
+  "format": "stamp-circuit/1",
+  "name": "Slime platform",
+  "schematic": "schematic.schem",
+  "description": "Slime blocks stick to their neighbours, so a piston that pushes one slime block moves the whole row and whatever rests on it. The lever fires the sticky piston underneath the middle slime block and the three planks rise one block; switch off and they come back down. Slime drags along any block touching it (except obsidian and a few others), so keep the sides and the underside of the outer slime blocks clear. Built from the classic design; proved on the redstone bench. Ports: in A (lever); out P (sticky piston). Signals (20 ticks is 1 second): A off → P off | A on → P on.",
+  "source": {
+    "author": "Buildprint",
+    "source": "https://redstonestudio.org/examples/slime-platform"
+  },
+  "ports": [
+    {
+      "name": "A",
+      "kind": "input",
+      "x": 0,
+      "y": 1,
+      "z": 1,
+      "facing": "east",
+      "block": "lever",
+      "description": "lever: flip it on or off",
+      "join": "replace",
+      "attach": "down",
+      "drives": "east"
+    },
+    {
+      "name": "P",
+      "kind": "output",
+      "x": 2,
+      "y": 1,
+      "z": 1,
+      "facing": "up",
+      "block": "sticky_piston",
+      "description": "sticky piston: extends while the output is on",
+      "join": "beside",
+      "attach": null,
+      "drives": null
+    }
+  ],
+  "signals": [
+    "A off → P off",
+    "A on → P on"
+  ],
+  "tests": [
+    {
+      "name": "lever lifts the platform",
+      "description": "The sticky piston under the slime row extends with the lever on.",
+      "truth": {
+        "in": [
+          "A"
+        ],
+        "out": [
+          "P"
+        ],
+        "rows": [
+          "0:0",
+          "1:1"
+        ]
+      }
+    }
+  ]
+}

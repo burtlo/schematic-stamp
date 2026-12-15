@@ -1,0 +1,87 @@
+{
+  "id": "redstone-silver-call",
+  "category": "redstone",
+  "name": "Silver Brewer with Sculk Call",
+  "description": "The chest brewer and silver lift merged into one machine. Finished splash potions leave the brewer through a hopper into a hopper line along the back, which feeds the bottom of the silent dropper elevator; it lifts them ten blocks into the chest on top. Lift: put ONE item into its hopper pair (the sign marks it) to start the clock; it stops itself when no potions are coming. A smooth stone floor covers the lift level with the potion chest, so the lift's top torches sit under it; the spare outer top torch is left out. Keep the paper filler in the hopper above the brewing stand (19 in slot 2, 1 each in slots 3 to 5, slot 1 empty); fill all 9 slots of the top dispenser with glass bottles and blaze powder in the side hopper. Glow item frames on the top hoppers show each dropper's ingredient. The oak shelf beside the dispenser holds the refills: a water bucket for the trapdoor and two stacks of glass bottles. Plain blocks are smooth stone; any full solid block works in their place. Shop button: the brewer now waits until someone presses the stone button on the counter by the potion chest, two blocks above the floor, with a potion frame beside it. One press brews one batch of three potions. A lit torch behind the counter normally holds the brewer still; it sends its signal down a dust staircase along the side and through a repeater into the bottom of the brewer's lock ladder. The button switches that torch off for a second, so the droppers and bottles load once, then the hold comes back. A press while a batch is still brewing does nothing. Prime it once with nether wart as before. The staircase blocks must be full solid blocks. Sculk call: a second stone button sits low on the back face, one block above the ground, under the potion chest corner. Pressing it calls a batch from below, about 12 blocks away, with no wire: a calibrated sculk sensor on top of the counter button's block hears it and powers that block for half a second, so the hold torch goes out just as for a counter press. The sensor is tuned to frequency 10 (a button press) by the lectern behind it (a 15-page book and quill open at page 10) and its comparator; untuned, it would also fire on the button's release and call twice. Vibrations pass through stone and machinery and only wool stops them, so keep wool off the straight line from the call button up to the sensor. The two white wool blocks on the counter must stay: opening the potion chest and the top dispenser firing with no bottles left are also frequency 10 and would call a batch. Proved on the redstone bench.",
+  "tags": [
+    "brewer",
+    "brewing",
+    "button",
+    "item transport",
+    "redstone",
+    "sculk",
+    "silver brewer",
+    "wireless"
+  ],
+  "author": "Rexxstone, Klausmond; redesign by Buildprint",
+  "source": "https://www.youtube.com/watch?v=tafjYzMePg0",
+  "nickname": "silver call",
+  "setup": [
+    "Top dispenser: fill all 9 slots with glass bottles (9 stacks). A filled water bottle only drops to the brewing stand when the dispenser has no empty slot; with fewer stacks a batch makes 1 or 2 potions.",
+    "The open trapdoor in front of the top dispenser must hold water: empty a water bucket into it.",
+    "Hopper above the brewing stand: slot 1 empty, 19 paper in slot 2, 1 paper each in slots 3 to 5. Its comparator locks the hopper under the stand while an ingredient waits.",
+    "Prime once: drop 1 nether wart into that hopper's empty slot so it falls into the stand. Each batch's own wart arrives last and waits for the next batch, so you never prime again.",
+    "Blaze powder goes in the side hopper under the trapdoor. Water bottles queue behind it until the stand's fuel slot is full, so the first batch is slow.",
+    "Top droppers, from the torch end: nether wart, empty, gunpowder, redstone, then the effect ingredient (magma cream for fire resistance); the glow item frames show each one.",
+    "Lift: put ONE item into its clock hopper (the sign marks it) once to start it; it stops itself when idle.",
+    "Each lectern: a book and quill with exactly 15 pages, open at page 10. The comparator then reads 10, which tunes the sensor to a button press; any other page count or page calls nothing."
+  ],
+  "blockNotes": [
+    {
+      "x": 2,
+      "y": 4,
+      "z": 8,
+      "note": "Paper filler: slot 1 stays empty. Prime once by dropping 1 nether wart into it; its comparator locks the hopper under the stand while an ingredient waits."
+    },
+    {
+      "x": 2,
+      "y": 5,
+      "z": 3,
+      "note": "Ingredient dropper: keep it stocked with nether wart; the glow item frame on the hopper beside it shows which."
+    },
+    {
+      "x": 2,
+      "y": 5,
+      "z": 4,
+      "note": "Leave this dropper empty: its empty frame marks the gap between nether wart and gunpowder."
+    },
+    {
+      "x": 2,
+      "y": 5,
+      "z": 5,
+      "note": "Ingredient dropper: keep it stocked with gunpowder; the glow item frame on the hopper beside it shows which."
+    },
+    {
+      "x": 2,
+      "y": 5,
+      "z": 6,
+      "note": "Ingredient dropper: keep it stocked with redstone; the glow item frame on the hopper beside it shows which."
+    },
+    {
+      "x": 2,
+      "y": 5,
+      "z": 7,
+      "note": "Ingredient dropper: keep it stocked with magma cream; the glow item frame on the hopper beside it shows which."
+    },
+    {
+      "x": 2,
+      "y": 13,
+      "z": 13,
+      "note": "Put a book and quill with exactly 15 pages here, open at page 10 (comparator signal 10)."
+    },
+    {
+      "x": 3,
+      "y": 4,
+      "z": 4,
+      "note": "Must be 4 ticks. Its delay spaces the three dispenser shots; at 1 to 3 ticks, or without it, the dispenser fires twice and a batch makes 2 potions (bench-tested)."
+    },
+    {
+      "x": 3,
+      "y": 4,
+      "z": 7,
+      "note": "Bottle dispenser: fill all 9 slots with glass bottles. With an empty slot it keeps the water bottles it fills, and a batch makes 1 or 2 potions."
+    }
+  ],
+  "credit": "Brewer designed by Rexxstone (free download https://abfielder.com/Products/ProductDetails.php?id=2475, setup video https://www.youtube.com/watch?v=tafjYzMePg0; the Litematica file names Carnage808OG). Silent dropper lift drawn from Klausmond's video https://www.youtube.com/watch?v=92T7TlKTTwA. Merged, rebuilt with a shop button and a sculk call by Buildprint. Credit the original designers when sharing.",
+  "license": "free download with credit (not CC0: the brewer is Rexxstone's design)"
+}

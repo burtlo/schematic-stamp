@@ -1,0 +1,16 @@
+{
+  "id": "redstone-nand-gate",
+  "category": "redstone",
+  "name": "NAND gate",
+  "description": "The lamp goes off only when both levers are on. Each lever switches off its own torch; the torches share the line to the lamp, so one lit torch is enough to keep it on. Built from the classic design; proved on the redstone bench. Ports: in A (lever), B (lever); out Q (redstone lamp). Signals (20 ticks is 1 second): A off, B off → Q on | A off, B on → Q on | A on, B off → Q on | A on, B on → Q off.",
+  "tags": [
+    "redstone",
+    "circuit",
+    "logic",
+    "easy"
+  ],
+  "author": "Buildprint",
+  "source": "https://minecraft.wiki/w/Redstone_circuits/Logic",
+  "nickname": "nand gate",
+  "license": "CC0-1.0"
+}

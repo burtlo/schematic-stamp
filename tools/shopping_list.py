@@ -93,7 +93,9 @@ def stamp_summary(stamp_dir: Path) -> str:
         return ""
     data = json.loads(stamp_json.read_text(encoding="utf-8"))
     parts: list[str] = []
-    ports = (data.get("circuit") or {}).get("ports") if isinstance(data.get("circuit"), dict) else None
+    circuit_json = stamp_dir / "schematic.circuit.json"
+    circuit = json.loads(circuit_json.read_text(encoding="utf-8")) if circuit_json.is_file() else data.get("circuit")
+    ports = circuit.get("ports") if isinstance(circuit, dict) else None
     if ports:
         ins = [p.get("name", "") for p in ports if p.get("kind") == "input"]
         outs = [p.get("name", "") for p in ports if p.get("kind") == "output"]

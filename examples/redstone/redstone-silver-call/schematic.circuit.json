@@ -1,0 +1,289 @@
+{
+  "format": "stamp-circuit/1",
+  "name": "Silver Brewer with Sculk Call",
+  "schematic": "schematic.schem",
+  "description": "The chest brewer and silver lift merged into one machine. Finished splash potions leave the brewer through a hopper into a hopper line along the back, which feeds the bottom of the silent dropper elevator; it lifts them ten blocks into the chest on top. Lift: put ONE item into its hopper pair (the sign marks it) to start the clock; it stops itself when no potions are coming. A smooth stone floor covers the lift level with the potion chest, so the lift's top torches sit under it; the spare outer top torch is left out. Keep the paper filler in the hopper above the brewing stand (19 in slot 2, 1 each in slots 3 to 5, slot 1 empty); fill all 9 slots of the top dispenser with glass bottles and blaze powder in the side hopper. Glow item frames on the top hoppers show each dropper's ingredient. The oak shelf beside the dispenser holds the refills: a water bucket for the trapdoor and two stacks of glass bottles. Plain blocks are smooth stone; any full solid block works in their place. Shop button: the brewer now waits until someone presses the stone button on the counter by the potion chest, two blocks above the floor, with a potion frame beside it. One press brews one batch of three potions. A lit torch behind the counter normally holds the brewer still; it sends its signal down a dust staircase along the side and through a repeater into the bottom of the brewer's lock ladder. The button switches that torch off for a second, so the droppers and bottles load once, then the hold comes back. A press while a batch is still brewing does nothing. Prime it once with nether wart as before. The staircase blocks must be full solid blocks. Sculk call: a second stone button sits low on the back face, one block above the ground, under the potion chest corner. Pressing it calls a batch from below, about 12 blocks away, with no wire: a calibrated sculk sensor on top of the counter button's block hears it and powers that block for half a second, so the hold torch goes out just as for a counter press. The sensor is tuned to frequency 10 (a button press) by the lectern behind it (a 15-page book and quill open at page 10) and its comparator; untuned, it would also fire on the button's release and call twice. Vibrations pass through stone and machinery and only wool stops them, so keep wool off the straight line from the call button up to the sensor. The two white wool blocks on the counter must stay: opening the potion chest and the top dispenser firing with no bottles left are also frequency 10 and would call a batch. Proved on the redstone bench.",
+  "source": {
+    "author": "Rexxstone, Klausmond; redesign by Buildprint",
+    "source": "https://www.youtube.com/watch?v=tafjYzMePg0",
+    "credit": "Brewer designed by Rexxstone (free download https://abfielder.com/Products/ProductDetails.php?id=2475, setup video https://www.youtube.com/watch?v=tafjYzMePg0; the Litematica file names Carnage808OG). Silent dropper lift drawn from Klausmond's video https://www.youtube.com/watch?v=92T7TlKTTwA. Merged, rebuilt with a shop button and a sculk call by Buildprint. Credit the original designers when sharing."
+  },
+  "ports": [
+    {
+      "name": "F",
+      "kind": "input",
+      "x": 2,
+      "y": 1,
+      "z": 12,
+      "block": "stone_button",
+      "description": "stone button near the ground: calls one batch by sculk"
+    },
+    {
+      "name": "K",
+      "kind": "input",
+      "x": 2,
+      "y": 12,
+      "z": 10,
+      "block": "stone_button",
+      "description": "counter button by the potion chest: calls one batch directly"
+    },
+    {
+      "name": "H",
+      "kind": "output",
+      "x": 1,
+      "y": 12,
+      "z": 11,
+      "block": "redstone_wall_torch",
+      "description": "hold torch: lit while the brewer waits, goes out for a moment to load a batch"
+    },
+    {
+      "name": "N",
+      "kind": "input",
+      "x": 3,
+      "y": 10,
+      "z": 9,
+      "block": "chest",
+      "description": "potion chest: noise source (opening it is frequency 10)"
+    },
+    {
+      "name": "D",
+      "kind": "input",
+      "x": 3,
+      "y": 4,
+      "z": 7,
+      "block": "dispenser",
+      "description": "top dispenser: noise source (firing with no bottles is frequency 10); fires 3 times per batch"
+    },
+    {
+      "name": "L",
+      "kind": "output",
+      "x": 2,
+      "y": 5,
+      "z": 3,
+      "block": "dropper",
+      "description": "first ingredient dropper: fires once per batch"
+    }
+  ],
+  "signals": [
+    "F press (near the ground) → H goes out once, then relights: one batch",
+    "K press (counter) → H goes out once, then relights: one batch",
+    "either press → the ingredient droppers fire once and the bottle dispenser three times",
+    "potion chest opened or closed, top dispenser firing empty, F released or stepped on → H stays lit"
+  ],
+  "tests": [
+    {
+      "name": "both buttons call one batch",
+      "description": "The hold torch H goes out once and relights (2 toggles) for the ground button F and the counter button K.",
+      "steps": [
+        {
+          "run": 40
+        },
+        {
+          "expect": {
+            "H": 1
+          }
+        },
+        {
+          "press": "F"
+        },
+        {
+          "count": {
+            "out": "H",
+            "ticks": 80,
+            "toggles": [
+              2,
+              2
+            ]
+          }
+        },
+        {
+          "run": 40
+        },
+        {
+          "press": "K"
+        },
+        {
+          "count": {
+            "out": "H",
+            "ticks": 80,
+            "toggles": [
+              2,
+              2
+            ]
+          }
+        },
+        {
+          "run": 40
+        },
+        {
+          "press": "F"
+        },
+        {
+          "count": {
+            "out": "H",
+            "ticks": 80,
+            "toggles": [
+              2,
+              2
+            ]
+          }
+        },
+        {
+          "run": 40
+        }
+      ]
+    },
+    {
+      "name": "one batch loads once",
+      "description": "Per call the first ingredient dropper L fires once (2 toggles) and the bottle dispenser D three times (6 toggles).",
+      "steps": [
+        {
+          "run": 40
+        },
+        {
+          "press": "F"
+        },
+        {
+          "count": {
+            "out": "L",
+            "ticks": 300,
+            "toggles": [
+              2,
+              2
+            ]
+          }
+        },
+        {
+          "run": 200
+        },
+        {
+          "press": "F"
+        },
+        {
+          "count": {
+            "out": "D",
+            "ticks": 300,
+            "toggles": [
+              6,
+              6
+            ]
+          }
+        },
+        {
+          "run": 200
+        },
+        {
+          "press": "K"
+        },
+        {
+          "count": {
+            "out": "L",
+            "ticks": 300,
+            "toggles": [
+              2,
+              2
+            ]
+          }
+        },
+        {
+          "run": 200
+        },
+        {
+          "press": "K"
+        },
+        {
+          "count": {
+            "out": "D",
+            "ticks": 300,
+            "toggles": [
+              6,
+              6
+            ]
+          }
+        },
+        {
+          "run": 200
+        }
+      ]
+    },
+    {
+      "name": "noise never calls a batch",
+      "description": "Chest, empty dispenser, the button's release and footsteps: H stays lit for every tick (on 60 of 60).",
+      "steps": [
+        {
+          "run": 40
+        },
+        {
+          "vibrate": "container_open",
+          "at": "N"
+        },
+        {
+          "count": {
+            "out": "H",
+            "ticks": 60,
+            "on": [
+              60,
+              60
+            ]
+          }
+        },
+        {
+          "vibrate": "block_activate",
+          "at": "D"
+        },
+        {
+          "count": {
+            "out": "H",
+            "ticks": 60,
+            "on": [
+              60,
+              60
+            ]
+          }
+        },
+        {
+          "vibrate": "container_close",
+          "at": "N"
+        },
+        {
+          "count": {
+            "out": "H",
+            "ticks": 60,
+            "on": [
+              60,
+              60
+            ]
+          }
+        },
+        {
+          "vibrate": "block_deactivate",
+          "at": "F"
+        },
+        {
+          "count": {
+            "out": "H",
+            "ticks": 60,
+            "on": [
+              60,
+              60
+            ]
+          }
+        },
+        {
+          "vibrate": "step",
+          "at": "F"
+        },
+        {
+          "count": {
+            "out": "H",
+            "ticks": 60,
+            "on": [
+              60,
+              60
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

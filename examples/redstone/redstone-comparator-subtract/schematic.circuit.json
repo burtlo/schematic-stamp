@@ -1,0 +1,79 @@
+{
+  "format": "stamp-circuit/1",
+  "name": "Comparator subtract mode",
+  "schematic": "schematic.schem",
+  "description": "A comparator in subtract mode outputs its back signal minus its side signal. The left lever feeds the back at full strength 15. The right lever reaches the side through five dust, arriving at 11. Back alone: 15 runs down eight dust and lights the lamp. Both on: 15 minus 11 is 4, which fades out before the lamp. Click the comparator so its front torch is lit (subtract mode). Built from the classic design; proved on the redstone bench. Ports: in A (lever), B (lever); out Q (redstone lamp). Signals (20 ticks is 1 second): A off, B off → Q off | A on, B off → Q on | A off, B on → Q off | A on, B on → Q off | A gives the back 15, B gives the side 11, so both on leaves 4, too weak to reach Q.",
+  "source": {
+    "author": "Buildprint",
+    "source": "https://redstonestudio.org/examples/comparator-subtractor"
+  },
+  "ports": [
+    {
+      "name": "A",
+      "kind": "input",
+      "x": 0,
+      "y": 1,
+      "z": 0,
+      "facing": "east",
+      "block": "lever",
+      "description": "lever: flip it on or off",
+      "join": "replace",
+      "attach": "down",
+      "drives": "east"
+    },
+    {
+      "name": "B",
+      "kind": "input",
+      "x": 5,
+      "y": 1,
+      "z": 2,
+      "facing": "west",
+      "block": "lever",
+      "description": "lever: flip it on or off",
+      "join": "replace",
+      "attach": "down",
+      "drives": "west"
+    },
+    {
+      "name": "Q",
+      "kind": "output",
+      "x": 10,
+      "y": 1,
+      "z": 0,
+      "facing": null,
+      "block": "redstone_lamp",
+      "description": "redstone lamp: lights while the output is on",
+      "join": "replace",
+      "attach": null,
+      "drives": null
+    }
+  ],
+  "signals": [
+    "A off, B off → Q off",
+    "A on, B off → Q on",
+    "A off, B on → Q off",
+    "A on, B on → Q off",
+    "A gives the back 15, B gives the side 11, so both on leaves 4, too weak to reach Q."
+  ],
+  "tests": [
+    {
+      "name": "truth table",
+      "description": "Analog signal strength: 15 at the back minus 11 at the side leaves 4, too weak to reach the lamp.",
+      "truth": {
+        "in": [
+          "A",
+          "B"
+        ],
+        "out": [
+          "Q"
+        ],
+        "rows": [
+          "00:0",
+          "10:1",
+          "01:0",
+          "11:0"
+        ]
+      }
+    }
+  ]
+}
