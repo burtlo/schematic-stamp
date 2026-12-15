@@ -119,7 +119,8 @@ public final class CircuitRun {
 	}
 
 	private void compile(JsonObject test) {
-		String name = test.has("name") ? test.get("name").getAsString() : "test " + (++testCount);
+		testCount++;
+		String name = test.has("name") ? test.get("name").getAsString() : "test " + testCount;
 		steps.add(once("start " + name, () -> testName = name));
 		if (test.has("truth")) {
 			JsonObject truth = test.getAsJsonObject("truth");

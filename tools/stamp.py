@@ -280,7 +280,12 @@ def cmd_check(args: argparse.Namespace) -> int:
             print("\n$ npm run e2e --prefix web", flush=True)
             ok = subprocess.run([npm, "run", "e2e", "--prefix", str(REPO / "web")], cwd=REPO).returncode == 0 and ok
     if args.bench:
-        ok = circuit_tests().cmd_test([]) == 0 and ok
+        tests = circuit_tests()
+        if (tests.LIBRARY / "redstone").is_dir() and tests.find([tests.LIBRARY / "redstone"]):
+            ok = tests.cmd_test([]) == 0 and ok
+        else:
+            print("\nNo circuits with tests in library/redstone; running the examples.", flush=True)
+            ok = tests.cmd_test([str(tests.EXAMPLES)]) == 0 and ok
     return 0 if ok else 1
 
 

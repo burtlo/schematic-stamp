@@ -71,22 +71,38 @@ def stamp_circuit(stamp_dir: Path) -> dict | None:
 
 
 def find(paths: list[Path]) -> list[tuple[str, Path, dict]]:
-    """(id, schematic, circuit) for every schematic under the paths that has tests."""
+    """(id, schematic, circuit) for every schematic under the paths that has tests.
+
+    Each test file is run once: a .schem and a .litematic beside one test file run as the .schem. Ids are unique; a
+    name already taken gets its folder's name added (door, door-b), then a number.
+    """
     found: list[tuple[str, Path, dict]] = []
     seen: set[Path] = set()
+    names: set[str] = set()
 
-    def add(schematic: Path, circuit: dict | None, name: str) -> None:
-        key = schematic.resolve()
+    def unique(name: str, schematic: Path) -> str:
+        if name in names:
+            name = f"{name}-{schematic.parent.parent.name if schematic.name == 'schematic.schem' else schematic.parent.name}"
+        base, n = name, 2
+        while name in names:
+            name, n = f"{base}-{n}", n + 1
+        names.add(name)
+        return name
+
+    def add(schematic: Path, circuit: dict | None, name: str, tests_key: Path) -> None:
+        key = tests_key.resolve()
         if key in seen or not circuit or not circuit.get("tests"):
             return
         seen.add(key)
-        found.append((name, schematic, circuit))
+        found.append((unique(name, schematic), schematic, circuit))
 
     def visit(path: Path) -> None:
         if path.is_file() and path.suffix.lower() in SCHEMATICS:
             stamp_dir = path.parent if path.name == "schematic.schem" else None
+            if not stamp_dir:
+                path = next(p for p in (path.with_suffix(s) for s in SCHEMATICS) if p.is_file())
             circuit = stamp_circuit(stamp_dir) if stamp_dir else (read_json(circuit_file(path)) if circuit_file(path).is_file() else None)
-            add(path, circuit, stamp_dir.name if stamp_dir else path.stem)
+            add(path, circuit, stamp_dir.name if stamp_dir else path.stem, stamp_dir or circuit_file(path))
         elif path.is_file() and path.name.endswith(".circuit.json"):
             for suffix in SCHEMATICS:
                 schematic = path.with_name(path.name[: -len(".circuit.json")] + suffix)
@@ -106,6 +122,11 @@ def find(paths: list[Path]) -> list[tuple[str, Path, dict]]:
             raise SystemExit(f"Not found: {path}")
         visit(path)
     return found
+
+
+def has_tests(stamp_dir: Path) -> bool:
+    circuit = stamp_circuit(stamp_dir)
+    return bool(circuit and circuit.get("tests"))
 
 
 def as_schem(schematic: Path, name: str) -> Path:
@@ -295,8 +316,8 @@ def cmd_split(category: str, force: bool = False, library: Path | None = None, r
 def cmd_examples(ids: list[str], list_only: bool = False, library: Path | None = None) -> int:
     """Copy examples into library/redstone. Nothing already there is replaced.
 
-    An example becomes a new stamp. If a stamp of that id is already in the library, it is kept; when it has no test
-    file yet, the example's test file is added beside its schematic. A tests-only example (no schematic) only does that.
+    An example becomes a new stamp. If a stamp of that id is already in the library, it is kept; when it has no tests
+    at all (no test file, and none in its stamp.json), the example's test file is added beside its schematic. A tests-only example (no schematic) only does that.
     """
     target = (library or LIBRARY) / "redstone"
     examples = sorted(p for p in EXAMPLES.iterdir() if circuit_file(p / "schematic.schem").is_file())
@@ -318,7 +339,7 @@ def cmd_examples(ids: list[str], list_only: bool = False, library: Path | None =
         tests = circuit_file(example / "schematic.schem")
         if dest.exists():
             kept += 1
-            if (dest / "schematic.schem").is_file() and not circuit_file(dest / "schematic.schem").exists():
+            if (dest / "schematic.schem").is_file() and not circuit_file(dest / "schematic.schem").exists() and not has_tests(dest):
                 shutil.copyfile(tests, circuit_file(dest / "schematic.schem"))
                 added += 1
                 print(f"  kept your {dest.name} and added the example's test file to it")

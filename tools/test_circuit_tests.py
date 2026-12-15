@@ -47,6 +47,16 @@ class FindTests(unittest.TestCase):
         found = ct.find([self.root])
         self.assertEqual([(name, c["tests"]) for name, _, c in found], [("redstone-x", [{"name": "new"}])])
 
+    def test_one_run_per_test_file_and_unique_ids(self) -> None:
+        for folder in ("a", "b"):
+            (self.root / folder).mkdir()
+            (self.root / folder / "door.schem").write_bytes(b"")
+            (self.root / folder / "door.litematic").write_bytes(b"")
+            ct.write_json(self.root / folder / "door.circuit.json", circuit())
+        found = ct.find([self.root])
+        self.assertEqual([(name, p.suffix, p.parent.name) for name, p, _ in found],
+                         [("door", ".schem", "a"), ("door-b", ".schem", "b")])
+
     def test_circuits_without_tests_are_left_out(self) -> None:
         (self.root / "door.schem").write_bytes(b"")
         ct.write_json(self.root / "door.circuit.json", circuit([]))
@@ -103,6 +113,16 @@ class ExampleTests(unittest.TestCase):
             self.assertFalse((mine / "schematic.circuit.json").exists())
             self.assertTrue((library / "redstone" / "redstone-nor-gate" / "schematic.circuit.json").is_file())
             self.assertTrue((library / "redstone" / "redstone-silver-call" / "schematic.schem").is_file())
+
+    def test_tests_in_stamp_json_are_not_hidden_by_an_example(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            library = Path(tmp)
+            stamp = library / "redstone" / "redstone-nand-gate"
+            stamp.mkdir(parents=True)
+            (stamp / "schematic.schem").write_bytes(b"mine")
+            (stamp / "stamp.json").write_text(json.dumps({"circuit": circuit()}), encoding="utf-8")
+            ct.cmd_examples(["redstone-nand-gate"], library=library)
+            self.assertFalse((stamp / "schematic.circuit.json").exists())
 
     def test_a_stamp_without_tests_gets_the_example_test_file(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
