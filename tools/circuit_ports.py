@@ -195,6 +195,11 @@ CHANGED = {
             {"expect": {"Q": 0}}, {"bump": "G"}, {"count": {"out": "Q", "ticks": 40, "on": [1, 12]}}, {"expect": {"Q": 0}},
         ]}],
     },
+    "night_light": {
+        "tag": {(2, 0, 0): "L2"},
+        "tests": [{"truth": {"in": ["D"], "out": ["L1", "L2", "L3"], "rows": ["0:000", "f:111", "0:000"]}}],
+        "note": " Changed from Cubiq: the middle lamp is port L2 too, so all three lamps are tested.",
+    },
     "item_filter": {
         "tests": [{"steps": [
             {"set": {"F": 1}}, {"run": 30}, {"expect": {"Q": 0}},
@@ -230,8 +235,9 @@ def cubiq(stamp: dict, folder: Path):
         for z, row in enumerate(layer):
             for x, ch in enumerate(row):
                 spec = meta["palette"].get(ch, "")
-                if "@" in spec:
-                    marked.append(((x, y, z), spec.split("@")[1], spec.split("@")[0].split("[")[0].rstrip("?")))
+                name = spec.split("@")[1] if "@" in spec else change.get("tag", {}).get((x, y, z))
+                if name:
+                    marked.append(((x, y, z), name, spec.split("@")[0].split("[")[0].rstrip("?")))
     _, shift = convert(SRC / f"{stamp['circuit']['id']}.nbt")
     moved = change.get("move", {})
     marked = [((x, y + shift + moved.get(n, 0), z), n, b) for (x, y, z), n, b in marked]
@@ -297,6 +303,8 @@ for stamp_path in sorted(LIB.glob("*/stamp.json")):
     slug = stamp["nickname"].replace(" ", "-")
     for pack in PACKS:
         comp_path = pack / f"{slug}.component.json"
+        if not comp_path.exists():
+            continue
         comp = json.loads(comp_path.read_text(encoding="utf-8"))
         comp["ports"] = ports
         comp["signals"] = signals

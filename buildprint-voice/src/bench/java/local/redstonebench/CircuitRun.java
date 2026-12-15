@@ -102,8 +102,18 @@ public final class CircuitRun {
 		return failures.isEmpty();
 	}
 
+	/**
+	 * Every run starts at noon in clear weather, then waits for the circuit to settle. Without this a daylight detector
+	 * reads whatever time the last run left the world at, and the circuit changes during settling.
+	 */
 	public void settle() {
 		steps.addFirst(wait(SETTLE_TICKS, "let the circuit settle"));
+		steps.addFirst(once("start at noon", () -> {
+			command("weather clear");
+			level.setRainLevel(0.0F);
+			level.setThunderLevel(0.0F);
+			command("time set noon");
+		}));
 		stepCount = steps.size();
 	}
 
