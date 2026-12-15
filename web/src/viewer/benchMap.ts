@@ -171,3 +171,26 @@ export function mapLayers(size: MapSize, stateAt: StateAt, ports: Port[], cell =
   }
   return out;
 }
+
+/**
+ * How big to draw the map's cells and how many layers to set side by side in a given width. One layer fills the
+ * width (up to `max`); several are tiled in as many columns as keep each cell at least `min`, which takes the least
+ * height. Cells never drop below `min`: past that the map scrolls sideways.
+ */
+export function mapGrid(
+  layers: number,
+  size: { width: number; length: number },
+  avail: number,
+  opts: { min?: number; max?: number; gap?: number } = {},
+): { cols: number; cell: number } {
+  const min = opts.min ?? 14;
+  const max = opts.max ?? 48;
+  const gap = opts.gap ?? 10;
+  const fit = (cols: number) => Math.min(max, Math.floor((avail - gap * (cols - 1)) / (cols * size.width)));
+  let cols = 1;
+  for (let c = 2; c <= Math.max(1, layers); c++) {
+    if (fit(c) < min) break;
+    cols = c;
+  }
+  return { cols, cell: Math.max(min, fit(cols)) };
+}

@@ -1611,7 +1611,9 @@ body.bench-debugging .hud-col-right > .hud-info:not(.bench-selected) { display: 
 .bench-side-body { flex: 1 1 0; min-height: 0; overflow: auto; }
 .bench-side .bench-map-wrap, .bench-side .bench-inspect { border-bottom: 1px solid var(--line); }
 .bench-side .bench-map-head { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 5px 10px; background: var(--panel); }
-.bench-side .bench-map { flex-direction: column; flex-wrap: nowrap; }
+.bench-side .bench-map { display: grid; gap: 10px; justify-content: start; padding: 4px 10px 8px; }
+.bench-map-about { margin: 0; padding: 0 10px 4px; font-size: 0.7rem; color: var(--muted); }
+.bench-body .bench-map-layers select { height: 22px; font-size: 0.72rem; max-width: 210px; }
 .bench-side .bench-side-fold { background: none; border: 0; padding: 0; color: var(--text); font: inherit; cursor: pointer; }
 .bench-side .bench-side-fold b { font-size: 0.78rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--gold, var(--accent)); }
 .bench-side .bench-inspector { border-left: 0; }
@@ -1641,3 +1643,4 @@ body.bench-debugging .hud-col-right > .hud-info:not(.bench-selected) { display: 
 .block-callout-tag.input { border-top-color: rgba(90, 170, 255, 0.9); }
 .block-callout-value { font-size: 0.72rem; opacity: 0.7; }
 .block-callout-value.on { color: #ffd84a; opacity: 1; }
+.bench-side .bench-map figcaption { line-height: 1.15; overflow-wrap: anywhere; }

@@ -34,7 +34,7 @@ import {
 import { type BlockId, blockIds, cellKey, idLabel } from "./benchIds";
 import { NAME_WIDTH, eventsSvg, rulerSvg, trackSvg } from "./benchTimeline";
 import { eventsOf, failedStep, pointAt, signalsOf, type Signal, type SignalPoint, type TimelineEvent } from "./benchWaves";
-import { mapLayers, type MapSize, type StateAt } from "./benchMap";
+import { mapGrid, mapLayers, type MapSize, type StateAt } from "./benchMap";
 import type { CalloutInfo } from "./blockCallout";
 import {
   KIND_WORDS,
@@ -359,12 +359,14 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
   function mapHtml(): string {
     const schem = hooks.schematic();
     if (!schem || !circuit) return "";
-    if (!showMap) return `<div class="bench-map-head"><button type="button" class="bench-side-fold" data-act="map-toggle" aria-expanded="false" title="Show the map">▸ <b>Map</b></button></div>`;
+    const fold = (shown: boolean) => `<button type="button" class="bench-side-fold" data-act="map-toggle" aria-expanded="${shown}" title="${shown ? "Fold the map away" : "Show the map"}">${shown ? "▾" : "▸"} <b>Circuit map</b></button>`;
+    if (!showMap) return `<div class="bench-map-head">${fold(false)}<span class="bench-meta">2D, from above</span></div>`;
     const layers = mapLayerList();
     if (mapLayer >= 0 && !layers.includes(mapLayer)) mapLayer = layers[0] ?? 0;
     const at: StateAt = (x, y, z) => (run?.traced ? run.stateAt(x, y, z, tick) : undefined) ?? schem.stateAt(x, y, z);
     const shown = mapLayer < 0 ? layers : [mapLayer];
-    const cell = Math.max(14, Math.min(34, Math.floor(300 / Math.max(schem.size.width, schem.size.length))));
+    const avail = (side.querySelector<HTMLElement>(".bench-side-body")?.clientWidth || 360) - 34;
+    const { cols, cell } = mapGrid(shown.length, schem.size, avail, { min: shown.length > 1 ? 18 : 14 });
     const { watched, breaks } = debugCells();
     const drawn = mapLayers(schem.size, at, circuit.ports, cell, {
       ids: idMap(),
@@ -374,22 +376,21 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
       only: shown,
     });
     const index = layers.indexOf(mapLayer);
-    const layerName = (y: number) => `${y + 1}${y === layers[0] ? " bottom" : y === layers[layers.length - 1] && layers.length > 1 ? " top" : ""}`;
-    const tabs = layers.map((y) => {
-      const has = picked && picked.y === y;
-      return `<button type="button" data-act="map-layer" data-layer="${y}" aria-pressed="${mapLayer === y}" title="Layer ${layerName(y)}${has ? " (the selected block is here)" : ""}"${has ? ' class="has-picked"' : ""}>${y + 1}</button>`;
-    }).join("");
-    return `<div class="bench-map-head"><button type="button" class="bench-side-fold" data-act="map-toggle" aria-expanded="true" title="Fold the map away">▾ <b>Map</b></button>
+    const where = (y: number) => (y === layers[0] && layers.length > 1 ? " (bottom)" : y === layers[layers.length - 1] && layers.length > 1 ? " (top)" : "");
+    const options = [`<option value="-1"${mapLayer < 0 ? " selected" : ""}>All ${layers.length} layers</option>`]
+      .concat(layers.map((y) => `<option value="${y}"${mapLayer === y ? " selected" : ""}>Layer ${y + 1} of ${layers.length}${where(y)}${picked?.y === y ? " ★ selected block" : ""}</option>`))
+      .join("");
+    const caption = (y: number) => (shown.length > 1 ? `Layer ${y + 1}${where(y)}${picked?.y === y ? " ★" : ""}` : `Layer ${y + 1} of ${layers.length}${where(y)}`);
+    return `<div class="bench-map-head">${fold(true)}
         <span class="bench-map-layers" role="group" aria-label="Layer">
-          <button type="button" data-act="map-layer" data-layer="${layers[Math.max(0, index - 1)] ?? 0}" ${index > 0 ? "" : "disabled"} aria-label="Layer below">▾</button>
-          ${tabs}
-          <button type="button" data-act="map-layer" data-layer="${layers[index + 1] ?? layers[layers.length - 1]}" ${index >= 0 && index < layers.length - 1 ? "" : "disabled"} aria-label="Layer above">▴</button>
-          <button type="button" data-act="map-layer" data-layer="-1" aria-pressed="${mapLayer < 0}" title="Every layer">all</button>
+          <button type="button" data-act="map-layer" data-layer="${layers[Math.max(0, index - 1)] ?? 0}" ${index > 0 ? "" : "disabled"} title="Layer below" aria-label="Layer below">▾</button>
+          <select data-act="map-layer" aria-label="Layer shown">${options}</select>
+          <button type="button" data-act="map-layer" data-layer="${layers[index + 1] ?? layers[layers.length - 1]}" ${index >= 0 && index < layers.length - 1 ? "" : "disabled"} title="Layer above" aria-label="Layer above">▴</button>
         </span></div>
-      <div class="bench-map">${drawn.map((l) => `<figure><figcaption>Layer ${layerName(l.y)} <span class="bench-meta">of ${layers.length}, from above, north up</span></figcaption>${l.svg}</figure>`).join("")}</div>
+      <p class="bench-map-about">The circuit drawn flat: each layer of blocks seen from above, north up. Click a block to select it.</p>
+      <div class="bench-map" style="grid-template-columns: repeat(${cols}, ${schem.size.width * cell}px)">${drawn.map((l) => `<figure><figcaption>${caption(l.y)}</figcaption>${l.svg}</figure>`).join("")}</div>
       <p class="bench-map-key"><span class="k-sel"></span>selected <span class="k-in"></span>input <span class="k-out"></span>output <span class="k-watch"></span>watched <span class="k-break"></span>pause point</p>`;
   }
-
 
   const markWords = (m: BenchMark) =>
     m.kind === "fail" ? failWords(m.label, circuit, inverted)
@@ -1191,7 +1192,13 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
     const script = panel.querySelector(".bench-script-wrap");
     if (script) script.innerHTML = scriptHtml();
     const map = side.querySelector(".bench-map-wrap");
-    if (map) map.innerHTML = mapHtml();
+    if (map?.contains(document.activeElement) && document.activeElement?.tagName === "SELECT") {
+      const next = document.createElement("div");
+      next.innerHTML = mapHtml();
+      const grid = map.querySelector(".bench-map");
+      const fresh = next.querySelector(".bench-map");
+      if (grid && fresh) grid.replaceWith(fresh);
+    } else if (map) map.innerHTML = mapHtml();
     refreshInspector();
   }
 
@@ -1395,7 +1402,7 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
         render();
         return;
       case "map-layer":
-        mapLayer = Number(el.dataset.layer);
+        mapLayer = Number(el.dataset.layer ?? (el as HTMLSelectElement).value);
         localStorage.setItem("bench-map-layer", String(mapLayer));
         update();
         return;
