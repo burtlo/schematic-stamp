@@ -188,7 +188,8 @@ current tick highlighted; click a step to go to it.
    (red); click the tick to see it in the Debugger. Green and red only ever mean a result. Editing a test clears its
    results until it runs again.
 3. **Debugger.** While you debug, the stamp's right column turns into a **Debug** panel holding the map and the
-   inspector (the shopping list, settings and block info come back with **Exit debug**). That leaves the whole dock to
+   inspector, with a **Selected** panel at the bottom right where the block info usually sits (the shopping list,
+   settings and block info come back with **Exit debug**). That leaves the whole dock to
    the replay of the last run, as a timeline like a logic analyzer's:
    - one row per signal, grouped as **Inputs**, **Outputs**, **Watches** and the **Selected** block, with its value
      at the playhead beside its name. On/off blocks draw as a high or low line, redstone power as steps from 0 to 15,
@@ -243,9 +244,9 @@ to *Dust #3*. A block that is not a port keeps its number (*Lamp #2*).
 Selecting never switches workspace, and **Esc** clears it. The selection card shows the block's id, its port if it
 has one, where it is, and its state at the replay's tick ("lit", "power 11", "delay 2, locked").
 
-**Watching and pausing** happens on the selected block, in the inspector in the Debug panel on the right.
+**Watching and pausing** happens on the selected block, in the **Selected** panel at the bottom right.
 
-- Select a block (3D view, map, timeline or the Blocks list). The inspector shows its id, where it is, its state now,
+- Select a block (3D view, map, timeline or the Blocks list). The Selected panel shows its name, where it is, its state now,
   its state before its last change and the tick it changed (click it to go there).
 - **Property** picks what to follow: a lamp's *lit*, dust's *power (0–15)*, a repeater's *powered* or *delay*.
   **👁 Add watch** adds it to the timeline as its own row under *Watches*; **Remove watch** takes it off.

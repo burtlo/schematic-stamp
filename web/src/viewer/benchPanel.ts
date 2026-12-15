@@ -134,6 +134,11 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
   side.className = "bench-side";
   side.hidden = true;
   side.setAttribute("aria-label", "Debug");
+  /** The selected block, at the bottom right of the right column where the Block panel sits outside debugging. */
+  const selBox = document.createElement("aside");
+  selBox.className = "hud-info bench-selected";
+  selBox.hidden = true;
+  selBox.setAttribute("aria-label", "Selected block");
   let stampTitle = "";
 
   let run: BenchRun | null = null;
@@ -655,8 +660,6 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
     const watches = circuit.debug?.watch ?? [];
     const breakpoints = circuit.debug?.breakpoints ?? [];
     return `
-      <h4>Selected</h4>
-      ${picked ? pickedHtml(picked) : `<p class="bench-meta bench-pad">Click a block in the 3D view, on the map or in the list below to select it. Right-click one for a quick watch or pause.</p>`}
       ${portsHtml()}
       <h4>Watches <span class="bench-meta">${watches.length}</span></h4>
       ${watches.length ? `<ul class="bench-watches">${watches.map((w, i) => {
@@ -785,13 +788,27 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
       </div>`;
   }
 
+  /** The Selected panel's body: the picked block with its state, watch and pause tools, or how to pick one. */
+  function selectedHtml(): string {
+    return picked
+      ? pickedHtml(picked)
+      : `<p class="bench-meta">Click a block in the 3D view, on the map or in the Blocks list. Right-click one for a quick watch or pause.</p>`;
+  }
+
+  function renderSelected(on: boolean): void {
+    selBox.hidden = !on || !circuit;
+    selBox.innerHTML = selBox.hidden ? "" : `<h2 class="hud-info-head">Selected</h2><div class="bench-body bench-selected-body">${selectedHtml()}</div>`;
+  }
+
   /** Shows the Debug side panel while debugging, in the right column in place of the stamp's lists. */
   function renderSide(): void {
     const host = hooks.sideHost();
     const on = open && !panel.hidden && Boolean(circuit || run) && Boolean(host);
     if (host && side.parentElement !== host) host.append(side);
+    if (host && selBox.parentElement !== host) host.append(selBox);
     document.body.classList.toggle("bench-debugging", on);
     side.hidden = !on;
+    renderSelected(on);
     if (!on) {
       side.innerHTML = "";
       return;
@@ -1186,9 +1203,10 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
    */
   function refreshInspector(): void {
     const aside = side.querySelector<HTMLElement>(".bench-inspector");
-    if (!aside) return;
+    const chosen = selBox.querySelector<HTMLElement>(".bench-selected-body");
+    if (!aside && !chosen) return;
     const focus = document.activeElement;
-    if (focus && aside.contains(focus) && /^(INPUT|SELECT|TEXTAREA)$/.test(focus.tagName)) return;
+    if (focus && (aside?.contains(focus) || chosen?.contains(focus)) && /^(INPUT|SELECT|TEXTAREA)$/.test(focus.tagName)) return;
     const wait = inspectorAt + 150 - performance.now();
     if (wait > 0) {
       window.clearTimeout(inspectorTimer);
@@ -1196,9 +1214,12 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
       return;
     }
     inspectorAt = performance.now();
-    const open = [...aside.querySelectorAll<HTMLDetailsElement>("details[open]")].map((d) => d.closest<HTMLElement>("[data-bp]")?.dataset.bp);
-    aside.innerHTML = inspectorHtml();
-    for (const i of open) aside.querySelector<HTMLDetailsElement>(`[data-bp="${i}"] details`)?.setAttribute("open", "");
+    for (const [box, html] of [[aside, inspectorHtml], [chosen, selectedHtml]] as const) {
+      if (!box) continue;
+      const open = [...box.querySelectorAll<HTMLDetailsElement>("details[open]")].map((d) => d.closest<HTMLElement>("[data-bp]")?.dataset.bp);
+      box.innerHTML = html();
+      for (const i of open) box.querySelector<HTMLDetailsElement>(`[data-bp="${i}"] details`)?.setAttribute("open", "");
+    }
   }
 
   /** The name for a cell: its port's, else an existing watch's, else a new watch. */
@@ -1788,7 +1809,7 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
     }
   });
 
-  for (const root of [panel, side]) root.addEventListener("contextmenu", (event) => {
+  for (const root of [panel, side, selBox]) root.addEventListener("contextmenu", (event) => {
     const cell = (event.target as Element).closest<HTMLElement | SVGGElement>(".map-cell, [data-act=select][data-x]");
     if (!cell) return;
     event.preventDefault();
@@ -1810,7 +1831,7 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
     }
   }, true);
 
-  for (const root of [panel, side]) root.addEventListener("click", (event) => {
+  for (const root of [panel, side, selBox]) root.addEventListener("click", (event) => {
     const cell = (event.target as Element).closest<SVGGElement>(".map-cell");
     if (cell) {
       const [x, y, z] = ["x", "y", "z"].map((k) => Number(cell.dataset[k]));
@@ -1821,7 +1842,7 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
     if (!el || el.tagName === "INPUT" || el.tagName === "SELECT") return;
     act(el.dataset.act!, el);
   });
-  for (const root of [panel, side]) root.addEventListener("change", (event) => {
+  for (const root of [panel, side, selBox]) root.addEventListener("change", (event) => {
     const el = event.target as HTMLElement;
     if (!el.dataset.act || el.dataset.act === "scrub" || el.hasAttribute("data-keep")) return;
     act(el.dataset.act, el);
@@ -1872,7 +1893,7 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
     clearDrop();
     panel.querySelectorAll(".dragging").forEach((n) => n.classList.remove("dragging"));
   });
-  for (const root of [panel, side]) root.addEventListener("input", (event) => {
+  for (const root of [panel, side, selBox]) root.addEventListener("input", (event) => {
     const el = event.target as HTMLElement;
     if (el.dataset.act === "scrub" || el.dataset.act === "tb-name" || el.dataset.act === "tb-description") act(el.dataset.act, el);
   });
