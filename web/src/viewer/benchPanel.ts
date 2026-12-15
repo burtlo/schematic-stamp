@@ -153,7 +153,8 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
     update();
   }
 
-  function play(untilBreak: boolean): void {
+  /** Plays the replay; like a debugger's continue, it stops at a pause point or a failed check. */
+  function play(): void {
     if (!run) return;
     if (timer) {
       stop();
@@ -169,11 +170,11 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
         return;
       }
       go(tick + 1);
-      if (untilBreak && stops.has(tick)) {
+      if (stops.has(tick)) {
         stop();
         update();
       }
-    }, untilBreak ? 10 : 50);
+    }, 50);
     update();
   }
 
@@ -184,7 +185,8 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
   const HELP: Record<Tab, string> = {
     debug: `<b>Debugger</b> replays the last time the circuit ran in Minecraft, one tick at a time (20 ticks is a second).
       Drag the slider or press ▶: the 3D view and the map show every block as the game had it.
-      ⏮ goes back to the start. Coloured marks are where a test starts (blue), the test changes an input, such as pulling a lever or making it night (green), a pause point hits (orange) or a check failed (red); ▶▶ jumps to the next one.
+      Controls: ⏮ previous point (or the start), −1 step back a tick, ▶ play, +1 step forward a tick, ⏭ next point (or the end).
+      Points are the coloured marks: a test starts (blue), the test changes an input, such as making it night (green), an output changes (grey), a pause point hits (orange) or a check failed (red).
       On the right, <b>watch</b> a block to follow its value, or add a <b>pause point</b> ("pause when Lamp L1 turns on"). Pick blocks in the 3D view or on the map.`,
     test: `<b>A test</b> is a short script the bench plays in a real Minecraft in the background (nothing in your world changes):
       1. set the inputs (flip a lever, make it night), 2. wait, 3. <b>check</b> the outputs.
@@ -215,21 +217,22 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
     }
     const c = run.circuit;
     const markWords = (m: BenchMark) =>
-      m.kind === "fail" ? failWords(m.label, circuit, inverted) : m.kind === "input" ? logWords(m.label, circuit, inverted) : m.kind === "test" ? `Starting ${testWords(m.label)}` : m.label;
+      m.kind === "fail" ? failWords(m.label, circuit, inverted)
+        : m.kind === "input" ? logWords(m.label, circuit, inverted)
+          : m.kind === "test" ? `Starting ${testWords(m.label)}`
+            : m.kind === "output" ? m.label.split(",").map((kv) => { const [n, v] = kv.split("="); const w = words(n, Number(v)); return `${label(n)} ${/^(on|off)$/.test(w) ? "turns" : "is now"} ${w}`; }).join(", ")
+              : m.label;
     const notches = run.marks
       .map((m) => `<span class="bench-notch ${m.kind}" style="left:${(m.tick / Math.max(1, c.ticks)) * 100}%" title="tick ${m.tick}: ${esc(markWords(m))}"></span>`)
       .join("");
     return `
       ${run.traced ? "" : `<p class="bench-hint">This run has no block trace, so the view stays as saved. Run it again with a trace (▶ Run, or <code>stamp test --trace</code>).</p>`}
       <div class="bench-controls">
-        <button type="button" data-act="start" title="Back to the start (Home)">⏮</button>
-        <button type="button" data-act="prev" title="Previous mark, or the start if there is none before ([)">⏪</button>
-        <button type="button" data-act="back" title="One tick back (,)">◀</button>
-        <button type="button" data-act="play" class="bench-play" title="Play or pause (P)">▶</button>
-        <button type="button" data-act="continue" title="Continue to the next breakpoint or failure (C)">▶▶</button>
-        <button type="button" data-act="fwd" title="One tick on (.)">▶|</button>
-        <button type="button" data-act="next" title="Next mark (])">⏩</button>
-        <button type="button" data-act="end" title="To the end (End)">⏭</button>
+        <button type="button" class="bench-tr" data-act="prev" title="Previous point, or the start ([ or Home)" aria-label="Previous point">⏮</button>
+        <button type="button" class="bench-tr" data-act="back" title="Step back one tick (,)" aria-label="Step back">−1</button>
+        <button type="button" class="bench-tr bench-play" data-act="play" title="Play or pause (P)" aria-label="Play">▶</button>
+        <button type="button" class="bench-tr" data-act="fwd" title="Step forward one tick (.)" aria-label="Step forward">+1</button>
+        <button type="button" class="bench-tr" data-act="next" title="Next point, or the end (] or End)" aria-label="Next point">⏭</button>
         <div class="bench-track">
           <input type="range" min="0" max="${c.ticks}" value="${tick}" aria-label="Tick" data-act="scrub">
           <div class="bench-notches">${notches}</div>
@@ -517,8 +520,13 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
     if (playButton) playButton.textContent = timer ? "❚❚" : "▶";
     const step = panel.querySelector(".bench-step");
     if (step && run) {
-      const [test, ...rest] = run.stepAt(tick).split(" · ");
-      step.textContent = rest.length ? `${testWords(test)}: ${logWords(rest.join(" · "), circuit, inverted)}` : logWords(test, circuit, inverted);
+      const first = run.marks.find((m) => m.kind === "test")?.tick;
+      if (run.stepAt(tick) === "settling" || (first !== undefined && tick < first)) {
+        step.textContent = `Before the tests: the bench has built the circuit and waits for it to settle down. The first test starts at tick ${first ?? 60}.`;
+      } else {
+        const [test, ...rest] = run.stepAt(tick).split(" · ");
+        step.textContent = rest.length ? `${testWords(test)}: ${logWords(rest.join(" · "), circuit, inverted)}` : logWords(test, circuit, inverted);
+      }
     }
     const lines = panel.querySelector(".bench-lines");
     if (lines && run) {
@@ -676,10 +684,7 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
         return;
       }
       case "play":
-        play(false);
-        return;
-      case "continue":
-        play(true);
+        play();
         return;
       case "back":
         stop();
@@ -955,7 +960,7 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
       return;
     }
     if (!run) return;
-    const keys: Record<string, string> = { ",": "back", ".": "fwd", "[": "prev", "]": "next", Home: "start", End: "end", p: "play", c: "continue" };
+    const keys: Record<string, string> = { ",": "back", ".": "fwd", "[": "prev", "]": "next", Home: "start", End: "end", p: "play", c: "next" };
     const what = keys[event.key];
     if (!what) return;
     event.preventDefault();

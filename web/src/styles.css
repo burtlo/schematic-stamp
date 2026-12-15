@@ -1388,3 +1388,6 @@ body.bench-resizing canvas { pointer-events: none; }
 .bench-body h4 .bench-link { font-size: 0.72rem; text-transform: none; letter-spacing: 0; }
 .map-selected { fill: none; stroke: #ffd84a; stroke-width: 2.5; pointer-events: none; }
 .map-cell { cursor: pointer; }
+.bench-notch.output, .bench-marks .output span { background: #b9bec9; }
+.bench-body .bench-controls .bench-tr { min-width: 34px; height: 26px; font-size: 0.8rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.bench-body .bench-controls .bench-play { min-width: 40px; background: rgba(var(--accent-rgb), 0.18); border-color: rgba(var(--accent-rgb), 0.6); }

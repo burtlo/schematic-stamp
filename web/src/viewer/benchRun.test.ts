@@ -61,9 +61,9 @@ describe("BenchRun", () => {
   });
 
   it("marks test starts, breakpoints and failures in tick order", () => {
-    assert.deepEqual(run.marks.map((m) => [m.tick, m.kind]), [[40, "break"], [61, "test"], [90, "fail"]]);
-    assert.equal(run.nextMark(40, 1), 61);
-    assert.equal(run.nextMark(61, -1), 40);
+    assert.deepEqual(run.marks.map((m) => [m.tick, m.kind]), [[40, "output"], [40, "break"], [60, "output"], [61, "test"], [90, "fail"]]);
+    assert.equal(run.nextMark(40, 1), 60);
+    assert.equal(run.nextMark(61, -1), 60);
     assert.equal(run.nextMark(90, 1), undefined);
   });
 });

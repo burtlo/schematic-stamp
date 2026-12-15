@@ -57,10 +57,17 @@ describe("block ids", () => {
     assert.ok(!inspectable("minecraft:smooth_stone"));
   });
 
+  it("words a lamp's state the way it words a lamp port", async () => {
+    const { valueWords } = await import("./benchWords");
+    assert.equal(stateWords("minecraft:redstone_lamp[lit=true]"), valueWords(ports[0], 1));
+    assert.equal(stateWords("minecraft:sticky_piston[extended=true,facing=up]"), "pushed out");
+  });
+
   it("says a state in words", () => {
-    assert.equal(stateWords("minecraft:redstone_lamp[lit=true]"), "lit");
+    assert.equal(stateWords("minecraft:redstone_lamp[lit=true]"), "on");
+    assert.equal(stateWords("minecraft:redstone_lamp[lit=false]"), "off");
     assert.equal(stateWords("minecraft:redstone_wire[east=side,power=11]"), "power 11");
-    assert.equal(stateWords("minecraft:daylight_detector[inverted=true,power=0]"), "no power, inverted");
+    assert.equal(stateWords("minecraft:daylight_detector[inverted=true,power=0]"), "off, inverted");
     assert.equal(stateWords("minecraft:repeater[delay=2,facing=east,locked=true,powered=false]"), "off, delay 2, locked");
   });
 });

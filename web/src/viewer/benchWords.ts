@@ -2,7 +2,7 @@
  * Plain words for the circuit debugger: a port is "Lever A" or "Daylight detector D", not just "A"; an input is set
  * "on" or "night", not to 1; a step reads "Make it night" or "Check: Lamp L1 is on".
  */
-import type { CircuitFile, Port, Step } from "./benchDebug";
+import { stateValue, type CircuitFile, type Port, type Step } from "./benchDebug";
 import { idLabel } from "./benchIds";
 
 const NAMES: [RegExp, string][] = [
@@ -46,21 +46,21 @@ export function nameLabel(circuit: CircuitFile | null, name: string): string {
   return port ? portLabel(port) : idLabel(name) ?? name;
 }
 
-/** A block state in a few words: "lit", "power 11", "extended", "delay 2, locked". */
+/**
+ * A block state in the same words the debugger uses for a port's value ("on", "power 11", "pushed out"), then any
+ * settings that matter: "power 11, inverted", "off, delay 2, locked".
+ */
 export function stateWords(state: string): string {
   const s = state.replace(/^minecraft:/, "");
+  const block = s.replace(/\[.*$/, "");
   const props = Object.fromEntries([...s.matchAll(/[\[,](\w+)=([^,\]]+)/g)].map((m) => [m[1], m[2]]));
-  const out: string[] = [];
-  if (/^redstone_lamp/.test(s) || /^(redstone_(wall_)?torch|furnace|smoker|blast_furnace)/.test(s)) out.push(props.lit === "true" ? "lit" : "off");
-  else if ("extended" in props) out.push(props.extended === "true" ? "extended" : "retracted");
-  else if ("power" in props) out.push(Number(props.power) > 0 ? `power ${props.power}` : "no power");
-  else if ("powered" in props) out.push(props.powered === "true" ? "on" : "off");
-  else if (/^hopper/.test(s) && "enabled" in props) out.push(props.enabled === "true" ? "open" : "locked");
+  const value = "power" in props ? Number(props.power) : stateValue(state);
+  const out = [valueWords({ name: "", kind: "output", x: 0, y: 0, z: 0, block }, value)];
   if (props.inverted === "true") out.push("inverted");
   if ("delay" in props) out.push(`delay ${props.delay}`);
   if (props.locked === "true") out.push("locked");
   if (props.mode) out.push(props.mode);
-  return out.join(", ") || s.replace(/\[.*$/, "").replace(/_/g, " ");
+  return out.join(", ");
 }
 
 export type Choice = { value: number; label: string };
@@ -152,6 +152,7 @@ export function logWords(line: string, circuit: CircuitFile | null, inverted: (n
   if (m) return stepWords({ press: m[1] }, circuit, inverted);
   if (line.startsWith("row ")) return `Check this row of the table: ${line.slice(4)}`;
   if (line === "let the circuit settle") return "Letting the circuit settle after it is built";
+  if (line === "start at noon") return "Setting the time to noon, clear weather, before settling";
   if (line.startsWith("start ")) return `Starting ${testWords(line.slice(6))}`;
   return line;
 }

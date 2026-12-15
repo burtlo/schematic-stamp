@@ -161,10 +161,13 @@ The usual loop:
 2. **▶ Run.** It plays the test picked in the toolbar (or all of them), then yours, in a real Minecraft server in the
    background (nothing in your own world changes). It takes 15–30 seconds. You stay in the workspace you are in.
 3. **Debugger.** The replay of the last run is on the left:
-   - the slider and ◀ ▶| move a tick; ▶ plays; ▶▶ jumps to the next pause point or failed check;
-   - ⏮ goes back to the start and ⏭ to the end;
-   - ⏪ ⏩ go to the previous or next mark (⏪ goes to the start when there is no mark before): test starts (blue), input changes such as *Make it night* (green), pause
-     points (orange), logpoints (purple) and failed checks (red, in words: "Lamp L1 should be off but is on");
+   - ⏮ previous point (or the start), **−1** step back a tick, ▶ play, **+1** step forward a tick, ⏭ next point (or
+     the end). Play stops at a pause point or a failed check, like a debugger's continue;
+   - the points are the coloured marks: test starts (blue), input changes such as *Make it night* (green), output
+     changes such as *Lamp L1 turns on* (grey), pause points (orange), logpoints (purple) and failed checks (red, in
+     words: "Lamp L1 should be off but is on");
+   - before the first test (tick 60) the bench has built the circuit and lets it settle. Every run starts at noon in
+     clear weather, so a daylight detector reads the same each time;
    - picking a test in the toolbar jumps to where it starts;
    - the pills show each output and watch;
    - the 3D view shows the blocks as the game had them.
@@ -175,7 +178,7 @@ The usual loop:
    - repeaters and comparators point the way the signal goes;
    - input and output letters are marked.
 
-   Keys: `,` `.` step, `[` `]` jump between marks, `Home` `End` go to the start or end, `P` plays, `C` continues.
+   Keys: `,` `.` step, `[` `]` previous and next point, `Home` `End` the start and the end, `P` plays.
 4. **Add to the test file** in the Test Builder, then **Save**.
 
 **Every block has an id.** Each block that carries, makes or reacts to a signal (dust, torches, repeaters, lamps,
