@@ -1322,7 +1322,6 @@ kbd {
 .bench-input { padding: 2px 8px 2px 0; margin-right: 6px; border-right: 1px solid var(--line); }
 .bench-warn { color: #ffb35a; opacity: 1; }
 .bench-body select, .bench-body select option { background: var(--panel); color: var(--text); }
-.bench-ports { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 2px 10px; }
 .bench-chip { color: var(--text); background: rgba(var(--fg-rgb), 0.05); }
 .bench-chip.input { border-color: rgba(90, 170, 255, 0.6); }
 .bench-chip.output { border-color: rgba(255, 205, 90, 0.6); }
@@ -1381,7 +1380,7 @@ body.bench-resizing canvas { pointer-events: none; }
 .bench-body .bench-select { border: 0; background: none; padding: 0; color: inherit; font: inherit; text-align: left; display: inline-flex; align-items: center; gap: 4px; border-radius: 10px; }
 .bench-body .bench-select.selected .bench-line, .bench-line.selected-only { outline: 2px solid #ffd84a; outline-offset: 1px; }
 .bench-line.selected-only { border-style: dashed; }
-.bench-blocks { list-style: none; margin: 0; padding: 0 10px; max-height: 200px; overflow: auto; }
+.bench-blocks { list-style: none; margin: 0; padding: 0 10px; max-height: 260px; overflow: auto; }
 .bench-blocks li, .bench-watches li { display: flex; align-items: center; gap: 6px; padding: 1px 4px; border-radius: 6px; }
 .bench-blocks li.selected, .bench-watches li.selected { background: rgba(255, 216, 74, 0.16); box-shadow: inset 2px 0 0 #ffd84a; }
 .bench-blocks .bench-chip, .bench-picked .bench-chip { padding: 0 6px; font-size: 0.7rem; }
@@ -1596,7 +1595,8 @@ span.tb-result { cursor: default; }
 /* Debug mode: the map and inspector take the right column in place of the stamp's lists, so the dock is all timeline. */
 body.bench-debugging .hud-col-right > .hud-materials,
 body.bench-debugging .hud-col-right > .hud-info:not(.bench-selected) { display: none; }
-.hud-col > .bench-selected { flex: 0 0 auto; max-height: 45%; font-size: 0.78rem; }
+/* A fixed height, so selecting a block never resizes the Debug panel above it; a long block scrolls inside. */
+.hud-col > .bench-selected { flex: 0 0 300px; height: 300px; max-height: 45%; margin-top: 0; font-size: 0.78rem; }
 .bench-selected[hidden] { display: none; }
 .bench-selected .bench-picked { margin: 0; }
 .bench-side {
@@ -1613,7 +1613,10 @@ body.bench-debugging .hud-col-right > .hud-info:not(.bench-selected) { display: 
 .bench-side .bench-map-head { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 5px 10px; background: var(--panel); }
 .bench-side .bench-map { display: grid; gap: 10px; justify-content: start; padding: 4px 10px 8px; }
 .bench-map-about { margin: 0; padding: 0 10px 4px; font-size: 0.7rem; color: var(--muted); }
-.bench-body .bench-map-layers select { height: 22px; font-size: 0.72rem; max-width: 210px; }
+.bench-body .bench-map-layers select { height: 22px; font-size: 0.72rem; width: 150px; }
+.bench-side .bench-side-fold { white-space: nowrap; }
+.bench-side .bench-map-head:has(.bench-map-layers) { flex-wrap: nowrap; }
+.bench-side .bench-map-layers { margin-left: auto; flex: 0 0 auto; }
 .bench-side .bench-side-fold { background: none; border: 0; padding: 0; color: var(--text); font: inherit; cursor: pointer; }
 .bench-side .bench-side-fold b { font-size: 0.78rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--gold, var(--accent)); }
 .bench-side .bench-inspector { border-left: 0; }
@@ -1644,3 +1647,49 @@ body.bench-debugging .hud-col-right > .hud-info:not(.bench-selected) { display: 
 .block-callout-value { font-size: 0.72rem; opacity: 0.7; }
 .block-callout-value.on { color: #ffd84a; opacity: 1; }
 .bench-side .bench-map figcaption { line-height: 1.15; overflow-wrap: anywhere; }
+
+/* The Blocks list (and the Selected heading) as a table: name, input/output, state, position, each in its own column. */
+.bench-block-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 48px 110px 38px;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 26px;
+  padding: 3px 6px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  border-radius: 5px;
+}
+.bench-body .bench-block-row { border: 0; background: none; padding: 3px 6px; height: auto; }
+.bench-block-row .bb-name { line-height: 1.15; overflow-wrap: anywhere; }
+.bench-block-row .bb-state { overflow: hidden; }
+.bench-block-row .bb-pos { font-family: ui-monospace, Consolas, monospace; font-size: 0.7rem; color: var(--muted); text-align: right; }
+.bench-blocks li { padding: 0; border-radius: 5px; }
+.bench-blocks li:nth-child(even) { background: rgba(var(--fg-rgb), 0.045); }
+.bench-blocks li:hover { background: rgba(var(--fg-rgb), 0.09); }
+.bench-blocks li.selected { background: rgba(255, 216, 74, 0.18); }
+.bench-picked-head .bench-block-row { flex: 1; padding: 0; cursor: default; min-width: 0; }
+
+/* The Selected panel's controls: a fixed grid, so Property, Watch and Pause line up and never shift as values change. */
+.sel-form { display: grid; grid-template-columns: 58px minmax(0, 1fr); align-items: center; gap: 6px 8px; margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); }
+.sel-label { color: var(--muted); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.04em; }
+.sel-ctl { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.bench-body .sel-ctl select, .bench-body .sel-ctl input, .bench-body .sel-btn { height: 28px; font-size: 0.78rem; box-sizing: border-box; }
+.bench-body .sel-ctl .sel-wide { flex: 1 1 auto; min-width: 0; }
+.bench-body .sel-ctl .sel-cond { flex: 1 1 auto; min-width: 0; }
+.bench-body .sel-ctl .sel-val-slot { flex: 0 0 54px; width: 54px; }
+.sel-ctl .sel-value { flex: 0 0 56px; text-align: center; height: 22px; line-height: 20px; box-sizing: border-box; }
+.bench-body .sel-btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; padding: 0 8px; flex: 0 0 auto; }
+.bench-body .sel-eye, .bench-body .sel-add { flex: 1 1 auto; justify-content: flex-start; }
+.bench-body .sel-eye.on { border-color: #ff5ad2; background: rgba(255, 90, 210, 0.14); color: var(--text); }
+.bench-body .sel-eye:not(.on) { color: var(--muted); }
+.bench-body .bench-eye { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 26px; padding: 0; }
+.bench-body .bench-eye[aria-pressed="true"] { color: #ff5ad2; }
+.bench-body .bench-eye[aria-pressed="false"] { color: var(--muted); }
+.bench-selected .bench-facts { grid-template-columns: 58px minmax(0, 1fr); column-gap: 8px; margin-top: 6px; }
+.bench-selected .bench-facts dt { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); opacity: 1; }

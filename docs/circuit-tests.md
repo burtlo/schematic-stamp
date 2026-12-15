@@ -247,17 +247,22 @@ has one, where it is, and its state at the replay's tick ("lit", "power 11", "de
 
 **Watching and pausing** happens on the selected block, in the **Selected** panel at the bottom right.
 
-- Select a block (3D view, map, timeline or the Blocks list). The Selected panel shows its name, where it is, its state now,
+- Select a block (3D view, map, timeline or the Blocks list). The Selected panel heads it like a row of the Blocks list: name, input or output, state, and position
+  (x,y,z), the same four columns every block row uses. Below that it shows its state now,
   its state before its last change and the tick it changed (click it to go there).
 - **Property** picks what to follow: a lamp's *lit*, dust's *power (0–15)*, a repeater's *powered* or *delay*.
-  **👁 Add watch** adds it to the timeline as its own row under *Watches*; **Remove watch** takes it off.
+  **Watch** is a toggle with an eye: closed (*Not watched*) or open (*Watching*), which adds it to the timeline as
+  its own row under *Watches*. Property, Watch and Pause sit in fixed rows, so their controls stay in one place
+  from block to block.
 - **Pause** sets a pause point (a *breakpoint* in the test file) on that property: *when it changes*, *when it becomes*
   a value, *while it equals* one (every tick it does), *when it goes above* or *when it drops below* one. Its hits
-  show as ⏸ on the timeline's Test row straight away, and ▶ play stops at them.
+  show as ⏸ on the timeline's Test row straight away, and ▶ play stops at them. The value starts from the block as
+  it is at the playhead (for on/off, the other value, so it stops at the next change); **Add pause point** adds it.
+  The block's own pause points are listed under it to edit or remove.
 - Right-click a block in the 3D view or on the map for a quick menu: watch a property, pause when it changes, pause
   when it turns on (or gets power).
-- *Watches* lists every watch: 👁 shows or hides its row, ▲ ▼ reorder the rows, × removes it.
-- *Pause points* lists every pause point, each editable in place: on/off, which block, the condition and the value,
+- *Watches* lists every watch: the eye (open or closed) shows or hides its row, ▲ ▼ reorder the rows, × removes it.
+- *Pause points* lists every pause point (add them from the Selected panel), each editable in place: on/off, which block, the condition and the value,
   how many times it hit (click to go to the first), and under *more* a name, one test only, some hits only (`2`,
   `2-4`) or *log only* (notes the values without stopping). *Pause on a failed check* makes ▶ play stop at a failed
   check too (on by default).
