@@ -3,7 +3,7 @@
  * pick blocks to watch or break on; continue to the next breakpoint; build a test from inputs, waits and what the run
  * shows; run it on the bench and save the test file (the last two need the dev server).
  */
-import { BenchRun, loadBenchRun } from "./benchRun";
+import { type BenchMark, BenchRun, loadBenchRun } from "./benchRun";
 import {
   OPS,
   breakpointHits,
@@ -13,7 +13,7 @@ import {
   forBench,
   joinCondition,
   splitCondition,
-  stepText,
+  stateValue,
   targets,
   valueAt,
   watchName,
@@ -21,9 +21,13 @@ import {
   type CircuitFile,
   type Hit,
   type Op,
+  type Port,
   type Step,
   type Test,
 } from "./benchDebug";
+import { type BlockId, blockIds, cellKey, idLabel } from "./benchIds";
+import { mapLayers, type MapSize, type StateAt } from "./benchMap";
+import { blockWord, checksSomething, failWords, inputChoices, logWords, testWords, nameLabel, portLabel, stateWords, stepWords, valueWords } from "./benchWords";
 
 const esc = (s: unknown) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
@@ -32,14 +36,20 @@ export type PickedBlock = { x: number; y: number; z: number; state: string };
 export type BenchHooks = {
   /** Show the run at a tick, or (null) the schematic as saved. */
   onTick: (run: BenchRun | null, tick: number) => void;
+  /** Outline the selected block in the 3D view (null to clear). */
+  onSelect: (cell: [number, number, number] | null) => void;
   /** Outline the watched and breakpoint cells (empty to clear). */
   onCells: (cells: [number, number, number][]) => void;
   /** Reload the viewer's block models (a bench run baked new states). */
   reloadAssets: () => Promise<void>;
+  /** The open schematic as saved: its size and the block at a cell. */
+  schematic: () => { size: MapSize; stateAt: StateAt } | null;
+  /** The dock's height in pixels from the bottom of the window (0 when hidden), so the 3D view can centre above it. */
+  onDock: (height: number) => void;
 };
 
 export type BenchPanel = {
-  /** Loads the stamp's test file and last bench run; shows the panel (folded) when there is either. */
+  /** Loads the stamp's test file and last bench run; shows the panel's toolbar when there is either. */
   show: (stamp: { id: string; schem: string }) => Promise<void>;
   hide: () => void;
   /** True while the panel waits for a block to be clicked in the view. */
@@ -47,7 +57,10 @@ export type BenchPanel = {
   pick: (block: PickedBlock) => void;
 };
 
-type Tab = "timeline" | "debug" | "test";
+type Tab = "debug" | "test";
+
+const DOCK_MIN = 160;
+const dockMax = () => Math.max(DOCK_MIN, Math.round(window.innerHeight * 0.75));
 
 async function loadCircuit(schem: string): Promise<CircuitFile | null> {
   const get = (url: string) => fetch(url, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
@@ -57,8 +70,6 @@ async function loadCircuit(schem: string): Promise<CircuitFile | null> {
   return stamp?.circuit?.ports ? ({ format: "stamp-circuit/1", ...stamp.circuit, tests: stamp.circuit.tests ?? [] } as CircuitFile) : null;
 }
 
-const blockName = (state: string) => state.replace(/^minecraft:/, "").replace(/\[.*$/, "");
-const shortState = (state: string) => state.replace(/^minecraft:/, "");
 
 export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPanel {
   const panel = document.createElement("section");
@@ -73,10 +84,15 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
   let stampId = "";
   let tick = 0;
   let open = false;
-  let tab: Tab = "timeline";
+  let collapsed = localStorage.getItem("bench-collapsed") === "yes";
+  let dockHeight = Number(localStorage.getItem("bench-dock-h")) || 320;
+  let tab: Tab = localStorage.getItem("bench-tab") === "test" ? "test" : "debug";
+  /** The test the toolbar runs and jumps to: its index in the file, or -1 for all of them. */
+  let testPick = -1;
   let timer = 0;
-  let pickMode = false;
+  /** The selected block: one selection the inspector, map, 3D view, replay and Test Builder all show. */
   let picked: PickedBlock | null = null;
+  let idCache: { stamp: string; list: BlockId[]; map: Map<string, BlockId> } = { stamp: "", list: [], map: new Map() };
   let draft: Test = { name: "", description: "", steps: [] };
   let canRun = false;
   let busy = false;
@@ -84,9 +100,26 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
   let output = "";
   let hits: Hit[] = [];
   let loadToken = 0;
+  let help = localStorage.getItem("bench-help") !== "hidden";
+  let showMap = localStorage.getItem("bench-map") !== "hidden";
 
   const dirty = () => Boolean(circuit) && JSON.stringify(forBench(circuit!)) !== saved;
   const ensureDebug = () => (circuit!.debug ??= {});
+  const portOf = (name: string) => circuit?.ports.find((p) => p.name === name);
+  /** A name's label: a port's ("Lamp L1"), a block id's ("Lamp #2"), or a watched block's, with its own name if it has one. */
+  const label = (name: string) => {
+    if (circuit?.ports.some((p) => p.name === name) || idLabel(name)) return nameLabel(circuit, name);
+    const cell = circuit ? cellOf(circuit, name) : undefined;
+    const id = cell && idMap().get(cellKey(cell.x, cell.y, cell.z));
+    return id ? `${id.label} “${name}”` : name;
+  };
+  /** Whether a daylight detector port is inverted in the schematic (on at night). */
+  const inverted = (name: string) => {
+    const p = portOf(name);
+    return Boolean(p && hooks.schematic()?.stateAt(p.x, p.y, p.z)?.includes("inverted=true"));
+  };
+  const words = (name: string, value: number | undefined) =>
+    value === undefined ? "–" : portOf(name) ? valueWords(portOf(name), value, inverted(name)) : value === 0 ? "off" : value === 1 ? "on" : String(value);
 
   function recompute(): void {
     if (run && circuit) {
@@ -144,35 +177,59 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
     update();
   }
 
-  function folded(): string {
-    const tests = circuit ? `${circuit.tests.length} test${circuit.tests.length === 1 ? "" : "s"}` : "";
-    const state = run
-      ? `last run ${run.circuit.passed ? `<span class="bench-pass">passed</span>` : `<span class="bench-fail">failed</span>`} in ${run.circuit.ticks} ticks`
-      : "not run yet";
-    return `<button type="button" class="bench-open" data-act="open">Circuit debugger: ${[tests, state].filter(Boolean).join(" · ")} ▸</button>`;
-  }
-
   function lineHtml(name: string, value: number | undefined, state?: string): string {
-    return `<span class="bench-line${(value ?? 0) > 0 ? " on" : ""}" title="${esc(state ?? "")}"><b>${esc(name)}</b> ${value ?? "–"}</span>`;
+    return `<span class="bench-line${(value ?? 0) > 0 ? " on" : ""}" title="${esc(state ?? "")}"><b>${esc(label(name))}</b> ${esc(words(name, value))}</span>`;
   }
 
-  function timelineHtml(): string {
+  const HELP: Record<Tab, string> = {
+    debug: `<b>Debugger</b> replays the last time the circuit ran in Minecraft, one tick at a time (20 ticks is a second).
+      Drag the slider or press ▶: the 3D view and the map show every block as the game had it.
+      ⏮ goes back to the start. Coloured marks are where a test starts (blue), the test changes an input, such as pulling a lever or making it night (green), a pause point hits (orange) or a check failed (red); ▶▶ jumps to the next one.
+      On the right, <b>watch</b> a block to follow its value, or add a <b>pause point</b> ("pause when Lamp L1 turns on"). Pick blocks in the 3D view or on the map.`,
+    test: `<b>A test</b> is a short script the bench plays in a real Minecraft in the background (nothing in your world changes):
+      1. set the inputs (flip a lever, make it night), 2. wait, 3. <b>check</b> the outputs.
+      Press <b>Run</b> to try it (about 20 s) and watch it in the Debugger. When it does what you want, add it to the file and Save.`,
+  };
+
+  function helpHtml(): string {
+    return help
+      ? `<div class="bench-help"><p>${HELP[tab]}</p><button type="button" class="bench-link" data-act="help-hide">Hide help</button></div>`
+      : "";
+  }
+
+  function mapHtml(): string {
+    const schem = hooks.schematic();
+    if (!schem || !circuit) return "";
+    if (!showMap) return `<button type="button" class="bench-link" data-act="map-toggle">Show the circuit as a 2D map</button>`;
+    const at: StateAt = (x, y, z) => (run?.traced ? run.stateAt(x, y, z, tick) : undefined) ?? schem.stateAt(x, y, z);
+    const cell = Math.max(18, Math.min(34, Math.floor(420 / Math.max(schem.size.width, schem.size.length))));
+    const layers = mapLayers(schem.size, at, circuit.ports, cell, { ids: idMap(), selected: picked ? cellKey(picked.x, picked.y, picked.z) : undefined });
+    return `<div class="bench-map-head"><b>Map</b> <span class="bench-meta">each layer from above, north at the top; click a block to select it</span>
+        <button type="button" class="bench-link" data-act="map-toggle">Hide map</button></div>
+      <div class="bench-map">${layers.map((l) => `<figure><figcaption>layer ${l.y + 1}${l.y === 0 ? " (bottom)" : ""}</figcaption>${l.svg}</figure>`).join("")}</div>`;
+  }
+
+  function replayHtml(): string {
     if (!run) {
-      return `<p class="bench-hint">No bench run of this stamp yet. ${canRun ? "Press <b>Run on bench</b>." : "Run <code>npm run stamp -- test --trace " + esc(stampId) + "</code>, or open the viewer with <code>npm run dev</code> to run it from here."}</p>`;
+      return `<p class="bench-hint">No bench run of this stamp yet. ${canRun ? "Press <b>▶ Run</b>." : "Run <code>npm run stamp -- test --trace " + esc(stampId) + "</code>, or open the viewer with <code>npm run dev</code> to run it from here."}</p>`;
     }
     const c = run.circuit;
+    const markWords = (m: BenchMark) =>
+      m.kind === "fail" ? failWords(m.label, circuit, inverted) : m.kind === "input" ? logWords(m.label, circuit, inverted) : m.kind === "test" ? `Starting ${testWords(m.label)}` : m.label;
     const notches = run.marks
-      .map((m) => `<span class="bench-notch ${m.kind}" style="left:${(m.tick / Math.max(1, c.ticks)) * 100}%" title="tick ${m.tick}: ${esc(m.label)}"></span>`)
+      .map((m) => `<span class="bench-notch ${m.kind}" style="left:${(m.tick / Math.max(1, c.ticks)) * 100}%" title="tick ${m.tick}: ${esc(markWords(m))}"></span>`)
       .join("");
     return `
-      ${run.traced ? "" : `<p class="bench-hint">This run has no block trace, so the view stays as saved. Run it again with a trace (Run on bench, or <code>stamp test --trace</code>).</p>`}
+      ${run.traced ? "" : `<p class="bench-hint">This run has no block trace, so the view stays as saved. Run it again with a trace (▶ Run, or <code>stamp test --trace</code>).</p>`}
       <div class="bench-controls">
-        <button type="button" data-act="prev" title="Previous mark ([)">⏮</button>
+        <button type="button" data-act="start" title="Back to the start (Home)">⏮</button>
+        <button type="button" data-act="prev" title="Previous mark, or the start if there is none before ([)">⏪</button>
         <button type="button" data-act="back" title="One tick back (,)">◀</button>
         <button type="button" data-act="play" class="bench-play" title="Play or pause (P)">▶</button>
         <button type="button" data-act="continue" title="Continue to the next breakpoint or failure (C)">▶▶</button>
         <button type="button" data-act="fwd" title="One tick on (.)">▶|</button>
-        <button type="button" data-act="next" title="Next mark (])">⏭</button>
+        <button type="button" data-act="next" title="Next mark (])">⏩</button>
+        <button type="button" data-act="end" title="To the end (End)">⏭</button>
         <div class="bench-track">
           <input type="range" min="0" max="${c.ticks}" value="${tick}" aria-label="Tick" data-act="scrub">
           <div class="bench-notches">${notches}</div>
@@ -181,8 +238,9 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
       </div>
       <p class="bench-step"></p>
       <div class="bench-lines"></div>
+      <div class="bench-map-wrap">${mapHtml()}</div>
       <ol class="bench-marks">${run.marks
-        .map((m) => `<li><button type="button" class="${m.kind}" data-act="goto" data-tick="${m.tick}"><span>tick ${m.tick}</span> ${esc(m.label)}</button></li>`)
+        .map((m) => `<li><button type="button" class="${m.kind}" data-act="goto" data-tick="${m.tick}"><span>tick ${m.tick}</span> ${esc(markWords(m))}</button></li>`)
         .join("")}</ol>`;
   }
 
@@ -204,9 +262,9 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
     return `<li class="bench-bp${bp.enabled === false ? " off" : ""}" data-bp="${i}">
       <input type="checkbox" data-act="bp-enabled" ${bp.enabled === false ? "" : "checked"} title="On or off">
       <input type="text" class="bench-name" data-act="bp-name" value="${esc(bp.name ?? "")}" placeholder="${esc(describe(bp))}" aria-label="Name">
-      ${selectHtml("bp-kind", ["when", "changes", "at"], kind, "", ["when", "on change of", "at tick"])}
+      ${selectHtml("bp-kind", ["when", "changes", "at"], kind, "", ["pause when", "pause when it changes:", "pause at tick"])}
       ${kind === "at" ? `<input type="number" min="0" data-act="bp-at" value="${bp.at}" aria-label="Tick">`
-        : selectHtml("bp-target", names, String(target)) + (kind === "when" ? selectHtml("bp-op", [...OPS], op) + `<input type="number" data-act="bp-value" value="${n}" aria-label="Value">` + extra : "")}
+        : selectHtml("bp-target", names, String(target), "", names.map(label)) + (kind === "when" ? selectHtml("bp-op", [...OPS], op) + `<input type="number" data-act="bp-value" value="${n}" aria-label="Value">` + extra : "")}
       ${selectHtml("bp-test", testNames, bp.test ?? "", "title=\"Only during this test\"", ["any test", ...testNames.slice(1)])}
       <input type="text" class="bench-hits" data-act="bp-hits" value="${esc(hitsText)}" placeholder="every hit" title="Only these hits: 2, or 2-4" aria-label="Hits">
       <label title="A logpoint records the values but takes no block snapshot"><input type="checkbox" data-act="bp-log" ${bp.log ? "checked" : ""}> log</label>
@@ -215,97 +273,238 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
     </li>`;
   }
 
-  function debugHtml(): string {
+  /** The selected block's id, label, port, where it is and its state at the replay's tick. */
+  function selectedHead(block: PickedBlock): string {
+    const id = idOf(block);
+    const now = (run?.traced ? run.stateAt(block.x, block.y, block.z, tick) : undefined) ?? block.state;
+    const port = portAtCell(block);
+    return `<b>${esc(id ? id.label : blockWord(block.state))}</b>${port ? ` <span class="bench-chip ${port.kind}">${esc(portLabel(port))}</span>` : ""}
+      <span class="bench-meta">at ${block.x},${block.y},${block.z}${id ? ` · id ${esc(id.id)}` : ""}</span>
+      <span class="bench-state${stateValue(now) > 0 ? " on" : ""}">${esc(stateWords(now))}</span>`;
+  }
+
+  function inspectorHtml(): string {
     if (!circuit) return `<p class="bench-hint">This stamp has no circuit test file. Write one with <code>npm run stamp -- circuit new</code>.</p>`;
     const watches = circuit.debug?.watch ?? [];
     const pickedHtml = picked
       ? `<div class="bench-picked">
-          <b>${esc(blockName(picked.state))}</b> at ${picked.x},${picked.y},${picked.z}
-          <span class="bench-meta">${esc(shortState(picked.state))}${run?.traced ? ` · now ${esc(run.stateAt(picked.x, picked.y, picked.z, tick) ?? "as saved")}` : ""}</span>
-          <input type="text" class="bench-name" data-act="pick-name" value="${esc(defaultName(picked))}" aria-label="Name">
-          <button type="button" data-act="pick-watch">Watch it</button>
-          <button type="button" data-act="pick-changes">Break when it changes</button>
-          <button type="button" data-act="pick-on">Break when it turns on</button>
-          <button type="button" class="bench-x" data-act="pick-cancel" aria-label="Forget this block">×</button>
+          <div class="bench-picked-head">${selectedHead(picked)}
+            <button type="button" class="bench-x" data-act="pick-cancel" aria-label="Clear the selection">×</button></div>
+          <div class="bench-row">
+            <button type="button" data-act="pick-watch">👁 Watch</button>
+            <button type="button" data-act="pick-changes">⏸ Pause when it changes</button>
+            <button type="button" data-act="pick-on">⏸ Pause when it turns on</button>
+          </div>
         </div>`
-      : "";
+      : `<p class="bench-meta bench-pad">Click a block in the 3D view, on the map or in the list below to select it.</p>`;
     return `
-      <div class="bench-row">
-        <button type="button" data-act="pick" class="${pickMode ? "active" : ""}">${pickMode ? "Click a block in the view… (Esc to stop)" : "＋ Pick a block"}</button>
-        <button type="button" data-act="bp-add">＋ Breakpoint</button>
-        <span class="bench-meta">Ports:</span>
-        ${circuit.ports.map((p) => `<span class="bench-chip" title="${esc(p.description ?? p.block ?? "")}">${esc(p.name)} <small>${p.kind === "input" ? "in" : "out"}</small>
-          <button type="button" data-act="port-watch" data-name="${esc(p.name)}" title="Watch ${esc(p.name)}">👁</button>
-          <button type="button" data-act="port-break" data-name="${esc(p.name)}" title="Break when ${esc(p.name)} changes">⏸</button></span>`).join("")}
-      </div>
+      <h4>Selected</h4>
       ${pickedHtml}
+      ${portsHtml()}
       <h4>Watches</h4>
       ${watches.length ? `<ul class="bench-watches">${watches.map((w, i) => {
         const name = watchName(w);
         const cell = cellOf(circuit!, name);
         const v = run ? valueAt(run, circuit!, name, tick) : undefined;
         const state = run && cell ? run.stateAt(cell.x, cell.y, cell.z, tick) : undefined;
-        return `<li>${lineHtml(name, v, state)} <span class="bench-meta">${cell ? `${cell.x},${cell.y},${cell.z}` : "not a port"}${state ? " · " + esc(state) : ""}</span>
-          <button type="button" class="bench-x" data-act="watch-remove" data-i="${i}" aria-label="Stop watching ${esc(name)}">×</button></li>`;
-      }).join("")}</ul>` : `<p class="bench-meta">None. Pick a block, or 👁 a port.</p>`}
-      <h4>Breakpoints</h4>
-      ${(circuit.debug?.breakpoints ?? []).length ? `<ol class="bench-bps">${circuit.debug!.breakpoints!.map(breakpointHtml).join("")}</ol>` : `<p class="bench-meta">None. ⏸ a port, pick a block, or add one.</p>`}
-      <p class="bench-meta">Breakpoints show on the timeline as you edit them, worked out from the last run; Run on bench takes their block snapshots.</p>`;
+        return `<li class="${cell && isSelected(cell) ? "selected" : ""}">${cell ? selectButton(cell, lineHtml(name, v, state)) : lineHtml(name, v, state)} <span class="bench-meta">${cell ? `${cell.x},${cell.y},${cell.z}` : ""}</span>
+          <button type="button" class="bench-x" data-act="watch-remove" data-i="${i}" aria-label="Stop watching ${esc(label(name))}">×</button></li>`;
+      }).join("")}</ul>` : `<p class="bench-meta bench-pad">None. Select a block and 👁 it.</p>`}
+      <h4>Pause points <button type="button" class="bench-link" data-act="bp-add">＋ add</button></h4>
+      ${(circuit.debug?.breakpoints ?? []).length ? `<ol class="bench-bps">${circuit.debug!.breakpoints!.map(breakpointHtml).join("")}</ol>` : `<p class="bench-meta bench-pad">None. ⏸ a block, or add one.</p>`}
+      <h4>Blocks <span class="bench-meta">${ids().length}</span></h4>
+      <ul class="bench-blocks">${ids().map((b) => {
+        const now = (run?.traced ? run.stateAt(b.x, b.y, b.z, tick) : undefined) ?? b.state;
+        return `<li class="${isSelected(b) ? "selected" : ""}">${selectButton(b, `<b>${esc(b.label)}</b>${b.port ? ` <span class="bench-chip ${b.port.kind}">${esc(b.port.name)}</span>` : ""}`)}
+          <span class="bench-state${stateValue(now) > 0 ? " on" : ""}">${esc(stateWords(now))}</span>
+          <span class="bench-meta">${b.x},${b.y},${b.z}</span></li>`;
+      }).join("")}</ul>`;
+  }
+
+  /** A button that selects the block at a cell, wrapping what it shows. */
+  function selectButton(cell: { x: number; y: number; z: number }, inner: string): string {
+    return `<button type="button" class="bench-select" data-act="select" data-x="${cell.x}" data-y="${cell.y}" data-z="${cell.z}">${inner}</button>`;
+  }
+
+  const isSelected = (cell: { x: number; y: number; z: number }) => Boolean(picked && picked.x === cell.x && picked.y === cell.y && picked.z === cell.z);
+  const portAtCell = (cell: { x: number; y: number; z: number }) => circuit?.ports.find((p) => p.x === cell.x && p.y === cell.y && p.z === cell.z);
+  const idOf = (cell: { x: number; y: number; z: number }) => idMap().get(cellKey(cell.x, cell.y, cell.z));
+
+  /** The block ids of the open schematic, worked out once per stamp. */
+  function ids(): BlockId[] {
+    if (idCache.stamp !== stampId || !idCache.list.length) {
+      const schem = hooks.schematic();
+      idCache = { stamp: stampId, list: schem && circuit ? blockIds(schem.size, schem.stateAt, circuit.ports) : [], map: new Map() };
+      for (const b of idCache.list) idCache.map.set(cellKey(b.x, b.y, b.z), b);
+    }
+    return idCache.list;
+  }
+
+  function idMap(): Map<string, BlockId> {
+    ids();
+    return idCache.map;
+  }
+
+  /** Selects the block at a cell in every view: the inspector, the map, the 3D view and the Test Builder. */
+  function select(x: number, y: number, z: number): void {
+    const state = (run?.traced ? run.stateAt(x, y, z, tick) : undefined) ?? hooks.schematic()?.stateAt(x, y, z);
+    if (!state || /:(air|cave_air|void_air)$/.test(state)) return;
+    picked = { x, y, z, state: hooks.schematic()?.stateAt(x, y, z) ?? state };
+    hooks.onSelect([x, y, z]);
+    render();
+  }
+
+  function clearSelection(): void {
+    picked = null;
+    hooks.onSelect(null);
+    render();
+  }
+
+  /** The Debugger workspace: the replay on the left, what to watch and pause on at the right. */
+  function debuggerHtml(): string {
+    return `<div class="bench-debugger"><div class="bench-replay">${replayHtml()}</div><aside class="bench-inspector">${inspectorHtml()}</aside></div>`;
+  }
+
+  /** The selected block in the Test Builder, with the steps that suit it. */
+  function selectionHtml(): string {
+    if (!picked || !circuit) return `<p class="bench-meta bench-pad">Select a block (3D view, map or the Debugger's list) to add steps for it.</p>`;
+    const port = portAtCell(picked);
+    const id = idOf(picked);
+    let actions = `<span class="bench-meta">A test can check this block but not change it.</span>`;
+    const checks = (name: string, p?: Port) => `should be ${[1, 0].map((v) => `<button type="button" data-act="add-check" data-name="${esc(name)}" data-value="${v}"${p ? "" : ` data-cell="${picked!.x},${picked!.y},${picked!.z}"`}>${esc(valueWords(p, v))}</button>`).join(" ")}`;
+    if (port?.kind === "output") actions = checks(port.name, port);
+    else if (port) {
+      const choices = inputChoices(port, inverted(port.name));
+      actions = choices === "press"
+        ? `<button type="button" data-act="add-press" data-name="${esc(port.name)}">Press it</button>`
+        : choices === "number"
+          ? `<span class="bench-meta">Put items in with step 1 below.</span>`
+          : choices.map((c) => `<button type="button" data-act="add-set" data-name="${esc(port.name)}" data-value="${c.value}">${esc(c.label)}</button>`).join(" ");
+    } else if (id) actions = checks(id.id);
+    return `<div class="bench-picked"><div class="bench-picked-head">${selectedHead(picked)}
+      <button type="button" class="bench-x" data-act="pick-cancel" aria-label="Clear the selection">×</button></div>
+      <div class="bench-row">${actions}</div></div>`;
+  }
+
+  /** The circuit's inputs and outputs by name, with watch and pause buttons. */
+  function portsHtml(): string {
+    const group = (kind: "input" | "output", title: string) => {
+      const ports = circuit!.ports.filter((p) => p.kind === kind);
+      return ports.length
+        ? `<div class="bench-ports"><span class="bench-meta">${title}</span>${ports.map((p) => `<span class="bench-chip ${kind}" title="${esc(p.description ?? p.block ?? "")} · at ${p.x},${p.y},${p.z}">${esc(portLabel(p))}
+          <button type="button" data-act="port-watch" data-name="${esc(p.name)}" title="Watch ${esc(portLabel(p))}" aria-label="Watch ${esc(portLabel(p))}">👁</button>
+          <button type="button" data-act="port-break" data-name="${esc(p.name)}" title="Pause when ${esc(portLabel(p))} changes" aria-label="Pause when ${esc(portLabel(p))} changes">⏸</button></span>`).join("")}</div>`
+        : "";
+    };
+    return group("input", "Inputs (what you change):") + group("output", "Outputs (what the circuit does):");
   }
 
   function testHtml(): string {
     if (!circuit) return `<p class="bench-hint">This stamp has no circuit test file. Write one with <code>npm run stamp -- circuit new</code>.</p>`;
-    const inputs = circuit.ports.filter((p) => p.kind === "input").map((p) => p.name);
-    const presses = circuit.ports.filter((p) => p.kind === "input" && /button|lever|plate/.test(p.block ?? "")).map((p) => p.name);
     const steps = draft.steps ?? [];
+    const inputRows = circuit.ports.filter((p) => p.kind === "input").map((p) => {
+      const choices = inputChoices(p, inverted(p.name));
+      const name = esc(p.name);
+      if (choices === "press") return `<span class="bench-input"><b>${esc(portLabel(p))}</b> <button type="button" data-act="add-press" data-name="${name}">Press it</button></span>`;
+      if (choices === "number") {
+        return `<span class="bench-input"><b>${esc(portLabel(p))}</b> put in <input type="number" min="0" max="64" value="1" data-keep data-act="set-value" data-name="${name}" aria-label="Items in ${esc(portLabel(p))}"> items
+          <button type="button" data-act="add-set" data-name="${name}">Add</button></span>`;
+      }
+      const verb = /daylight_detector/.test(p.block ?? "") ? "Make it" : /lever/.test(p.block ?? "") ? "Turn it" : "Set it to";
+      return `<span class="bench-input"><b>${esc(portLabel(p))}</b> ${verb} ${choices.map((c) => `<button type="button" data-act="add-set" data-name="${name}" data-value="${c.value}">${esc(c.label)}</button>`).join(" ")}</span>`;
+    });
+    const outputs = circuit.ports.filter((p) => p.kind === "output");
+    const now = run ? outputs.map((p) => `${portLabel(p)} ${words(p.name, valueAt(run!, circuit!, p.name, tick))}`).join(", ") : "";
+    const checks = checksSomething(steps);
     return `
+      ${selectionHtml()}
       <div class="bench-row">
-        <input type="text" data-act="draft-name" value="${esc(draft.name ?? "")}" placeholder="Test name" aria-label="Test name">
-        <input type="text" class="bench-wide" data-act="draft-description" value="${esc(draft.description ?? "")}" placeholder="What it shows" aria-label="Description">
+        <input type="text" data-act="draft-name" value="${esc(draft.name ?? "")}" placeholder="Test name, e.g. lamps light at night" aria-label="Test name">
+        <input type="text" class="bench-wide" data-act="draft-description" value="${esc(draft.description ?? "")}" placeholder="What it shows (optional)" aria-label="Description">
       </div>
-      <ol class="bench-steps">${steps.map((s, i) => `<li>${esc(stepText(s))}
+      <ol class="bench-steps">${steps.map((s, i) => `<li>${esc(stepWords(s, circuit, inverted))}
         <button type="button" class="bench-x" data-act="step-up" data-i="${i}" ${i ? "" : "disabled"} aria-label="Move up">↑</button>
-        <button type="button" class="bench-x" data-act="step-remove" data-i="${i}" aria-label="Remove step">×</button></li>`).join("") || `<li class="bench-meta">No steps yet: add them below.</li>`}</ol>
-      <div class="bench-row bench-add">
-        ${inputs.length ? `<span>Set ${selectHtml("add-set-port", inputs, inputs[0], "data-keep")} to <input type="number" min="0" max="15" value="1" data-keep data-act="add-set-value" aria-label="Value"> <button type="button" data-act="add-set">Add</button></span>` : ""}
-        ${presses.length ? `<span>Press ${selectHtml("add-press-port", presses, presses[0], "data-keep")} <button type="button" data-act="add-press">Add</button></span>` : ""}
-        <span>Run <input type="number" min="1" value="20" data-keep data-act="add-run-ticks" aria-label="Ticks"> ticks <button type="button" data-act="add-run">Add</button></span>
-        <span><button type="button" data-act="add-expect" ${run ? "" : "disabled"} title="Expect every output to be as the run shows it at this tick">Expect the outputs at tick ${tick}</button></span>
-        <span><input type="text" data-keep data-act="add-note-text" placeholder="Note" aria-label="Note"> <button type="button" data-act="add-note">Add</button></span>
+        <button type="button" class="bench-x" data-act="step-remove" data-i="${i}" aria-label="Remove step">×</button></li>`).join("") || `<li class="bench-meta">No steps yet: add them below, in order.</li>`}</ol>
+      <div class="bench-add">
+        <p class="bench-add-title">1. Change an input</p>
+        <div class="bench-row">${inputRows.join("") || `<span class="bench-meta">This circuit has no inputs.</span>`}</div>
+        <p class="bench-add-title">2. Wait</p>
+        <div class="bench-row">${[10, 20, 40, 100].map((t) => `<button type="button" data-act="add-run" data-ticks="${t}">${t} ticks (${t / 20} s)</button>`).join("")}
+          <span><input type="number" min="1" value="60" data-keep data-act="add-run-ticks" aria-label="Ticks"> ticks <button type="button" data-act="add-run">Add</button></span></div>
+        <p class="bench-add-title">3. Check the outputs</p>
+        <div class="bench-row">${outputs.map((p) => `<span class="bench-input"><b>${esc(portLabel(p))}</b> should be ${[1, 0].map((v) => `<button type="button" data-act="add-check" data-name="${esc(p.name)}" data-value="${v}">${esc(valueWords(p, v))}</button>`).join(" ")}</span>`).join("")}</div>
+        ${run ? `<div class="bench-row"><button type="button" data-act="add-expect" title="Check that every output is as the replay shows it now">All as the replay shows now</button> <span class="bench-meta bench-now">${esc(now)} (replay at tick ${tick})</span></div>` : ""}
+        <div class="bench-row"><input type="text" data-keep data-act="add-note-text" placeholder="A note for the log" aria-label="Note"> <button type="button" data-act="add-note">Add note</button></div>
       </div>
       <div class="bench-row">
         <button type="button" data-act="draft-keep" ${steps.length ? "" : "disabled"}>Add to the test file</button>
-        <span class="bench-meta">Run on bench runs the file's tests, then this one.</span>
+        <span class="bench-meta">${steps.length && !checks ? `<span class="bench-warn">This test checks nothing yet, so it always passes: add a check (step 3).</span> ` : ""}Run plays the test picked in the toolbar (or all of them), then this one.</span>
       </div>
       <h4>Tests in the file</h4>
-      <ol class="bench-tests">${circuit.tests.map((t, i) => `<li><b>${esc(t.name || `test ${i + 1}`)}</b> <span class="bench-meta">${esc(t.description ?? (t.truth ? "truth table" : `${t.steps?.length ?? 0} steps`))}</span>
+      <ol class="bench-tests">${circuit.tests.map((t, i) => `<li><b>${esc(testWords(t.name || `test ${i + 1}`))}</b> <span class="bench-meta">${esc(t.description ?? (t.truth ? "a table of inputs and the outputs they give" : (t.steps ?? []).map((s) => stepWords(s, circuit, inverted)).join(" → ")))}</span>
         <button type="button" class="bench-x" data-act="test-remove" data-i="${i}" aria-label="Remove test">×</button></li>`).join("")}</ol>`;
+  }
+
+  /** The toolbar both workspaces share: fold, result, workspace tabs, which test, run, save, help and close. */
+  function toolbarHtml(): string {
+    const result = run
+      ? `${run.circuit.passed ? `<span class="bench-pass">passed</span>` : `<span class="bench-fail">failed</span>`} <span class="bench-meta">${run.circuit.ticks} ticks</span>`
+      : `<span class="bench-meta">not run yet</span>`;
+    const shown = open && !collapsed;
+    const bps = circuit?.debug?.breakpoints?.length ?? 0;
+    const ws = circuit?.debug?.watch?.length ?? 0;
+    const tabs = (["debug", "test"] as Tab[]).map((t) => `<button type="button" role="tab" data-act="tab" data-tab="${t}" aria-selected="${open && t === tab}">${
+      t === "debug" ? `Debugger${bps + ws ? ` <small>${bps + ws}</small>` : ""}` : `Test Builder${draft.steps?.length ? ` <small>${draft.steps.length}</small>` : ""}`}</button>`).join("");
+    const tests = circuit?.tests ?? [];
+    const picker = tests.length
+      ? selectHtml("test-pick", ["-1", ...tests.map((_, i) => String(i))], String(testPick), `title="Which test Run plays, and where the replay jumps" aria-label="Test"`,
+        [`All tests (${tests.length})`, ...tests.map((t, i) => testWords(t.name || `test ${i + 1}`))])
+      : "";
+    return `<header class="bench-head">
+        <button type="button" class="bench-fold" data-act="fold" title="${shown ? "Fold the panel down (the replay stays)" : "Open the panel"}" aria-label="${shown ? "Fold" : "Open"}" aria-expanded="${shown}">${shown ? "▾" : "▴"}</button>
+        <strong>Circuit</strong> ${result}
+        <nav class="bench-tabs" role="tablist">${tabs}</nav>
+        ${picker}
+        ${canRun && circuit ? `<button type="button" class="bench-tool" data-act="run" ${busy ? "disabled" : ""} title="Run ${testPick < 0 ? "the tests" : "this test"}${draft.steps?.length ? " and the one you are building" : ""} in a headless Minecraft server">${busy ? "Running…" : "▶ Run"}</button>
+          <button type="button" class="bench-tool" data-act="save" ${dirty() && !busy ? "" : "disabled"} title="Write schematic.circuit.json (the old one is kept in build/bench/backups)">Save</button>` : ""}
+        <span class="bench-status" title="${esc(status)}">${esc(status)}</span>
+        ${open && !help ? `<button type="button" class="bench-x" data-act="help-show" title="How this works" aria-label="How this works">?</button>` : ""}
+        ${open ? `<button type="button" class="bench-close" data-act="close" title="Stop debugging: show the schematic as saved" aria-label="Stop debugging">×</button>` : ""}
+      </header>`;
   }
 
   function render(): void {
     if (!run && !circuit) return;
-    if (!open) {
-      panel.innerHTML = folded();
-      return;
-    }
-    const passed = run ? (run.circuit.passed ? `<span class="bench-pass">passed</span>` : `<span class="bench-fail">failed</span>`) : "";
-    const bps = circuit?.debug?.breakpoints?.length ?? 0;
-    const ws = circuit?.debug?.watch?.length ?? 0;
-    panel.innerHTML = `
-      <header class="bench-head">
-        <strong>Circuit debugger</strong> ${passed}${run ? ` · ${run.circuit.ticks} ticks` : ""}
-        <nav class="bench-tabs" role="tablist">
-          ${(["timeline", "debug", "test"] as Tab[]).map((t) => `<button type="button" role="tab" data-act="tab" data-tab="${t}" aria-selected="${t === tab}">${
-            t === "timeline" ? "Timeline" : t === "debug" ? `Breakpoints &amp; watches${bps + ws ? ` (${bps + ws})` : ""}` : `Build a test${draft.steps?.length ? ` (${draft.steps.length})` : ""}`}</button>`).join("")}
-        </nav>
-        <span class="bench-status">${esc(status)}</span>
-        ${canRun && circuit ? `<button type="button" data-act="run" ${busy ? "disabled" : ""} title="Run this stamp's tests, with your edits, in a headless Minecraft server">${busy ? "Running…" : "Run on bench"}</button>
-          <button type="button" data-act="save" ${dirty() && !busy ? "" : "disabled"} title="Write schematic.circuit.json (the old one is kept in build/bench/backups)">Save</button>` : ""}
-        <button type="button" class="bench-close" data-act="close" title="Close: show the schematic as saved" aria-label="Close the circuit debugger">×</button>
-      </header>
-      <div class="bench-body">${tab === "timeline" ? timelineHtml() : tab === "debug" ? debugHtml() : testHtml()}</div>
-      ${output ? `<details class="bench-output"><summary>Bench output</summary><pre>${esc(output)}</pre></details>` : ""}`;
+    const shown = open && !collapsed;
+    panel.classList.toggle("folded", !shown);
+    panel.style.height = shown ? `${Math.min(dockHeight, dockMax())}px` : "";
+    panel.innerHTML = `${shown ? `<div class="bench-grip" data-grip title="Drag to resize" aria-hidden="true"></div>` : ""}${toolbarHtml()}
+      ${shown ? `<div class="bench-body">${helpHtml()}${tab === "debug" ? debuggerHtml() : testHtml()}</div>
+      ${output ? `<details class="bench-output"><summary>Bench output</summary><pre>${esc(output)}</pre></details>` : ""}` : ""}`;
+    reportDock();
     update();
+  }
+
+  /** Starts debugging: the panel opens and the 3D view shows the run. */
+  function begin(): void {
+    open = true;
+    collapsed = false;
+    localStorage.setItem("bench-collapsed", "no");
+    render();
+    recompute();
+    if (run) go(tick);
+  }
+
+  function setCollapsed(value: boolean): void {
+    collapsed = value;
+    localStorage.setItem("bench-collapsed", value ? "yes" : "no");
+    render();
+  }
+
+  /** Tells the viewer how much of the window the dock covers. */
+  function reportDock(): void {
+    const rect = panel.hidden ? null : panel.getBoundingClientRect();
+    hooks.onDock(rect && rect.height ? window.innerHeight - rect.top : 0);
   }
 
   function update(): void {
@@ -317,15 +516,29 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
     const playButton = panel.querySelector(".bench-play");
     if (playButton) playButton.textContent = timer ? "❚❚" : "▶";
     const step = panel.querySelector(".bench-step");
-    if (step && run) step.textContent = run.stepAt(tick);
+    if (step && run) {
+      const [test, ...rest] = run.stepAt(tick).split(" · ");
+      step.textContent = rest.length ? `${testWords(test)}: ${logWords(rest.join(" · "), circuit, inverted)}` : logWords(test, circuit, inverted);
+    }
     const lines = panel.querySelector(".bench-lines");
     if (lines && run) {
       const names = circuit ? [...circuit.ports.filter((p) => p.kind === "output").map((p) => p.name), ...(circuit.debug?.watch ?? []).map(watchName)] : [];
+      const pill = (n: string, cell: { x: number; y: number; z: number } | undefined, value: number | undefined) => {
+        const html = lineHtml(n, value, cell ? run!.stateAt(cell.x, cell.y, cell.z, tick) : undefined);
+        return cell ? selectButton(cell, html).replace('class="bench-select"', `class="bench-select${isSelected(cell) ? " selected" : ""}"`) : html;
+      };
+      const unique = [...new Set(names)];
+      const extra = picked && !unique.some((n) => { const c = cellOf(circuit!, n); return c && isSelected(c); }) ? picked : null;
       const shown = circuit
-        ? [...new Set(names)].map((n) => {
-          const cell = cellOf(circuit!, n);
-          return lineHtml(n, valueAt(run!, circuit!, n, tick), cell ? run!.stateAt(cell.x, cell.y, cell.z, tick) : undefined);
-        })
+        ? [
+          ...unique.map((n) => pill(n, cellOf(circuit!, n), valueAt(run!, circuit!, n, tick))),
+          ...(extra ? [(() => {
+            const id = idOf(extra);
+            const now = run!.stateAt(extra.x, extra.y, extra.z, tick) ?? extra.state;
+            return selectButton(extra, `<span class="bench-line selected-only${stateValue(now) > 0 ? " on" : ""}" title="${esc(now)}"><b>${esc(id?.label ?? blockWord(extra.state))}</b> ${esc(stateWords(now))}</span>`)
+              .replace('class="bench-select"', 'class="bench-select selected"');
+          })()] : []),
+        ]
         : run.linesAt(tick).map(({ name, value }) => {
           const [number, ...state] = value.split(" ");
           return lineHtml(name, number === "" ? undefined : Number(number), state.join(" "));
@@ -333,12 +546,12 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
       lines.innerHTML = shown.join("");
     }
     panel.querySelectorAll<HTMLButtonElement>("[data-tick]").forEach((b) => b.classList.toggle("here", Number(b.dataset.tick) === tick));
-    const expect = panel.querySelector<HTMLButtonElement>('[data-act="add-expect"]');
-    if (expect) expect.textContent = `Expect the outputs at tick ${tick}`;
-  }
-
-  function defaultName(block: PickedBlock): string {
-    return `${blockName(block.state).replace(/^redstone_/, "")} ${block.x},${block.y},${block.z}`;
+    const now = panel.querySelector(".bench-now");
+    if (now && run && circuit) {
+      now.textContent = `${circuit.ports.filter((p) => p.kind === "output").map((p) => `${portLabel(p)} ${words(p.name, valueAt(run!, circuit!, p.name, tick))}`).join(", ")} (replay at tick ${tick})`;
+    }
+    const map = panel.querySelector(".bench-map-wrap");
+    if (map) map.innerHTML = mapHtml();
   }
 
   /** The name for a cell: its port's, else an existing watch's, else a new watch. */
@@ -382,7 +595,7 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
       const res = await fetch("/bench/run", {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Stamp-Bench": "1" },
-        body: JSON.stringify({ id: stampId, circuit: forBench(circuit, draft) }),
+        body: JSON.stringify({ id: stampId, circuit: forBench(testPick < 0 ? circuit : { ...circuit, tests: circuit.tests.filter((_, k) => k === testPick) }, draft) }),
       });
       const reply = await res.json().catch(() => ({ error: `The dev server said ${res.status}` }));
       output = reply.output ?? "";
@@ -402,7 +615,7 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
         recompute();
         hooks.onTick(run, tick);
       }
-      status = reply.passed ? "Passed on the bench." : "Failed on the bench: see the red marks and the output.";
+      status = reply.passed ? "Passed on the bench: the Debugger replays the run." : "Failed on the bench: the red marks in the Debugger show where.";
     } catch (error) {
       status = error instanceof Error ? error.message : String(error);
     } finally {
@@ -433,24 +646,35 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
     const i = Number(el.dataset.i ?? -1);
     const val = (el as HTMLInputElement).value;
     switch (what) {
-      case "open":
-        open = true;
-        render();
-        recompute();
-        if (run) go(tick);
+      case "fold":
+        if (!open) begin();
+        else setCollapsed(!collapsed);
         return;
       case "close":
         stop();
         open = false;
-        pickMode = false;
         render();
         hooks.onCells([]);
         hooks.onTick(null, 0);
         return;
       case "tab":
         tab = el.dataset.tab as Tab;
+        localStorage.setItem("bench-tab", tab);
+        if (!open) begin();
+        else if (collapsed) setCollapsed(false);
+        else render();
+        return;
+      case "test-pick": {
+        testPick = Number(val);
+        const name = testPick >= 0 ? circuit?.tests[testPick]?.name || `test ${testPick + 1}` : "";
+        const start = name ? run?.marks.find((m) => m.kind === "test" && m.label === name) : undefined;
+        if (start) {
+          stop();
+          go(start.tick);
+        }
         render();
         return;
+      }
       case "play":
         play(false);
         return;
@@ -469,9 +693,14 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
       case "next": {
         stop();
         const to = run?.nextMark(tick, what === "next" ? 1 : -1);
-        if (to !== undefined) go(to);
+        go(to ?? (what === "next" ? run?.circuit.ticks ?? tick : 0));
         return;
       }
+      case "start":
+      case "end":
+        stop();
+        go(what === "start" ? 0 : run?.circuit.ticks ?? tick);
+        return;
       case "scrub":
         stop();
         go(Number(val));
@@ -483,27 +712,34 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
       case "run":
         void runOnBench();
         return;
+      case "help-hide":
+      case "help-show":
+        help = what === "help-show";
+        localStorage.setItem("bench-help", help ? "shown" : "hidden");
+        render();
+        return;
+      case "map-toggle":
+        showMap = !showMap;
+        localStorage.setItem("bench-map", showMap ? "shown" : "hidden");
+        render();
+        return;
       case "save":
         void save();
         return;
-      case "pick":
-        pickMode = !pickMode;
-        render();
+      case "select":
+        select(Number(el.dataset.x), Number(el.dataset.y), Number(el.dataset.z));
         return;
       case "pick-cancel":
-        picked = null;
-        render();
+        clearSelection();
         return;
       case "pick-watch":
       case "pick-changes":
       case "pick-on": {
         if (!picked || !circuit) return;
-        const nameInput = panel.querySelector<HTMLInputElement>('[data-act="pick-name"]');
-        const name = watchCell(picked.x, picked.y, picked.z, nameInput?.value.trim() || defaultName(picked));
+        const name = watchCell(picked.x, picked.y, picked.z, idOf(picked)?.id ?? `${picked.x},${picked.y},${picked.z}`);
         addWatch(name);
-        if (what === "pick-changes") addBreakpoint({ name: `${name} changes`, changes: name });
-        if (what === "pick-on") addBreakpoint({ name: `${name} turns on`, when: { [name]: 1 } });
-        picked = null;
+        if (what === "pick-changes") addBreakpoint({ name: `${label(name)} changes`, changes: name });
+        if (what === "pick-on") addBreakpoint({ name: `${label(name)} turns on`, when: { [name]: 1 } });
         changed();
         return;
       }
@@ -534,8 +770,6 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
       case "bp-first": {
         const first = hits.find((h) => h.breakpoint === bpIndex);
         if (first) {
-          tab = "timeline";
-          render();
           stop();
           go(first.tick);
         }
@@ -561,15 +795,28 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
       case "draft-description":
         draft.description = val;
         return;
-      case "add-set":
-        push({ set: { [field("add-set-port")]: Number(field("add-set-value")) || 0 } });
+      case "add-set": {
+        const name = el.dataset.name!;
+        const value = el.dataset.value ?? panel.querySelector<HTMLInputElement>(`[data-act="set-value"][data-name="${CSS.escape(name)}"]`)?.value;
+        push({ set: { [name]: Number(value) || 0 } });
         return;
+      }
       case "add-press":
-        push({ press: field("add-press-port") });
+        push({ press: el.dataset.name! });
         return;
       case "add-run":
-        push({ run: Math.max(1, Number(field("add-run-ticks")) || 1) });
+        push({ run: Math.max(1, Number(el.dataset.ticks ?? field("add-run-ticks")) || 1) });
         return;
+      case "add-check": {
+        const name = el.dataset.name!;
+        if (el.dataset.cell) {
+          const [x, y, z] = el.dataset.cell.split(",").map(Number);
+          addWatch(watchCell(x, y, z, name));
+          recompute();
+        }
+        push({ expect: { [name]: Number(el.dataset.value) } });
+        return;
+      }
       case "add-expect":
         if (run) push(expectAt(run, circuit, tick));
         return;
@@ -587,7 +834,7 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
       case "draft-keep":
         circuit.tests.push({ ...draft, name: draft.name || `test ${circuit.tests.length + 1}` });
         draft = { name: "", description: "", steps: [] };
-        status = "Added. Save to write it to the test file.";
+        status = "Added. Press Save to keep it in the test file.";
         changed();
         return;
       case "test-remove":
@@ -650,7 +897,39 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
     }
   }
 
+  panel.addEventListener("pointerdown", (event) => {
+    if (!(event.target as Element).closest("[data-grip]")) return;
+    event.preventDefault();
+    const startY = event.clientY;
+    const startH = panel.getBoundingClientRect().height;
+    document.body.classList.add("bench-resizing");
+    const move = (e: PointerEvent) => {
+      dockHeight = Math.max(DOCK_MIN, Math.min(dockMax(), Math.round(startH + startY - e.clientY)));
+      panel.style.height = `${dockHeight}px`;
+      reportDock();
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      document.body.classList.remove("bench-resizing");
+      localStorage.setItem("bench-dock-h", String(dockHeight));
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  });
+  window.addEventListener("resize", () => {
+    if (panel.hidden) return;
+    if (open && !collapsed) panel.style.height = `${Math.min(dockHeight, dockMax())}px`;
+    reportDock();
+  });
+
   panel.addEventListener("click", (event) => {
+    const cell = (event.target as Element).closest<SVGGElement>(".map-cell");
+    if (cell) {
+      const [x, y, z] = ["x", "y", "z"].map((k) => Number(cell.dataset[k]));
+      select(x, y, z);
+      return;
+    }
     const el = (event.target as HTMLElement).closest<HTMLElement>("[data-act]");
     if (!el || el.tagName === "INPUT" || el.tagName === "SELECT") return;
     act(el.dataset.act!, el);
@@ -669,15 +948,14 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
     if (panel.hidden || !open) return;
     const target = event.target as HTMLElement | null;
     if (target && ((target.tagName === "INPUT" && (target as HTMLInputElement).type !== "range") || target.tagName === "TEXTAREA" || target.tagName === "SELECT")) return;
-    if (event.key === "Escape" && pickMode) {
-      pickMode = false;
-      render();
+    if (event.key === "Escape" && picked) {
+      clearSelection();
       event.preventDefault();
       event.stopPropagation();
       return;
     }
     if (!run) return;
-    const keys: Record<string, string> = { ",": "back", ".": "fwd", "[": "prev", "]": "next", p: "play", c: "continue" };
+    const keys: Record<string, string> = { ",": "back", ".": "fwd", "[": "prev", "]": "next", Home: "start", End: "end", p: "play", c: "continue" };
     const what = keys[event.key];
     if (!what) return;
     event.preventDefault();
@@ -701,9 +979,10 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
       saved = circuit ? JSON.stringify(forBench(circuit)) : "";
       canRun = available;
       tick = 0;
+      testPick = -1;
       open = false;
-      pickMode = false;
       picked = null;
+      hooks.onSelect(null);
       draft = { name: "", description: "", steps: [] };
       status = "";
       output = "";
@@ -711,6 +990,7 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
       recompute();
       panel.hidden = !run && !circuit;
       render();
+      if (panel.hidden) hooks.onDock(0);
     },
     hide() {
       stop();
@@ -720,13 +1000,12 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
       circuit = null;
       panel.hidden = true;
       hooks.onCells([]);
+      hooks.onSelect(null);
+      hooks.onDock(0);
     },
-    picking: () => open && pickMode && !panel.hidden && Boolean(circuit),
+    picking: () => open && !collapsed && !panel.hidden && Boolean(circuit),
     pick(block) {
-      picked = block;
-      pickMode = false;
-      tab = "debug";
-      render();
+      select(block.x, block.y, block.z);
     },
   };
 }

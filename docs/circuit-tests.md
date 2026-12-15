@@ -134,42 +134,82 @@ npm run stamp -- test my-door.circuit.json --watch Q --watch torch=3,1,1 --break
 
 ## The circuit debugger in the viewer
 
-Open a redstone stamp that has a test file: a **Circuit debugger** bar appears at the bottom of the view. It works
-like a code debugger, with the circuit's run in Minecraft as the program.
+Open a redstone stamp that has a test file: a **Circuit** toolbar appears at the bottom of the view, between the two
+side columns. It has the last run's result, two workspaces (**Debugger** and **Test Builder**), a test picker, and
+**▶ Run** and **Save**. Pick a workspace to open the panel:
+- ▾ folds the panel down to the toolbar; the 3D view keeps showing the run.
+- × stops debugging and shows the schematic as saved.
+- Drag the panel's top edge to make it taller or shorter.
+- The 3D view stays live above the panel and centres its picture in the space left.
 
-**Timeline.** The last bench run of the stamp, tick by tick.
+Each workspace starts with a short help line (*Hide help* tucks it away; **?** brings it back).
 
-- The slider and ◀ ▶| move a tick; ▶ plays at 20 ticks a second; ▶▶ *continues* to the next breakpoint or failure;
-  ⏮ ⏭ jump to the previous or next mark.
-- Marks are test starts (blue), breakpoints (amber), logpoints (purple) and failures (red), on the slider and listed
-  below it.
-- The pills show every output and watch at that tick; a lit pill is on.
-- The 3D view shows the blocks as the game had them at that tick: powered dust, lit lamps, extended pistons.
-- Keys: `,` and `.` step, `[` and `]` jump between marks, `P` plays or pauses, `C` continues.
+The circuit's **inputs** are what you change (a lever, a button, a daylight detector, a chest) and its **outputs** are
+what it does (a lamp, a piston). Each has a letter in the test file, and the debugger names them by their block too:
+*Lever A*, *Daylight detector D*, *Lamp L1*.
 
-**Breakpoints & watches.**
+The usual loop:
 
-- **＋ Pick a block**, then click any block in the view: watch it, break when it changes, or break when it turns on.
-  Watched and breakpoint blocks are outlined in pink.
-- 👁 watches a port, ⏸ breaks on its change; **＋ Breakpoint** adds one to edit.
-- Each breakpoint row:
-  - an on/off box and a name;
-  - *when* a port or watch meets a condition (`=`, `!=`, `>`, `>=`, `<`, `<=`), *on change of* one, or *at tick*;
-  - the test it is limited to and which hits count (`2`, `2-4`);
-  - *log*, to make it a logpoint;
-  - a link to its first hit.
-- The timeline shows where breakpoints hit as soon as you edit them, worked out from the last run. **Run on bench**
-  then records the block snapshots of every hit.
+1. **Test Builder.** Add steps in order:
+   - change an input in words: turn *Lever A* on, make it *night*, press *Button B*, put 3 items in *Chest C*;
+   - wait some ticks (20 ticks is a second);
+   - check an output: *Lamp L1 should be on*. *All as the replay shows now* checks every output as the replay has it
+     at the tick you are on.
 
-**Build a test.** Name it, then add steps: set an input, press a button, run some ticks, add a note, or **expect the
-outputs at tick N**. That last one turns what the run shows at the tick you are on into an `expect` step, so you can
-step to the moment that is right and make it the test. **Add to the test file** keeps it; the list below shows the
-file's tests (× removes one).
+   A block you pick shows at the top with the steps that suit it: a lamp offers *should be on / off*, a lever *on /
+   off*. A test with no check always passes, and the Test Builder says so.
+2. **▶ Run.** It plays the test picked in the toolbar (or all of them), then yours, in a real Minecraft server in the
+   background (nothing in your own world changes). It takes 15–30 seconds. You stay in the workspace you are in.
+3. **Debugger.** The replay of the last run is on the left:
+   - the slider and ◀ ▶| move a tick; ▶ plays; ▶▶ jumps to the next pause point or failed check;
+   - ⏮ goes back to the start and ⏭ to the end;
+   - ⏪ ⏩ go to the previous or next mark (⏪ goes to the start when there is no mark before): test starts (blue), input changes such as *Make it night* (green), pause
+     points (orange), logpoints (purple) and failed checks (red, in words: "Lamp L1 should be off but is on");
+   - picking a test in the toolbar jumps to where it starts;
+   - the pills show each output and watch;
+   - the 3D view shows the blocks as the game had them.
 
-**Run on bench** runs the stamp in the headless server with your edits: the file's tests, then the test you are
-building, with a trace. It takes 15–30 seconds. Then the timeline shows the new run, any new block models are baked,
-and *Bench output* holds what `stamp test` printed. **Save** writes `schematic.circuit.json` with your tests, watches
-and breakpoints, and keeps the old file in `build/bench/backups/`. Nothing is written until you save.
+   The **map** below draws each layer from above (north at the top) as redstone symbols, live at the tick:
+   - dust glows with its power;
+   - torches and lamps light up;
+   - repeaters and comparators point the way the signal goes;
+   - input and output letters are marked.
+
+   Keys: `,` `.` step, `[` `]` jump between marks, `Home` `End` go to the start or end, `P` plays, `C` continues.
+4. **Add to the test file** in the Test Builder, then **Save**.
+
+**Every block has an id.** Each block that carries, makes or reacts to a signal (dust, torches, repeaters, lamps,
+pistons, levers…) is numbered per kind from the saved schematic: `lamp#1`, `lamp#2`, `dust#3`, shown as *Lamp #2*.
+Numbers go in reading order: bottom layer first, then north to south, then west to east. They don't change during
+the replay. A named port keeps its name (*Lamp L1*) and shows its block id beside it, so in the night light the
+middle lamp, which is not a port, is still *Lamp #2*.
+
+**One selection everywhere.** Click a block in the 3D view, on the map, in the Blocks list, or on a replay pill. It is
+selected in all of them:
+- outlined in yellow in the 3D view;
+- ringed on the map;
+- highlighted in the lists;
+- given a pill on the replay;
+- shown at the top of the Test Builder.
+Selecting never switches workspace, and **Esc** clears it. The selection card shows the block's id, its port if it
+has one, where it is, and its state at the replay's tick ("lit", "power 11", "delay 2, locked").
+
+**Watching and pausing** is on the right of the Debugger.
+
+- Select a block, then 👁 watch it, pause when it changes, or pause when it turns on. A watched block keeps its id as
+  its name (`lamp#2`), and watched blocks are outlined in pink.
+- In the Test Builder, *should be on / off* works for any selected block, not just outputs: the test watches it and
+  the bench checks it.
+- 👁 watches an input or output; ⏸ pauses when it changes; **＋ add** adds a pause point to edit.
+- A pause point (a *breakpoint* in the test file) can:
+  - pause when a value meets a condition (`=`, `!=`, `>`, `>=`, `<`, `<=`), when it changes, or at a tick;
+  - count only during one test, or only some hits (`2`, `2-4`);
+  - be a *log* point, which notes the values without stopping;
+  - be switched off.
+- Pause points show on the replay as soon as you edit them; **▶ Run** then records the blocks at each one.
+
+**Save** writes `schematic.circuit.json` with your tests, watches and pause points, and keeps the old file in
+`build/bench/backups/`. Nothing is written until you save.
 
 Run and Save need the dev server (`npm run dev` in `web/`). With the built viewer (`open_viewer.py`) the debugger
 steps through the last run and edits breakpoints, but cannot run or save. A run from the command line

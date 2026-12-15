@@ -25,7 +25,7 @@ export type BenchCircuit = {
 export type BenchReport = { circuits: BenchCircuit[] };
 
 /** A moment on the timeline: a breakpoint, a failure or the start of a test. */
-export type BenchMark = { tick: number; kind: "break" | "log" | "fail" | "test"; label: string };
+export type BenchMark = { tick: number; kind: "break" | "log" | "fail" | "test" | "input"; label: string };
 
 type Change = { tick: number; value: string };
 
@@ -96,6 +96,7 @@ export class BenchRun {
         test = step.test;
         marks.push({ tick: step.tick, kind: "test", label: test });
       }
+      if (/^(set|press|bump) /.test(step.step)) marks.push({ tick: step.tick, kind: "input", label: step.step });
     }
     for (const snap of circuit.snapshots ?? []) marks.push({ tick: snap.tick, kind: "break", label: snap.reason });
     for (const failure of circuit.failures) marks.push({ tick: failure.tick, kind: "fail", label: failure.message });

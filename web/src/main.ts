@@ -58,6 +58,8 @@ const markOutline = createMarkOutline(ctx.scene, ctx.renderer);
 const settingsOutline = createMarkOutline(ctx.scene, ctx.renderer, 0xffb347, 0.7, 9);
 /** The circuit debugger's watched and breakpoint blocks. */
 const watchOutline = createMarkOutline(ctx.scene, ctx.renderer, 0xff5ad2, 0.85, 11);
+/** The circuit debugger's selected block, drawn over the watch outlines. */
+const selectOutline = createMarkOutline(ctx.scene, ctx.renderer, 0xffd84a, 1, 12);
 let listView: ListView = "shopping";
 bindSceneTheme(ctx.scene, ctx.ground);
 startLoop(ctx);
@@ -135,6 +137,15 @@ function refreshBlockGrid(): void {
 /** The blocks of the bench run's current tick, shown in place of the saved schematic; null shows it as saved. */
 let benchBlocks: { blocks: Uint16Array; palette: string[] } | null = null;
 let bench: BenchPanel | null = null;
+/** How much of the window the circuit dock covers at the bottom; the 3D view centres in the space above it. */
+let dockHeight = 0;
+
+function centreAboveDock(): void {
+  const { clientWidth: width, clientHeight: height } = ctx.renderer.domElement;
+  if (dockHeight > 0 && width && height) ctx.camera.setViewOffset(width, height, 0, Math.round(dockHeight / 2), width, height);
+  else ctx.camera.clearViewOffset();
+}
+window.addEventListener("resize", centreAboveDock);
 
 function showBenchTick(run: BenchRun | null, tick: number): void {
   benchBlocks = run && loaded && assetsReady && run.traced ? run.volumeAt(loaded.volume, tick, assetsReady.assets) : null;
@@ -400,6 +411,11 @@ async function main(): Promise<void> {
   const catalog = hydrateCatalog(await catalogRes.json());
   bench = mountBenchPanel(document.body, {
     onTick: showBenchTick,
+    onSelect: (cell) => {
+      const volume = loaded?.volume;
+      const inside = volume && cell && cell[0] < volume.width && cell[1] < volume.height && cell[2] < volume.length;
+      selectOutline.set(inside ? [cell[0] + cell[2] * volume.width + cell[1] * volume.width * volume.length] : [], volume ?? null, assetsReady?.assets ?? null, loaded?.mesh ?? null);
+    },
     onCells: (cells) => {
       const volume = loaded?.volume;
       const inside = volume ? cells.filter(([x, y, z]) => x < volume.width && y < volume.height && z < volume.length) : [];
@@ -408,6 +424,19 @@ async function main(): Promise<void> {
     reloadAssets: async () => {
       assetsReady = await loadMcAssets(String(Date.now()));
       refreshAppearance();
+    },
+    onDock: (height) => {
+      dockHeight = height;
+      centreAboveDock();
+    },
+    schematic: () => {
+      const volume = loaded?.volume;
+      if (!volume) return null;
+      const { width, height, length, palette, blocks } = volume;
+      return {
+        size: { width, height, length },
+        stateAt: (x, y, z) => (x < width && y < height && z < length ? palette[blocks[idxXyz(x, y, z, width, length)]] : undefined),
+      };
     },
   });
   hud = mountStampHud(
