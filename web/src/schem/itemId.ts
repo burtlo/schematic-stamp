@@ -27,6 +27,9 @@ export function toItemId(base: string): string {
   if (base === "minecraft:wall_torch") return "minecraft:torch";
   if (base === "minecraft:soul_wall_torch") return "minecraft:soul_torch";
   if (base === "minecraft:redstone_wall_torch") return "minecraft:redstone_torch";
+  if (base === "minecraft:redstone_wire") return "minecraft:redstone";
+  if (base === "minecraft:tripwire") return "minecraft:string";
+  if (base === "minecraft:chain") return "minecraft:iron_chain";
   for (const [old, next] of WALL_SUFFIX_SWAPS) {
     if (base.endsWith(old)) return base.slice(0, -old.length) + next;
   }

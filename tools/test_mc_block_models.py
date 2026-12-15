@@ -30,6 +30,22 @@ class McBlockModelTests(unittest.TestCase):
                         for vertex in quad["verts"]:
                             self.assertAlmostEqual(vertex[axis], (normal[axis] + 1) / 2)
 
+    def test_a_state_missing_a_property_uses_the_first_variant_that_fits(self) -> None:
+        variants = {
+            "facing=down,enabled=true": {"model": "block/unlocked"},
+            "facing=down,enabled=false": {"model": "block/locked"},
+            "facing=west,enabled=true": {"model": "block/west"},
+        }
+        self.assertEqual(self.assets._match_variants(variants, {"facing": "down"})[0]["model"], "block/unlocked")
+        self.assertEqual(self.assets._match_variants(variants, {"facing": "down", "enabled": "false"})[0]["model"],
+                         "block/locked")
+        self.assertEqual(self.assets._match_variants(variants, {"facing": "up"}), [])
+
+    def test_the_old_chain_name_uses_the_iron_chain_model(self) -> None:
+        quads = self.assets.bake_quads("minecraft:chain[axis=y,waterlogged=false]")
+        self.assertTrue(quads)
+        self.assertEqual({q["tex"] for q in quads}, {"minecraft:block/iron_chain"})
+
     def test_rails_have_one_double_sided_surface(self) -> None:
         for block in ("rail", "powered_rail", "detector_rail", "activator_rail"):
             power = "" if block == "rail" else "powered=false,"
