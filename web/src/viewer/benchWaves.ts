@@ -4,7 +4,7 @@
  * carry analog strengths a block state can't, like a comparator's), and the step log with its failures.
  */
 import type { BenchRun, Change } from "./benchRun";
-import { stateValue, type CircuitFile, type Port } from "./benchDebug";
+import { propValue, stateValue, type CircuitFile, type Port } from "./benchDebug";
 
 /** How a signal is drawn: a digital waveform, a 0–15 redstone strength, a stepped number, or event markers. */
 export type SignalKind = "bool" | "power" | "number";
@@ -82,8 +82,15 @@ export function blockSignal(
   group: SignalGroup,
   cell: { x: number; y: number; z: number } | undefined,
   line: Change[] = [],
+  property?: string,
 ): Signal {
   const trace = cell ? run.changesAt(cell.x, cell.y, cell.z) : [];
+  if (property && trace.length) {
+    const values = trace.map((c) => propValue(c.value, property) ?? 0);
+    const kind: SignalKind = property === "power" ? "power" : values.every((v) => v <= 1) && /lit|powered|extended|enabled|open|triggered|locked|inverted/.test(property) ? "bool" : "number";
+    const points = squash(trace.map((c, i) => ({ tick: c.tick, value: values[i], state: c.value })));
+    return { key, name, group, kind, cell, points, max: Math.max(kind === "power" ? 15 : 1, ...points.map((p) => p.value)) };
+  }
   const readings = line.map((c) => ({ tick: c.tick, n: Number(c.value.split(" ")[0]) })).filter((r) => Number.isFinite(r.n));
   let kind = kindOf(trace.map((c) => c.value));
   let points: SignalPoint[];
@@ -137,13 +144,14 @@ export function signalsOf(
       seen.add(cellKey(port));
     }
   }
+  const watched = new Set<string>();
   for (const watch of circuit.debug?.watch ?? []) {
     if (typeof watch === "string") continue;
-    if (seen.has(cellKey(watch))) continue;
-    out.push(blockSignal(run, `watch:${watch.name}`, watch.name, "Watches", watch, run.lineChanges(watch.name)));
-    seen.add(cellKey(watch));
+    watched.add(cellKey(watch));
+    if (watch.hidden || (!watch.prop && seen.has(cellKey(watch)))) continue;
+    out.push(blockSignal(run, `watch:${watch.name}`, watch.name, "Watches", watch, run.lineChanges(watch.name), watch.prop));
   }
-  if (selected && !seen.has(cellKey(selected))) {
+  if (selected && !seen.has(cellKey(selected)) && !watched.has(cellKey(selected))) {
     out.push(blockSignal(run, `cell:${cellKey(selected)}`, idOf(selected) ?? cellKey(selected), "Selected", selected));
   }
   return out;

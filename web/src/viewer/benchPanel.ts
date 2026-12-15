@@ -24,6 +24,13 @@ import {
   type Port,
   type Step,
   type Test,
+  CONDITIONS,
+  breakpointFor,
+  conditionOf,
+  propValue,
+  watchableProps,
+  type Cell,
+  type ConditionKind,
 } from "./benchDebug";
 import { type BlockId, blockIds, cellKey, idLabel } from "./benchIds";
 import { NAME_WIDTH, eventsSvg, rulerSvg, trackSvg } from "./benchTimeline";
@@ -73,6 +80,8 @@ export type BenchPanel = {
   /** True while the panel waits for a block to be clicked in the view. */
   picking: () => boolean;
   pick: (block: PickedBlock) => void;
+  /** Selects a block and opens its watch and pause menu at the pointer (a right-click in the 3D view). */
+  menu: (block: PickedBlock, clientX: number, clientY: number) => void;
 };
 
 type Tab = "debug" | "test";
@@ -113,6 +122,16 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
   let pxPerTick = 1;
   let speed = Number(localStorage.getItem("bench-speed")) || 1;
   let signals: Signal[] = [];
+  /** The selected block's property the inspector watches and pauses on, and the pause condition being set up. */
+  let pickProp = "";
+  let pickCond: ConditionKind = "becomes";
+  let pickValue = 1;
+  /** Whether play stops at a failed check, like a debugger stopping on an exception. */
+  let pauseOnFail = localStorage.getItem("bench-pause-fail") !== "off";
+  const menu = document.createElement("div");
+  menu.className = "bench-menu";
+  menu.hidden = true;
+  document.body.append(menu);
   let events: TimelineEvent[] = [];
   /** The selected block: one selection the inspector, map, 3D view, replay and Test Builder all show. */
   let picked: PickedBlock | null = null;
@@ -131,9 +150,14 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
   const ensureDebug = () => (circuit!.debug ??= {});
   const portOf = (name: string) => circuit?.ports.find((p) => p.name === name);
   /** A name's label: a port's ("Lamp L1"), a block id's ("Lamp #2"), or a watched block's, with its own name if it has one. */
-  const label = (name: string) => {
-    if (circuit?.ports.some((p) => p.name === name) || idLabel(name)) return nameLabel(circuit, name);
+  const label = (name: string): string => {
     const cell = circuit ? cellOf(circuit, name) : undefined;
+    if (cell?.prop) {
+      const id = idMap().get(cellKey(cell.x, cell.y, cell.z));
+      const port = portAtCell(cell);
+      return `${port ? portLabel(port) : id?.label ?? `${cell.x},${cell.y},${cell.z}`} · ${cell.prop}`;
+    }
+    if (circuit?.ports.some((p) => p.name === name) || idLabel(name)) return nameLabel(circuit, name);
     const id = cell && idMap().get(cellKey(cell.x, cell.y, cell.z));
     return id ? `${id.label} “${name}”` : name;
   };
@@ -190,8 +214,8 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
     }
     if (tick >= run.circuit.ticks) go(0);
     const stops = new Set([
-      ...run.marks.filter((m) => m.kind === "break" || m.kind === "fail").map((m) => m.tick),
-      ...events.filter((e) => e.kind === "check" && !e.ok).map((e) => e.tick),
+      ...run.marks.filter((m) => m.kind === "break" || (pauseOnFail && m.kind === "fail")).map((m) => m.tick),
+      ...(pauseOnFail ? events.filter((e) => e.kind === "check" && !e.ok).map((e) => e.tick) : []),
     ]);
     let last = performance.now();
     let carry = 0;
@@ -224,10 +248,6 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
   /** Every tick worth jumping to: marks (tests, inputs, outputs, pause points, failures) and checks. */
   function eventTicks(): number[] {
     return [...new Set([...(run?.marks ?? []).map((m) => m.tick), ...events.map((e) => e.tick)])].sort((a, b) => a - b);
-  }
-
-  function lineHtml(name: string, value: number | undefined, state?: string): string {
-    return `<span class="bench-line${(value ?? 0) > 0 ? " on" : ""}" title="${esc(state ?? "")}"><b>${esc(label(name))}</b> ${esc(words(name, value))}</span>`;
   }
 
   const HELP: Record<Tab, string> = {
@@ -387,27 +407,133 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
       .join("")}</select>`;
   }
 
+  const CONDITION_WORDS: Record<ConditionKind, string> = {
+    changes: "when it changes",
+    becomes: "when it becomes",
+    equals: "while it equals",
+    exceeds: "when it goes above",
+    below: "when it drops below",
+    at: "at tick",
+  };
+
+  /** One pause point in the list, editable in place: on/off, what it waits for, and how often it hit in the run. */
   function breakpointHtml(bp: Breakpoint, i: number): string {
     const names = targets(circuit!);
-    const kind = bp.at !== undefined ? "at" : bp.changes ? "changes" : "when";
+    const kind = conditionOf(bp);
     const [target, cond] = bp.when ? Object.entries(bp.when)[0] ?? [names[0], 1] : [bp.changes ?? names[0], 1];
     const [op, n] = splitCondition(cond);
     const extra = bp.when && Object.keys(bp.when).length > 1 ? `<span class="bench-meta">+ ${Object.keys(bp.when).length - 1} more</span>` : "";
     const testNames = ["", ...circuit!.tests.map((t, k) => t.name || `test ${k + 1}`)];
     const count = hits.filter((h) => h.breakpoint === i);
     const hitsText = bp.hits === undefined ? "" : Array.isArray(bp.hits) ? `${bp.hits[0]}-${bp.hits[1]}` : String(bp.hits);
+    const kinds: string[] = kind === "other" ? ["other", ...CONDITIONS] : [...CONDITIONS];
+    const kindSelect = selectHtml("bp-kind", kinds, kind, `aria-label="Condition"`, kinds.map((k) => (k === "other" ? "when" : CONDITION_WORDS[k as ConditionKind])));
+    const value = kind === "at"
+      ? `<input type="number" min="0" data-act="bp-at" value="${bp.at}" aria-label="Tick">`
+      : kind === "changes" ? ""
+        : (kind === "other" ? selectHtml("bp-op", [...OPS], op) : "") + `<input type="number" data-act="bp-value" value="${n}" aria-label="Value">` + extra;
     return `<li class="bench-bp${bp.enabled === false ? " off" : ""}" data-bp="${i}">
-      <input type="checkbox" data-act="bp-enabled" ${bp.enabled === false ? "" : "checked"} title="On or off">
-      <input type="text" class="bench-name" data-act="bp-name" value="${esc(bp.name ?? "")}" placeholder="${esc(describe(bp))}" aria-label="Name">
-      ${selectHtml("bp-kind", ["when", "changes", "at"], kind, "", ["pause when", "pause when it changes:", "pause at tick"])}
-      ${kind === "at" ? `<input type="number" min="0" data-act="bp-at" value="${bp.at}" aria-label="Tick">`
-        : selectHtml("bp-target", names, String(target), "", names.map(label)) + (kind === "when" ? selectHtml("bp-op", [...OPS], op) + `<input type="number" data-act="bp-value" value="${n}" aria-label="Value">` + extra : "")}
-      ${selectHtml("bp-test", testNames, bp.test ?? "", "title=\"Only during this test\"", ["any test", ...circuit!.tests.map((t, k) => testTitle(t, k))])}
-      <input type="text" class="bench-hits" data-act="bp-hits" value="${esc(hitsText)}" placeholder="every hit" title="Only these hits: 2, or 2-4" aria-label="Hits">
-      <label title="A logpoint records the values but takes no block snapshot"><input type="checkbox" data-act="bp-log" ${bp.log ? "checked" : ""}> log</label>
-      <button type="button" class="bench-link" data-act="bp-first" ${count.length ? "" : "disabled"} title="Go to its first hit">${count.length} hit${count.length === 1 ? "" : "s"}</button>
-      <button type="button" class="bench-x" data-act="bp-remove" aria-label="Remove breakpoint">×</button>
+      <div class="bench-bp-line">
+        <input type="checkbox" data-act="bp-enabled" ${bp.enabled === false ? "" : "checked"} title="On or off" aria-label="On">
+        <b>⏸</b>
+        ${kind === "at" ? "" : selectHtml("bp-target", names, String(target), `aria-label="Block"`, names.map(label))}
+        ${kindSelect}${value}
+        <button type="button" class="bench-link" data-act="bp-first" ${count.length ? "" : "disabled"} title="Go to its first hit">${count.length} hit${count.length === 1 ? "" : "s"}</button>
+        <button type="button" class="bench-x" data-act="bp-remove" aria-label="Remove pause point">×</button>
+      </div>
+      <details class="bench-bp-more"><summary>more</summary>
+        <input type="text" class="bench-name" data-act="bp-name" value="${esc(bp.name ?? "")}" placeholder="${esc(describe(bp, label))}" aria-label="Name">
+        ${selectHtml("bp-test", testNames, bp.test ?? "", "title=\"Only during this test\"", ["any test", ...circuit!.tests.map((t, k) => testTitle(t, k))])}
+        <input type="text" class="bench-hits" data-act="bp-hits" value="${esc(hitsText)}" placeholder="every hit" title="Only these hits: 2, or 2-4" aria-label="Hits">
+        <label title="A logpoint records the values but does not pause"><input type="checkbox" data-act="bp-log" ${bp.log ? "checked" : ""}> log only</label>
+      </details>
     </li>`;
+  }
+
+  /** The watch on a block that follows a property, if there is one. */
+  function watchOf(cell: { x: number; y: number; z: number }, prop: string): Cell | undefined {
+    return (circuit?.debug?.watch ?? []).find((w): w is Cell => typeof w !== "string" && w.x === cell.x && w.y === cell.y && w.z === cell.z && w.prop === prop);
+  }
+
+  /** Watches a block's property (or shows a hidden watch again); returns the watch's name. */
+  function watchProp(cell: { x: number; y: number; z: number }, prop: string, hidden = false): string {
+    const existing = watchOf(cell, prop);
+    if (existing) {
+      if (!hidden) delete existing.hidden;
+      return existing.name;
+    }
+    const debug = ensureDebug();
+    debug.watch ??= [];
+    const base = portAtCell(cell)?.name ?? idOf(cell)?.id ?? `${cell.x},${cell.y},${cell.z}`;
+    let name = `${base}.${prop}`;
+    while (targets(circuit!).includes(name)) name += "'";
+    debug.watch.push({ name, x: cell.x, y: cell.y, z: cell.z, prop, ...(hidden ? { hidden: true } : {}) });
+    return name;
+  }
+
+  /** Adds a pause point on a block's property; the property is watched (hidden if it was not) so the bench can read it. */
+  function breakOn(cell: { x: number; y: number; z: number }, prop: string, kind: ConditionKind, value: number): void {
+    const name = watchProp(cell, prop, !watchOf(cell, prop));
+    const bp = breakpointFor(kind, name, value, tick);
+    addBreakpoint({ name: `${label(name)} ${CONDITION_WORDS[kind]}${kind === "changes" ? "" : ` ${kind === "at" ? tick : value}`}`, ...bp });
+  }
+
+  /** The selected block's state now, before its last change, and the tick it changed. */
+  function history(cell: { x: number; y: number; z: number }): { now?: string; before?: string; changed?: number } {
+    const changes = run?.changesAt(cell.x, cell.y, cell.z) ?? [];
+    let at = -1;
+    for (let k = 0; k < changes.length && changes[k].tick <= tick; k++) at = k;
+    if (at < 0) return { now: changes[0]?.value };
+    return { now: changes[at].value, before: at > 0 ? changes[at - 1].value : undefined, changed: at > 0 ? changes[at].tick : undefined };
+  }
+
+  /** The properties the selected block offers, with the one in use first if none is chosen yet. */
+  function propsOf(block: PickedBlock): string[] {
+    const now = (run?.traced ? run.stateAt(block.x, block.y, block.z, tick) : undefined) ?? block.state;
+    const props = watchableProps(now);
+    if (!props.includes(pickProp)) pickProp = props[0] ?? "";
+    return props;
+  }
+
+  const propWords = (prop: string) => (prop === "power" ? "power (0–15)" : /^(lit|powered|extended|enabled|open|triggered|locked|inverted)$/.test(prop) ? `${prop} (on/off)` : prop);
+
+  /** The selected block: what it is, where, its state now and before, and the watch and pause actions for it. */
+  function pickedHtml(block: PickedBlock): string {
+    const props = propsOf(block);
+    const h = history(block);
+    const now = h.now ?? block.state;
+    const watch = pickProp ? watchOf(block, pickProp) : undefined;
+    const value = pickProp ? propValue(now, pickProp) : undefined;
+    const bool = /^(lit|powered|extended|enabled|open|triggered|locked|inverted)$/.test(pickProp);
+    const names = new Set((circuit?.debug?.watch ?? []).filter((w): w is Cell => typeof w !== "string" && w.x === block.x && w.y === block.y && w.z === block.z).map((w) => w.name));
+    const port = portAtCell(block);
+    if (port) names.add(port.name);
+    const mine = (circuit?.debug?.breakpoints ?? []).map((bp, k) => [bp, k] as const).filter(([bp]) => [...Object.keys(bp.when ?? {}), bp.changes].some((n) => n && names.has(n)));
+    return `<div class="bench-picked">
+      <div class="bench-picked-head">${selectedHead(block)}
+        <button type="button" class="bench-x" data-act="pick-cancel" aria-label="Clear the selection">×</button></div>
+      <dl class="bench-facts">
+        <dt>Now</dt><dd>${esc(stateWords(now))}</dd>
+        <dt>Before</dt><dd>${h.before ? esc(stateWords(h.before)) : `<span class="bench-meta">no change yet</span>`}</dd>
+        <dt>Changed</dt><dd>${h.changed !== undefined ? `<button type="button" class="bench-link" data-act="goto" data-tick="${h.changed}">at tick ${h.changed}</button>` : `<span class="bench-meta">${run?.traced ? "not yet in this run" : "no trace in this run"}</span>`}</dd>
+      </dl>
+      ${props.length ? `<div class="bench-row"><span class="bench-meta">Property</span>
+          ${selectHtml("pick-prop", props, pickProp, `aria-label="Property"`, props.map(propWords))}
+          <span class="bench-state${(value ?? 0) > 0 ? " on" : ""}">${value === undefined ? "–" : bool ? (value ? "on" : "off") : value}</span>
+          ${watch && !watch.hidden
+            ? `<button type="button" data-act="pick-unwatch">Remove watch</button>`
+            : `<button type="button" data-act="pick-watch">👁 Add watch</button>`}
+        </div>
+        <div class="bench-row"><span class="bench-meta">Pause</span>
+          ${selectHtml("pick-cond", CONDITIONS.filter((c) => c !== "at"), pickCond, `aria-label="Condition"`, CONDITIONS.filter((c) => c !== "at").map((c) => CONDITION_WORDS[c]))}
+          ${pickCond === "changes" ? "" : bool
+            ? selectHtml("pick-value", ["1", "0"], String(pickValue ? 1 : 0), `aria-label="Value"`, ["on", "off"])
+            : `<input type="number" data-act="pick-value" value="${pickValue}" min="0" aria-label="Value">`}
+          <button type="button" data-act="pick-break">⏸ Add pause point</button>
+        </div>`
+        : `<p class="bench-meta">This block has no state to watch.</p>`}
+      ${mine.length ? `<ol class="bench-bps">${mine.map(([bp, k]) => breakpointHtml(bp, k)).join("")}</ol>` : ""}
+    </div>`;
   }
 
   /** The selected block's id, label, port, where it is and its state at the replay's tick. */
@@ -423,32 +549,30 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
   function inspectorHtml(): string {
     if (!circuit) return `<p class="bench-hint">This stamp has no circuit test file. Write one with <code>npm run stamp -- circuit new</code>.</p>`;
     const watches = circuit.debug?.watch ?? [];
-    const pickedHtml = picked
-      ? `<div class="bench-picked">
-          <div class="bench-picked-head">${selectedHead(picked)}
-            <button type="button" class="bench-x" data-act="pick-cancel" aria-label="Clear the selection">×</button></div>
-          <div class="bench-row">
-            <button type="button" data-act="pick-watch">👁 Watch</button>
-            <button type="button" data-act="pick-changes">⏸ Pause when it changes</button>
-            <button type="button" data-act="pick-on">⏸ Pause when it turns on</button>
-          </div>
-        </div>`
-      : `<p class="bench-meta bench-pad">Click a block in the 3D view, on the map or in the list below to select it.</p>`;
+    const breakpoints = circuit.debug?.breakpoints ?? [];
     return `
       <h4>Selected</h4>
-      ${pickedHtml}
+      ${picked ? pickedHtml(picked) : `<p class="bench-meta bench-pad">Click a block in the 3D view, on the map or in the list below to select it. Right-click one for a quick watch or pause.</p>`}
       ${portsHtml()}
-      <h4>Watches</h4>
+      <h4>Watches <span class="bench-meta">${watches.length}</span></h4>
       ${watches.length ? `<ul class="bench-watches">${watches.map((w, i) => {
         const name = watchName(w);
         const cell = cellOf(circuit!, name);
         const v = run ? valueAt(run, circuit!, name, tick) : undefined;
-        const state = run && cell ? run.stateAt(cell.x, cell.y, cell.z, tick) : undefined;
-        return `<li class="${cell && isSelected(cell) ? "selected" : ""}">${cell ? selectButton(cell, lineHtml(name, v, state)) : lineHtml(name, v, state)} <span class="bench-meta">${cell ? `${cell.x},${cell.y},${cell.z}` : ""}</span>
+        const hidden = typeof w !== "string" && w.hidden;
+        const shown = cell ? selectButton(cell, `<b>${esc(label(name))}</b> <span class="bench-state${(v ?? 0) > 0 ? " on" : ""}">${esc(watchValueWords(name, v))}</span>`) : `<b>${esc(label(name))}</b>`;
+        return `<li class="${cell && isSelected(cell) ? "selected" : ""}${hidden ? " hidden-watch" : ""}" data-i="${i}">
+          <button type="button" class="bench-eye" data-act="watch-hide" data-i="${i}" title="${hidden ? "Show on the timeline" : "Hide from the timeline"}" aria-pressed="${!hidden}">${hidden ? "◌" : "👁"}</button>
+          ${shown}
+          <span class="bench-order">
+            <button type="button" data-act="watch-up" data-i="${i}" ${i ? "" : "disabled"} aria-label="Move up">▲</button>
+            <button type="button" data-act="watch-down" data-i="${i}" ${i < watches.length - 1 ? "" : "disabled"} aria-label="Move down">▼</button>
+          </span>
           <button type="button" class="bench-x" data-act="watch-remove" data-i="${i}" aria-label="Stop watching ${esc(label(name))}">×</button></li>`;
-      }).join("")}</ul>` : `<p class="bench-meta bench-pad">None. Select a block and 👁 it.</p>`}
-      <h4>Pause points <button type="button" class="bench-link" data-act="bp-add">＋ add</button></h4>
-      ${(circuit.debug?.breakpoints ?? []).length ? `<ol class="bench-bps">${circuit.debug!.breakpoints!.map(breakpointHtml).join("")}</ol>` : `<p class="bench-meta bench-pad">None. ⏸ a block, or add one.</p>`}
+      }).join("")}</ul>` : `<p class="bench-meta bench-pad">None. Select a block and 👁 Add watch.</p>`}
+      <h4>Pause points <span class="bench-meta">${breakpoints.length}</span> <button type="button" class="bench-link" data-act="bp-add">＋ add</button></h4>
+      <label class="bench-pad bench-check"><input type="checkbox" data-act="pause-fail" ${pauseOnFail ? "checked" : ""}> Pause on a failed check</label>
+      ${breakpoints.length ? `<ol class="bench-bps">${breakpoints.map(breakpointHtml).join("")}</ol>` : `<p class="bench-meta bench-pad">None. Select a block and ⏸ Add pause point.</p>`}
       <h4>Blocks <span class="bench-meta">${ids().length}</span></h4>
       <ul class="bench-blocks">${ids().map((b) => {
         const now = (run?.traced ? run.stateAt(b.x, b.y, b.z, tick) : undefined) ?? b.state;
@@ -456,6 +580,44 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
           <span class="bench-state${stateValue(now) > 0 ? " on" : ""}">${esc(stateWords(now))}</span>
           <span class="bench-meta">${b.x},${b.y},${b.z}</span></li>`;
       }).join("")}</ul>`;
+  }
+
+  /** A watch's value in words: on/off for a switch-like property, the number for power and counts. */
+  function watchValueWords(name: string, v: number | undefined): string {
+    const prop = circuit ? cellOf(circuit, name)?.prop : undefined;
+    if (v === undefined) return "–";
+    if (!prop) return words(name, v);
+    if (/^(lit|powered|extended|enabled|open|triggered|locked|inverted)$/.test(prop)) return v ? "on" : "off";
+    return prop === "power" ? `power ${v}` : String(v);
+  }
+
+  /** The quick menu for a block, opened by right-clicking it in the 3D view or on the map. */
+  function openMenu(clientX: number, clientY: number): void {
+    if (!picked || !circuit) return;
+    const props = propsOf(picked).slice(0, 3);
+    const id = idOf(picked);
+    const items: string[] = [];
+    for (const prop of props) {
+      const w = watchOf(picked, prop);
+      items.push(w && !w.hidden
+        ? `<button type="button" data-act="menu-unwatch" data-prop="${prop}">Remove watch on ${esc(prop)}</button>`
+        : `<button type="button" data-act="menu-watch" data-prop="${prop}">👁 Watch ${esc(propWords(prop))}</button>`);
+    }
+    const main = props[0];
+    if (main) {
+      items.push(`<button type="button" data-act="menu-break" data-prop="${main}" data-cond="changes">⏸ Pause when ${esc(main)} changes</button>`);
+      if (main === "power") items.push(`<button type="button" data-act="menu-break" data-prop="power" data-cond="exceeds" data-n="0">⏸ Pause when it gets power</button>`);
+      else items.push(`<button type="button" data-act="menu-break" data-prop="${main}" data-cond="becomes" data-n="1">⏸ Pause when it turns on</button>`);
+    }
+    menu.innerHTML = `<div class="bench-menu-head">${esc(id?.label ?? blockWord(picked.state))}</div>${items.join("") || `<span class="bench-meta">Nothing to watch here.</span>`}`;
+    menu.hidden = false;
+    const r = menu.getBoundingClientRect();
+    menu.style.left = `${Math.min(clientX, window.innerWidth - r.width - 8)}px`;
+    menu.style.top = `${Math.min(clientY, window.innerHeight - r.height - 8)}px`;
+  }
+
+  function closeMenu(): void {
+    menu.hidden = true;
   }
 
   /** A button that selects the block at a cell, wrapping what it shows. */
@@ -528,9 +690,7 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
     const group = (kind: "input" | "output", title: string) => {
       const ports = circuit!.ports.filter((p) => p.kind === kind);
       return ports.length
-        ? `<div class="bench-ports"><span class="bench-meta">${title}</span>${ports.map((p) => `<span class="bench-chip ${kind}" title="${esc(p.description ?? p.block ?? "")} · at ${p.x},${p.y},${p.z}">${esc(portLabel(p))}
-          <button type="button" data-act="port-watch" data-name="${esc(p.name)}" title="Watch ${esc(portLabel(p))}" aria-label="Watch ${esc(portLabel(p))}">👁</button>
-          <button type="button" data-act="port-break" data-name="${esc(p.name)}" title="Pause when ${esc(portLabel(p))} changes" aria-label="Pause when ${esc(portLabel(p))} changes">⏸</button></span>`).join("")}</div>`
+        ? `<div class="bench-ports"><span class="bench-meta">${title}</span>${ports.map((p) => `<span class="bench-chip ${kind}" title="${esc(p.description ?? p.block ?? "")} · at ${p.x},${p.y},${p.z}"><button type="button" class="bench-link" data-act="select" data-x="${p.x}" data-y="${p.y}" data-z="${p.z}">${esc(portLabel(p))}</button></span>`).join("")}</div>`
         : "";
     };
     return group("input", "Inputs (what you change):") + group("output", "Outputs (what the circuit does):");
@@ -741,6 +901,32 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
     if (script) script.innerHTML = scriptHtml();
     const map = panel.querySelector(".bench-map-wrap");
     if (map) map.innerHTML = mapHtml();
+    refreshInspector();
+  }
+
+  let inspectorAt = 0;
+  let inspectorTimer = 0;
+  /**
+   * Redraws the inspector for the tick (states, watch values, what changed), at most a few times a second while
+   * playing, and never under a field being edited.
+   */
+  function refreshInspector(): void {
+    const aside = panel.querySelector<HTMLElement>(".bench-inspector");
+    if (!aside) return;
+    const focus = document.activeElement;
+    if (focus && aside.contains(focus) && /^(INPUT|SELECT|TEXTAREA)$/.test(focus.tagName)) return;
+    const wait = inspectorAt + 150 - performance.now();
+    if (wait > 0) {
+      window.clearTimeout(inspectorTimer);
+      inspectorTimer = window.setTimeout(refreshInspector, wait);
+      return;
+    }
+    inspectorAt = performance.now();
+    const open = [...aside.querySelectorAll<HTMLDetailsElement>("details[open]")].map((d) => d.closest<HTMLElement>("[data-bp]")?.dataset.bp);
+    const top = aside.scrollTop;
+    aside.innerHTML = inspectorHtml();
+    for (const i of open) aside.querySelector<HTMLDetailsElement>(`[data-bp="${i}"] details`)?.setAttribute("open", "");
+    aside.scrollTop = top;
   }
 
   /** The name for a cell: its port's, else an existing watch's, else a new watch. */
@@ -928,24 +1114,50 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
       case "pick-cancel":
         clearSelection();
         return;
+      case "pick-prop":
+        pickProp = val;
+        render();
+        return;
+      case "pick-cond":
+        pickCond = val as ConditionKind;
+        render();
+        return;
+      case "pick-value":
+        pickValue = Number(val) || 0;
+        return;
       case "pick-watch":
-      case "pick-changes":
-      case "pick-on": {
+      case "menu-watch":
         if (!picked || !circuit) return;
-        const name = watchCell(picked.x, picked.y, picked.z, idOf(picked)?.id ?? `${picked.x},${picked.y},${picked.z}`);
-        addWatch(name);
-        if (what === "pick-changes") addBreakpoint({ name: `${label(name)} changes`, changes: name });
-        if (what === "pick-on") addBreakpoint({ name: `${label(name)} turns on`, when: { [name]: 1 } });
+        watchProp(picked, el.dataset.prop ?? pickProp);
+        closeMenu();
+        changed();
+        return;
+      case "pick-unwatch":
+      case "menu-unwatch": {
+        if (!picked || !circuit) return;
+        const w = watchOf(picked, el.dataset.prop ?? pickProp);
+        const used = w && (circuit.debug?.breakpoints ?? []).some((bp) => bp.changes === w.name || (bp.when && w.name in bp.when));
+        const list = circuit.debug?.watch ?? [];
+        if (w && used) w.hidden = true;
+        else if (w) list.splice(list.indexOf(w), 1);
+        closeMenu();
         changed();
         return;
       }
-      case "port-watch":
-        addWatch(el.dataset.name!);
+      case "pick-break":
+        if (!picked || !circuit || !pickProp) return;
+        breakOn(picked, pickProp, pickCond, Number(panel.querySelector<HTMLInputElement | HTMLSelectElement>('[data-act="pick-value"]')?.value ?? pickValue) || 0);
         changed();
         return;
-      case "port-break":
-        addBreakpoint({ name: `${el.dataset.name} changes`, changes: el.dataset.name });
+      case "menu-break":
+        if (!picked || !circuit) return;
+        breakOn(picked, el.dataset.prop!, el.dataset.cond as ConditionKind, Number(el.dataset.n ?? 0));
+        closeMenu();
         changed();
+        return;
+      case "pause-fail":
+        pauseOnFail = (el as HTMLInputElement).checked;
+        localStorage.setItem("bench-pause-fail", pauseOnFail ? "on" : "off");
         return;
       case "watch-remove": {
         const watch = circuit?.debug?.watch;
@@ -953,9 +1165,28 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
         changed();
         return;
       }
+      case "watch-hide": {
+        const w = circuit?.debug?.watch?.[i];
+        if (w === undefined) return;
+        if (typeof w === "string") return;
+        if (w.hidden) delete w.hidden;
+        else w.hidden = true;
+        changed();
+        return;
+      }
+      case "watch-up":
+      case "watch-down": {
+        const watch = circuit?.debug?.watch;
+        const j = what === "watch-up" ? i - 1 : i + 1;
+        if (!watch || j < 0 || j >= watch.length) return;
+        [watch[i], watch[j]] = [watch[j], watch[i]];
+        changed();
+        return;
+      }
       case "bp-add": {
         const outs = circuit?.ports.filter((p) => p.kind === "output") ?? [];
-        addBreakpoint({ when: { [outs[0]?.name ?? targets(circuit!)[0]]: 1 } });
+        if (picked && pickProp) breakOn(picked, pickProp, pickCond, pickValue);
+        else addBreakpoint({ when: { [outs[0]?.name ?? targets(circuit!)[0]]: 1 } });
         changed();
         return;
       }
@@ -1073,21 +1304,25 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
       case "bp-at":
         bp.at = Math.max(0, Number(value) || 0);
         return;
-      case "bp-kind":
+      case "bp-kind": {
+        if (value === "other") return;
+        const n = Number(read("bp-value")) || (value === "exceeds" ? 0 : 1);
         delete bp.at;
         delete bp.when;
         delete bp.changes;
-        if (value === "at") bp.at = tick;
-        else if (value === "changes") bp.changes = target;
-        else bp.when = { [target]: 1 };
+        delete bp.every;
+        Object.assign(bp, breakpointFor(value as ConditionKind, target, n, tick));
         return;
+      }
       case "bp-target":
       case "bp-op":
       case "bp-value":
         if (bp.changes !== undefined) bp.changes = target;
         else {
+          const kind = conditionOf(bp);
           const rest = Object.entries(bp.when ?? {}).slice(1);
-          bp.when = { [target]: joinCondition(read("bp-op") as Op, Number(read("bp-value")) || 0), ...Object.fromEntries(rest) };
+          const op: Op = kind === "exceeds" ? ">" : kind === "below" ? "<" : kind === "other" ? (read("bp-op") as Op) : "=";
+          bp.when = { [target]: joinCondition(op, Number(read("bp-value")) || 0), ...Object.fromEntries(rest) };
         }
         return;
     }
@@ -1148,6 +1383,28 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
       update();
     }
   });
+
+  panel.addEventListener("contextmenu", (event) => {
+    const cell = (event.target as Element).closest<HTMLElement | SVGGElement>(".map-cell, [data-act=select][data-x]");
+    if (!cell) return;
+    event.preventDefault();
+    const [x, y, z] = ["x", "y", "z"].map((k) => Number(cell.dataset[k]));
+    select(x, y, z);
+    openMenu(event.clientX, event.clientY);
+  });
+  menu.addEventListener("click", (event) => {
+    const el = (event.target as HTMLElement).closest<HTMLElement>("[data-act]");
+    if (el) act(el.dataset.act!, el);
+  });
+  document.addEventListener("pointerdown", (event) => {
+    if (!menu.hidden && !menu.contains(event.target as Node)) closeMenu();
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !menu.hidden) {
+      closeMenu();
+      event.stopPropagation();
+    }
+  }, true);
 
   panel.addEventListener("click", (event) => {
     const cell = (event.target as Element).closest<SVGGElement>(".map-cell");
@@ -1232,6 +1489,10 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
     picking: () => open && !collapsed && !panel.hidden && Boolean(circuit),
     pick(block) {
       select(block.x, block.y, block.z);
+    },
+    menu(block, clientX, clientY) {
+      select(block.x, block.y, block.z);
+      openMenu(clientX, clientY);
     },
   };
 }

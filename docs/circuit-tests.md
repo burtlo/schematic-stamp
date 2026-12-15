@@ -102,12 +102,16 @@ floor so nothing falls.
 **Debug** is optional:
 
 - `watch`: ports, or named cells `{name, x, y, z}`, whose value and block state are recorded every time they change.
+  A cell can follow one block state property with `"prop"`: `{"name": "dust#2.power", "x": 2, "y": 1, "z": 0,
+  "prop": "power"}` reads the dust's 0–15 power, `"lit"` a lamp's on/off, `"delay"` a repeater's delay. Without
+  `prop` it reads on/off the way a port does. `"hidden": true` keeps a watch recorded but off the viewer's timeline.
 - `breakpoints`: moments where the bench records every port's and watched cell's value and a snapshot of every block
   that has state. Each takes an optional `name`, and one of:
   - `{"at": 120}`: a tick;
   - `{"when": {"H": 0}}`: the first tick a condition holds (again each time it starts holding). Values can compare:
     `{"when": {"Q": ">0", "P": ">=8"}}` (`=`, `!=`, `>`, `>=`, `<`, `<=`); every condition must hold;
-  - `{"changes": "D"}`: every change of a port or watched cell.
+  - `{"changes": "D"}`: every change of a port or watched cell;
+  - `{"when": {"L1": 1}, "every": true}`: every tick the condition holds, not only when it starts to hold.
 
   and optionally `"test": "truth table"` (only during that test), `"hits": 2` (only the second time it is hit;
   `[2, 4]` for the second to the fourth) and `"log": true` (a logpoint: record the values, no block snapshot).
@@ -212,19 +216,25 @@ selected in all of them:
 Selecting never switches workspace, and **Esc** clears it. The selection card shows the block's id, its port if it
 has one, where it is, and its state at the replay's tick ("lit", "power 11", "delay 2, locked").
 
-**Watching and pausing** is on the right of the Debugger.
+**Watching and pausing** happens on the selected block, in the Debugger's inspector on the right.
 
-- Select a block, then 👁 watch it, pause when it changes, or pause when it turns on. A watched block keeps its id as
-  its name (`lamp#2`), and watched blocks are outlined in pink.
+- Select a block (3D view, map, timeline or the Blocks list). The inspector shows its id, where it is, its state now,
+  its state before its last change and the tick it changed (click it to go there).
+- **Property** picks what to follow: a lamp's *lit*, dust's *power (0–15)*, a repeater's *powered* or *delay*.
+  **👁 Add watch** adds it to the timeline as its own row under *Watches*; **Remove watch** takes it off.
+- **Pause** sets a pause point (a *breakpoint* in the test file) on that property: *when it changes*, *when it becomes*
+  a value, *while it equals* one (every tick it does), *when it goes above* or *when it drops below* one. Its hits
+  show as ⏸ on the timeline's Test row straight away, and ▶ play stops at them.
+- Right-click a block in the 3D view or on the map for a quick menu: watch a property, pause when it changes, pause
+  when it turns on (or gets power).
+- *Watches* lists every watch: 👁 shows or hides its row, ▲ ▼ reorder the rows, × removes it.
+- *Pause points* lists every pause point, each editable in place: on/off, which block, the condition and the value,
+  how many times it hit (click to go to the first), and under *more* a name, one test only, some hits only (`2`,
+  `2-4`) or *log only* (notes the values without stopping). *Pause on a failed check* makes ▶ play stop at a failed
+  check too (on by default).
 - In the Test Builder, *should be on / off* works for any selected block, not just outputs: the test watches it and
   the bench checks it.
-- 👁 watches an input or output; ⏸ pauses when it changes; **＋ add** adds a pause point to edit.
-- A pause point (a *breakpoint* in the test file) can:
-  - pause when a value meets a condition (`=`, `!=`, `>`, `>=`, `<`, `<=`), when it changes, or at a tick;
-  - count only during one test, or only some hits (`2`, `2-4`);
-  - be a *log* point, which notes the values without stopping;
-  - be switched off.
-- Pause points show on the replay as soon as you edit them; **▶ Run** then records the blocks at each one.
+- **▶ Run** records the blocks at each pause point.
 
 **Save** writes `schematic.circuit.json` with your tests, watches and pause points, and keeps the old file in
 `build/bench/backups/`. Nothing is written until you save.

@@ -458,7 +458,13 @@ async function main(): Promise<void> {
     downAt = null;
     if (moved > 5 || !bench?.picking()) return;
     const hit = voxelUnder(event);
-    if (hit) bench.pick({ x: hit.x, y: hit.y, z: hit.z, state: hit.state });
+    if (!hit) return;
+    const block = { x: hit.x, y: hit.y, z: hit.z, state: hit.state };
+    if (event.button === 2) bench.menu(block, event.clientX, event.clientY);
+    else if (event.button === 0) bench.pick(block);
+  });
+  ctx.renderer.domElement.addEventListener("contextmenu", (event) => {
+    if (bench?.picking()) event.preventDefault();
   });
   document.addEventListener("pointermove", (event) => {
     if (event.target !== ctx.renderer.domElement) {

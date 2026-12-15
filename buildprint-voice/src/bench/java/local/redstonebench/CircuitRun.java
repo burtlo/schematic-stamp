@@ -6,6 +6,7 @@ import com.google.gson.JsonObject;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -68,6 +69,8 @@ public final class CircuitRun {
 	private final Map<String, Integer> watchLast = new LinkedHashMap<>();
 	private final Map<String, String> watchStates = new LinkedHashMap<>();
 	private final List<JsonObject> breakpoints = new ArrayList<>();
+	/** The block state property a watch follows ("power", "lit"), by watch name; a watch without one reads on/off. */
+	private final Map<String, String> watchProps = new HashMap<>();
 	private final Map<Integer, Boolean> breakHeld = new LinkedHashMap<>();
 	private final Map<Integer, Integer> breakValues = new LinkedHashMap<>();
 	private final Map<Integer, Integer> breakHits = new LinkedHashMap<>();
@@ -141,7 +144,7 @@ public final class CircuitRun {
 			if (before == null || before != value) timeline.computeIfAbsent(port.getKey(), k -> new ArrayList<>()).add(tick + ":" + value);
 		}
 		for (Map.Entry<String, BlockPos> cell : watches.entrySet()) {
-			int value = readAt(cell.getValue());
+			int value = valueOf(cell.getKey());
 			String state = blockText(level.getBlockState(cell.getValue()));
 			String key = cell.getKey();
 			Integer before = watchLast.put(key, value);
@@ -184,7 +187,8 @@ public final class CircuitRun {
 				JsonObject when = bp.getAsJsonObject("when");
 				boolean holds = when.keySet().stream().allMatch(k -> holds(valueOf(k), when.get(k)));
 				Boolean was = breakHeld.put(i, holds);
-				if (holds && !Boolean.TRUE.equals(was)) reason = when.toString();
+				boolean every = bp.has("every") && bp.get("every").getAsBoolean();
+				if (holds && (every || !Boolean.TRUE.equals(was))) reason = when.toString();
 			}
 			if (bp.has("changes")) {
 				String name = bp.get("changes").getAsString();
@@ -227,7 +231,22 @@ public final class CircuitRun {
 	/** A port's or a watched cell's value. */
 	private int valueOf(String name) {
 		BlockPos cell = watches.get(name);
-		return cell != null ? readAt(cell) : read(name);
+		if (cell == null) return read(name);
+		String prop = watchProps.get(name);
+		return prop != null ? readProp(cell, prop) : readAt(cell);
+	}
+
+	/** A block state property as a number: booleans are 1/0, integers themselves, anything else (or none) 0. */
+	private int readProp(BlockPos pos, String name) {
+		BlockState state = level.getBlockState(pos);
+		for (net.minecraft.world.level.block.state.properties.Property<?> p : state.getProperties()) {
+			if (!p.getName().equals(name)) continue;
+			Object v = state.getValue(p);
+			if (v instanceof Boolean b) return b ? 1 : 0;
+			if (v instanceof Integer i) return i;
+			return 0;
+		}
+		return 0;
 	}
 
 	/** Records a breakpoint hit with every port's and watched cell's value; a logpoint leaves out the block snapshot. */
@@ -264,6 +283,7 @@ public final class CircuitRun {
 				JsonObject cell = e.getAsJsonObject();
 				String name = cell.has("name") ? cell.get("name").getAsString() : cell.get("x") + "," + cell.get("y") + "," + cell.get("z");
 				watches.put(name, origin.offset(cell.get("x").getAsInt(), cell.get("y").getAsInt(), cell.get("z").getAsInt()));
+				if (cell.has("prop")) watchProps.put(name, cell.get("prop").getAsString());
 			}
 		}
 		if (debug.has("breakpoints")) for (JsonElement e : debug.getAsJsonArray("breakpoints")) breakpoints.add(e.getAsJsonObject());

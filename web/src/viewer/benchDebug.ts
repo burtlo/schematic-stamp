@@ -6,7 +6,11 @@
 import type { BenchRun } from "./benchRun";
 
 export type Port = { name: string; kind: "input" | "output"; x: number; y: number; z: number; block?: string; description?: string };
-export type Cell = { name: string; x: number; y: number; z: number };
+/**
+ * A watched block. `prop` picks the block state property it follows ("power" for dust's 0–15, "lit" for a lamp);
+ * without one it reads on/off the way the bench reads a port. `hidden` keeps it off the timeline but watched.
+ */
+export type Cell = { name: string; x: number; y: number; z: number; prop?: string; hidden?: boolean };
 export type Watch = string | Cell;
 export type Condition = number | string;
 export type Breakpoint = {
@@ -18,7 +22,38 @@ export type Breakpoint = {
   hits?: number | [number, number];
   log?: boolean;
   enabled?: boolean;
+  /** With `when`: fire on every tick the condition holds, not only when it starts to hold. */
+  every?: boolean;
 };
+
+/** The conditions the debugger offers, each written as the test file stores it. */
+export const CONDITIONS = ["changes", "becomes", "equals", "exceeds", "below", "at"] as const;
+export type ConditionKind = (typeof CONDITIONS)[number];
+
+/** Which of the debugger's conditions a breakpoint is; "other" for one written by hand (">= 8", two names). */
+export function conditionOf(bp: Breakpoint): ConditionKind | "other" {
+  if (bp.at !== undefined) return "at";
+  if (bp.changes) return "changes";
+  const entries = Object.entries(bp.when ?? {});
+  if (entries.length !== 1) return "other";
+  const [op] = splitCondition(entries[0][1]);
+  if (op === "=") return bp.every ? "equals" : "becomes";
+  if (op === ">" && !bp.every) return "exceeds";
+  if (op === "<" && !bp.every) return "below";
+  return "other";
+}
+
+/** A breakpoint for a condition on a name. */
+export function breakpointFor(kind: ConditionKind, name: string, value: number, tick = 0): Breakpoint {
+  switch (kind) {
+    case "at": return { at: tick };
+    case "changes": return { changes: name };
+    case "equals": return { when: { [name]: value }, every: true };
+    case "exceeds": return { when: { [name]: `>${value}` } };
+    case "below": return { when: { [name]: `<${value}` } };
+    default: return { when: { [name]: value } };
+  }
+}
 export type Step = Record<string, unknown>;
 export type Test = { name?: string; description?: string; truth?: unknown; steps?: Step[] };
 export type CircuitFile = {
@@ -81,6 +116,22 @@ export function stateValue(state: string): number {
   return 0;
 }
 
+/** A block state property as a number: true/false are 1/0; undefined if the state has no such number. */
+export function propValue(state: string, key: string): number | undefined {
+  const v = prop(state, key);
+  if (v === undefined) return undefined;
+  if (v === "true" || v === "false") return v === "true" ? 1 : 0;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : undefined;
+}
+
+/** The properties of a block state a watch can follow (on/off or numbers), the most telling first. */
+export function watchableProps(state: string): string[] {
+  const order = ["power", "lit", "powered", "extended", "enabled", "triggered", "open", "locked", "delay", "level", "note", "age", "charges", "inverted"];
+  const keys = [...state.matchAll(/[\[,](\w+)=([^,\]]+)/g)].filter((m) => propValue(state, m[1]) !== undefined).map((m) => m[1]);
+  return keys.sort((a, b) => (order.indexOf(a) + 1 || 99) - (order.indexOf(b) + 1 || 99));
+}
+
 export const watchName = (watch: Watch): string => (typeof watch === "string" ? watch : watch.name);
 
 /** Where a port or watched cell is, by name. */
@@ -100,19 +151,31 @@ export function targets(circuit: CircuitFile): string[] {
 
 /** A name's value at a tick: the run's recorded line if it has one, else the traced block there. */
 export function valueAt(run: BenchRun, circuit: CircuitFile, name: string, tick: number): number | undefined {
+  const cell = cellOf(circuit, name);
+  if (cell?.prop && run.traced) {
+    const state = run.stateAt(cell.x, cell.y, cell.z, tick);
+    if (state !== undefined) return propValue(state, cell.prop) ?? 0;
+  }
   const line = run.numberAt(name, tick);
   if (line !== undefined) return line;
-  const cell = cellOf(circuit, name);
   const state = cell && run.stateAt(cell.x, cell.y, cell.z, tick);
   return state === undefined ? undefined : stateValue(state);
 }
 
 /** What a breakpoint waits for, in words. */
-export function describe(bp: Breakpoint): string {
+export function describe(bp: Breakpoint, label: (name: string) => string = (n) => n): string {
   const parts: string[] = [];
   if (bp.at !== undefined) parts.push(`tick ${bp.at}`);
-  if (bp.when) parts.push(Object.entries(bp.when).map(([k, c]) => { const [op, n] = splitCondition(c); return `${k} ${op} ${n}`; }).join(" and "));
-  if (bp.changes) parts.push(`${bp.changes} changes`);
+  const kind = conditionOf(bp);
+  const [raw, condition] = Object.entries(bp.when ?? {})[0] ?? ["", 0];
+  const name = label(raw);
+  const n = splitCondition(condition)[1];
+  if (kind === "becomes") parts.push(`${name} becomes ${n}`);
+  else if (kind === "equals") parts.push(`while ${name} is ${n}`);
+  else if (kind === "exceeds") parts.push(`${name} goes above ${n}`);
+  else if (kind === "below") parts.push(`${name} drops below ${n}`);
+  else if (bp.when) parts.push(Object.entries(bp.when).map(([k, c]) => { const [op, v] = splitCondition(c); return `${k} ${op} ${v}`; }).join(" and "));
+  if (bp.changes) parts.push(`${label(bp.changes)} changes`);
   let text = parts.join("; ") || "nothing yet";
   if (bp.test) text += ` in “${bp.test}”`;
   if (bp.hits !== undefined) text += Array.isArray(bp.hits) ? ` (hits ${bp.hits[0]}–${bp.hits[1]})` : ` (hit ${bp.hits})`;
@@ -141,7 +204,7 @@ export function breakpointHits(run: BenchRun, circuit: CircuitFile): Hit[] {
       let fired = bp.at === t;
       if (bp.when) {
         const now = Object.entries(bp.when).every(([k, c]) => holds(valueAt(run, circuit, k, t) ?? 0, c));
-        if (now && !held) fired = true;
+        if (now && (!held || bp.every)) fired = true;
         held = now;
       }
       if (bp.changes) {

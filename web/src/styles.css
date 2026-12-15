@@ -1460,3 +1460,30 @@ body.wave-scrubbing { cursor: ew-resize; user-select: none; }
 .bench-events summary { cursor: pointer; padding: 2px 10px; opacity: 0.8; }
 .bench-body .bench-script li button { height: auto; line-height: 1.35; }
 .bench-debugger { grid-template-columns: minmax(0, 1fr) minmax(240px, 300px); }
+
+/* Watch and pause actions on the selected block, the lists that manage them, and the right-click menu. */
+.bench-facts { display: grid; grid-template-columns: auto 1fr; gap: 1px 8px; margin: 2px 0; font-size: 0.75rem; }
+.bench-facts dt { opacity: 0.65; }
+.bench-facts dd { margin: 0; }
+.bench-picked .bench-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.bench-picked .bench-row > .bench-meta:first-child { min-width: 52px; }
+.bench-picked input[type="number"], .bench-bps input[type="number"] { width: 52px; }
+.bench-picked .bench-bps { padding: 0; }
+.bench-bps li { display: block; }
+.bench-bp-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.bench-bp-line .bench-x { margin-left: auto; }
+.bench-bp-more summary { cursor: pointer; font-size: 0.7rem; opacity: 0.65; }
+.bench-bp-more { display: flex; flex-wrap: wrap; gap: 4px; padding-left: 22px; }
+.bench-bp-more[open] { padding-bottom: 2px; }
+.bench-watches li .bench-select { flex: 1; min-width: 0; text-align: left; }
+.bench-watches li.hidden-watch .bench-select { opacity: 0.5; }
+.bench-eye { min-width: 24px; }
+.bench-order { display: inline-flex; gap: 1px; }
+.bench-body .bench-order button { min-width: 20px; height: 20px; padding: 0; font-size: 0.6rem; }
+.bench-check { display: flex; align-items: center; gap: 5px; font-size: 0.75rem; }
+.bench-menu { position: fixed; z-index: 1000; display: flex; flex-direction: column; min-width: 200px; padding: 4px; border-radius: 8px;
+  border: 1px solid var(--line); background: var(--panel); color: var(--text); box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35); font-size: 0.8rem; }
+.bench-menu[hidden] { display: none; }
+.bench-menu-head { padding: 3px 8px 5px; font-weight: 600; border-bottom: 1px solid var(--line); margin-bottom: 3px; }
+.bench-menu button { text-align: left; padding: 5px 8px; border: 0; border-radius: 5px; background: none; color: inherit; font: inherit; cursor: pointer; }
+.bench-menu button:hover { background: rgba(var(--fg-rgb), 0.08); }

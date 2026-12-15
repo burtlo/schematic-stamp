@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { BenchRun, type BenchCircuit } from "./benchRun";
 import { eventsOf, kindOf, pointAt, signalsOf } from "./benchWaves";
-import type { CircuitFile } from "./benchDebug";
+import { CONDITIONS, breakpointFor, breakpointHits, conditionOf, propValue, valueAt, watchableProps, type Breakpoint, type CircuitFile } from "./benchDebug";
 
 /** A night light run: night at 89 lights the lamps (dust reaches them a tick later), a wrong check fails at 150. */
 const report: BenchCircuit = {
@@ -81,5 +81,46 @@ describe("events", () => {
       [120, "test", undefined],
       [150, "check", false],
     ]);
+  });
+});
+
+describe("watching a property", () => {
+  const withWatches = (watch: NonNullable<CircuitFile["debug"]>["watch"]): CircuitFile => ({ ...circuit, debug: { watch } });
+
+  it("lists the numbers and switches a block has, the most telling first", () => {
+    assert.deepEqual(watchableProps("repeater[delay=1,facing=north,locked=false,powered=true]"), ["powered", "locked", "delay"]);
+    assert.deepEqual(watchableProps("redstone_wire[east=side,power=11,west=none]"), ["power"]);
+    assert.equal(propValue("redstone_lamp[lit=true]", "lit"), 1);
+  });
+
+  it("draws a watched dust's power as 0–15 and a repeater's delay as a number", () => {
+    const signals = signalsOf(run, withWatches([{ name: "dust#2.power", x: 2, y: 1, z: 0, prop: "power" }, { name: "rep.delay", x: 1, y: 2, z: 0, prop: "delay" }]), null, () => undefined);
+    const dust = signals.find((s) => s.name === "dust#2.power")!;
+    assert.equal(dust.kind, "power");
+    assert.deepEqual(dust.points.map((p) => [p.tick, p.value]), [[1, 0], [91, 10]]);
+    assert.equal(signals.find((s) => s.name === "rep.delay")!.kind, "number");
+    assert.equal(valueAt(run, withWatches([{ name: "dust#2.power", x: 2, y: 1, z: 0, prop: "power" }]), "dust#2.power", 100), 10);
+  });
+
+  it("watches the lamp port's lit state as its own row, and leaves hidden watches off the timeline", () => {
+    const signals = signalsOf(run, withWatches([{ name: "L1.lit", x: 1, y: 0, z: 0, prop: "lit" }, { name: "dust#2", x: 2, y: 1, z: 0, hidden: true }]), null, () => undefined);
+    assert.deepEqual(signals.filter((s) => s.group === "Watches").map((s) => [s.name, s.kind]), [["L1.lit", "bool"]]);
+  });
+});
+
+describe("pause conditions", () => {
+  const c: CircuitFile = { ...circuit, debug: { watch: [{ name: "dust#2.power", x: 2, y: 1, z: 0, prop: "power" }] } };
+  const at = (bp: Breakpoint) => breakpointHits(run, { ...c, debug: { ...c.debug, breakpoints: [bp] } }).map((h) => h.tick);
+
+  it("round-trips each condition through the test file's form", () => {
+    for (const kind of CONDITIONS) assert.equal(conditionOf(breakpointFor(kind, "L1", 1, 5)), kind);
+  });
+
+  it("pauses when a lamp turns on, when dust power goes above or drops below a level, and while it equals one", () => {
+    assert.deepEqual(at(breakpointFor("becomes", "L1", 1)), [92]);
+    assert.deepEqual(at(breakpointFor("exceeds", "dust#2.power", 5)), [91]);
+    assert.deepEqual(at(breakpointFor("below", "dust#2.power", 5)), [1]);
+    assert.equal(at(breakpointFor("equals", "dust#2.power", 10)).length, 160 - 91 + 1);
+    assert.deepEqual(at(breakpointFor("changes", "dust#2.power", 0)), [91]);
   });
 });
