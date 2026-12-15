@@ -41,7 +41,8 @@ reading of the layout is not.
    `runBench`): per circuit `passed`, `failures` (tick, test name, message, and `blocks`, a snapshot of every stateful
    block at that moment in stamp coordinates), `outputs` (each output's changes as `tick:value`), `log` (each step
    with the tick it finished), and with `debug` set `watch`, `snapshots` (breakpoints) and `trace`. `wires.json` has
-   the same for wires.
+   the same for wires. To see it, run with `--trace` and open the stamp in the viewer: the circuit debugger steps
+   through it tick by tick (it can also run the bench and save the test file under `npm run dev`).
 6. **Fix and run again** until it passes, then re-render (`tools/render_ingame_preview.py --schem <dir>`,
    `tools/make_thumbs.py --category redstone --force`, `web: npm run generate-guides`).
 

@@ -258,9 +258,33 @@ def print_report(report: dict) -> bool:
     return not report.get("failed") and not any("could not" in s["reason"] for s in report.get("skipped", []))
 
 
+def schematic_of(path: Path) -> tuple[str, Path]:
+    """The id and schematic of one stamp folder, schematic or test file."""
+    if path.is_dir():
+        return path.name, path / "schematic.schem"
+    if path.name.endswith(".circuit.json"):
+        stem = path.name[: -len(".circuit.json")]
+        for suffix in SCHEMATICS:
+            if path.with_name(stem + suffix).is_file():
+                schematic = path.with_name(stem + suffix)
+                return (schematic.parent.name if schematic.name == "schematic.schem" else stem), schematic
+        raise SystemExit(f"No schematic beside {path}")
+    return (path.parent.name if path.name == "schematic.schem" else path.stem), path
+
+
 def cmd_test(paths: list[str], wires: bool = False, trace: bool = False, watch: list[str] = (),
-             breaks: list[str] = (), logs: list[str] = ()) -> int:
-    entries = find([Path(p) for p in paths] or [LIBRARY / "redstone"])
+             breaks: list[str] = (), logs: list[str] = (), circuit: str | None = None) -> int:
+    """Run circuits in the bench. circuit, a test file, replaces the tests of the one path given (the viewer runs
+    unsaved edits this way)."""
+    if circuit:
+        if len(paths) != 1:
+            raise SystemExit("--circuit needs exactly one stamp, schematic or test file")
+        name, schematic = schematic_of(Path(paths[0]))
+        if not schematic.is_file():
+            raise SystemExit(f"Not found: {schematic}")
+        entries = [(name, schematic, read_json(Path(circuit)))]
+    else:
+        entries = find([Path(p) for p in paths] or [LIBRARY / "redstone"])
     if not entries:
         print("No circuits with tests found. Write one with: npm run stamp -- circuit new <schematic>")
         return 1

@@ -165,6 +165,7 @@ public final class CircuitRun {
 	private void checkBreakpoints() {
 		for (int i = 0; i < breakpoints.size(); i++) {
 			JsonObject bp = breakpoints.get(i);
+			if (bp.has("enabled") && !bp.get("enabled").getAsBoolean()) continue;
 			if (bp.has("test") && !bp.get("test").getAsString().equals(testName)) continue;
 			String label = bp.has("name") ? bp.get("name").getAsString() : "breakpoint " + (i + 1);
 			String reason = null;

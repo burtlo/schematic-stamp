@@ -24,6 +24,8 @@ import {
   type LoadedSchematic,
 } from "./viewer/schematicMesh";
 import { voxelHiddenBySlices } from "./viewer/slices";
+import { mountBenchPanel, type BenchPanel } from "./viewer/benchPanel";
+import type { BenchRun } from "./viewer/benchRun";
 import { mountSlicesPanel } from "./viewer/slicesPanel";
 import { icon } from "./icons/icons";
 import { installHotkeys, type Hotkey } from "./viewer/hotkeys";
@@ -54,6 +56,8 @@ const hoverOutline = createHoverOutline(ctx.scene, ctx.renderer);
 const markOutline = createMarkOutline(ctx.scene, ctx.renderer);
 /** Amber boxes on every block that needs a hand setting, while the Settings list is open. */
 const settingsOutline = createMarkOutline(ctx.scene, ctx.renderer, 0xffb347, 0.7, 9);
+/** The circuit debugger's watched and breakpoint blocks. */
+const watchOutline = createMarkOutline(ctx.scene, ctx.renderer, 0xff5ad2, 0.85, 11);
 let listView: ListView = "shopping";
 bindSceneTheme(ctx.scene, ctx.ground);
 startLoop(ctx);
@@ -128,13 +132,22 @@ function refreshBlockGrid(): void {
   blockGrid.set(loaded.volume, loaded.mesh, empty, hiddenVoxel);
 }
 
+/** The blocks of the bench run's current tick, shown in place of the saved schematic; null shows it as saved. */
+let benchBlocks: { blocks: Uint16Array; palette: string[] } | null = null;
+let bench: BenchPanel | null = null;
+
+function showBenchTick(run: BenchRun | null, tick: number): void {
+  benchBlocks = run && loaded && assetsReady && run.traced ? run.volumeAt(loaded.volume, tick, assetsReady.assets) : null;
+  scheduleSliceRebuild();
+}
+
 function scheduleSliceRebuild(): void {
   if (sliceRaf) return;
   sliceRaf = requestAnimationFrame(() => {
     sliceRaf = 0;
     const state = slices?.state();
     if (!loaded || !assetsReady || !state) return;
-    applySliceMask(loaded, assetsReady.assets, (x, y, z) => voxelHiddenBySlices(state, x, y, z));
+    applySliceMask(loaded, assetsReady.assets, (x, y, z) => voxelHiddenBySlices(state, x, y, z), benchBlocks);
     sliceRebuilds++;
     refreshRedstoneLabels();
     if (blockGrid.enabled()) refreshBlockGrid();
@@ -227,15 +240,9 @@ function clearHover(): void {
   hoverOutline.set(null, null, null);
 }
 
-function onPointerMove(event: PointerEvent): void {
-  if (!loaded || !hud) {
-    clearHover();
-    return;
-  }
-  if (event.target !== ctx.renderer.domElement) {
-    clearHover();
-    return;
-  }
+/** The block under the pointer, or null. */
+function voxelUnder(event: PointerEvent): ReturnType<typeof pickVoxel> | null {
+  if (!loaded) return null;
   const rect = ctx.renderer.domElement.getBoundingClientRect();
   ndc.set(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1);
   raycaster.setFromCamera(ndc, ctx.camera);
@@ -254,6 +261,15 @@ function onPointerMove(event: PointerEvent): void {
     raycaster.ray.direction.z,
     hiddenVoxel,
   );
+  return hit ?? null;
+}
+
+function onPointerMove(event: PointerEvent): void {
+  if (!loaded || !hud || event.target !== ctx.renderer.domElement) {
+    clearHover();
+    return;
+  }
+  const hit = voxelUnder(event);
   if (!hit) {
     clearHover();
     return;
@@ -275,6 +291,8 @@ async function viewStamp(stamp: Stamp): Promise<void> {
     if (gen !== loadGen) return;
     disposeSchematic(ctx.scene, loaded);
     loaded = null;
+    benchBlocks = null;
+    bench?.hide();
     slices?.setVolume(null);
     refreshBlockGrid();
     refreshRedstoneLabels();
@@ -299,6 +317,7 @@ async function viewStamp(stamp: Stamp): Promise<void> {
     const focus = schematicFocus(next.mesh);
     camera.setFit(focus.center, focus.extent);
     setStatus("");
+    void bench?.show(stamp);
     if (import.meta.env.DEV) {
       loadTimings.push({ id: stamp.id, ms: Math.round(performance.now() - started), ...lastLoadPhases });
       if (loadTimings.length > 2000) loadTimings.shift();
@@ -379,6 +398,18 @@ async function main(): Promise<void> {
     return;
   }
   const catalog = hydrateCatalog(await catalogRes.json());
+  bench = mountBenchPanel(document.body, {
+    onTick: showBenchTick,
+    onCells: (cells) => {
+      const volume = loaded?.volume;
+      const inside = volume ? cells.filter(([x, y, z]) => x < volume.width && y < volume.height && z < volume.length) : [];
+      watchOutline.set(volume ? inside.map(([x, y, z]) => x + z * volume.width + y * volume.width * volume.length) : [], volume ?? null, assetsReady?.assets ?? null, loaded?.mesh ?? null);
+    },
+    reloadAssets: async () => {
+      assetsReady = await loadMcAssets(String(Date.now()));
+      refreshAppearance();
+    },
+  });
   hud = mountStampHud(
     hudRoot,
     catalog,
@@ -391,6 +422,15 @@ async function main(): Promise<void> {
   slices = mountSlicesPanel(hudRoot.querySelector<HTMLElement>(".hud-col-left") ?? hudRoot, scheduleSliceRebuild);
   mountShortcutsAndExtras();
   ctx.renderer.domElement.addEventListener("pointermove", onPointerMove);
+  let downAt: [number, number] | null = null;
+  ctx.renderer.domElement.addEventListener("pointerdown", (event) => (downAt = [event.clientX, event.clientY]));
+  ctx.renderer.domElement.addEventListener("pointerup", (event) => {
+    const moved = downAt ? Math.hypot(event.clientX - downAt[0], event.clientY - downAt[1]) : 99;
+    downAt = null;
+    if (moved > 5 || !bench?.picking()) return;
+    const hit = voxelUnder(event);
+    if (hit) bench.pick({ x: hit.x, y: hit.y, z: hit.z, state: hit.state });
+  });
   document.addEventListener("pointermove", (event) => {
     if (event.target !== ctx.renderer.domElement) {
       clearHover();
@@ -408,7 +448,7 @@ function refreshAppearance(): void {
   for (const material of loaded.display.material as THREE.MeshBasicMaterial[]) {
     material.map = assetsReady.texture;
   }
-  applySliceMask(loaded, assetsReady.assets, hiddenVoxel);
+  applySliceMask(loaded, assetsReady.assets, hiddenVoxel, benchBlocks);
 }
 
 void main();

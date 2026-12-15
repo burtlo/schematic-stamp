@@ -57,6 +57,11 @@ class Viewer(SimpleHTTPRequestHandler):
             return self.events()
         if self.path.startswith("/import/info"):
             return self.info()
+        if self.path.split("?")[0] == "/bench/report.json":
+            report = REPO / "build" / "bench" / "report.json"
+            if report.is_file():
+                return self.reply(200, report.read_bytes())
+            return self.reply(404, b'{"error": "No bench run yet: npm run stamp -- test --trace"}')
         return super().do_GET()
 
     def info(self):

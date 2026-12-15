@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test": "node --import tsx --test src/schem/parseSchem.test.ts src/schem/meshBuild.test.ts src/schem/itemId.test.ts src/schem/blockSettings.test.ts src/book/stampBook.test.ts src/book/itemIcons.test.ts src/viewer/blockPick.test.ts src/viewer/blockBounds.test.ts src/viewer/slices.test.ts src/viewer/blockGrid.test.ts src/viewer/hotkeys.test.ts src/viewer/redstoneLabels.test.ts",
+    "test": "node --import tsx --test src/schem/parseSchem.test.ts src/schem/meshBuild.test.ts src/schem/itemId.test.ts src/schem/blockSettings.test.ts src/book/stampBook.test.ts src/book/itemIcons.test.ts src/viewer/blockPick.test.ts src/viewer/blockBounds.test.ts src/viewer/slices.test.ts src/viewer/blockGrid.test.ts src/viewer/hotkeys.test.ts src/viewer/redstoneLabels.test.ts src/viewer/benchRun.test.ts src/viewer/benchDebug.test.ts",
     "generate-guides": "node ../scripts/python.mjs tools/shopping_list.py --all",
     "export-web-assets": "node ../scripts/python.mjs tools/export_web_assets.py",
     "e2e": "playwright test"

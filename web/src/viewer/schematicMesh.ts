@@ -22,12 +22,14 @@ function geometryFromArrays(mesh: MeshArrays, origin: MeshArrays): THREE.BufferG
   return geometry;
 }
 
-export async function loadMcAssets(): Promise<{ assets: McAssets; texture: THREE.Texture }> {
+/** @param version a cache buster, to load the models again after they were re-baked */
+export async function loadMcAssets(version?: string): Promise<{ assets: McAssets; texture: THREE.Texture }> {
   const root = "/mc-assets";
-  const res = await fetch(root + "/states.json");
+  const query = version ? `?v=${encodeURIComponent(version)}` : "";
+  const res = await fetch(root + "/states.json" + query, version ? { cache: "no-store" } : undefined);
   if (!res.ok) throw new Error("Missing " + root + "/states.json — run tools/export_web_assets.py");
   const assets = (await res.json()) as McAssets;
-  const texture = await new THREE.TextureLoader().loadAsync(root + "/atlas.png");
+  const texture = await new THREE.TextureLoader().loadAsync(root + "/atlas.png" + query);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.magFilter = THREE.NearestFilter;
   texture.minFilter = THREE.NearestFilter;
@@ -89,15 +91,23 @@ export async function loadSchematicMesh(
   return { group, display, mesh, volume };
 }
 
-/** Rebuild display geometry for the current slice mask, keeping the original world offset. */
-export function applySliceMask(loaded: LoadedSchematic, assets: McAssets, hidden?: VoxelHidden): void {
+/**
+ * Rebuild display geometry for the current slice mask, keeping the original world offset.
+ * @param blocks other blocks to show in place of the saved ones (a bench run at some tick)
+ */
+export function applySliceMask(
+  loaded: LoadedSchematic,
+  assets: McAssets,
+  hidden?: VoxelHidden,
+  blocks?: { blocks: Uint16Array; palette: string[] } | null,
+): void {
   const { volume, mesh: origin, display } = loaded;
   const built = buildSchematicMesh(
     volume.width,
     volume.height,
     volume.length,
-    volume.blocks,
-    volume.palette,
+    blocks?.blocks ?? volume.blocks,
+    blocks?.palette ?? volume.palette,
     assets,
     hidden,
   );

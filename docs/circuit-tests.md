@@ -18,7 +18,8 @@ place of the `circuit` section that older stamps keep in `stamp.json`.
 | --- | --- |
 | `npm run stamp -- test` | Runs every redstone stamp in `library/redstone` that has tests (about 25 s for 60 circuits). |
 | `npm run stamp -- test <paths>` | Runs schematics, `.circuit.json` files, stamp folders, or every schematic with tests in a folder. |
-| `npm run stamp -- test --trace <paths>` | Also records every block change on every tick (see Debug below). |
+| `npm run stamp -- test --trace <paths>` | Also records every block change on every tick, for the viewer's circuit debugger. |
+| `npm run stamp -- test <path> --circuit FILE` | Runs one stamp or schematic with the tests in FILE instead of its own. |
 | `npm run stamp -- circuit new <schematic>` | Writes a starter test file. Finds levers, buttons, plates and daylight sensors (inputs) and lamps, pistons, droppers and dispensers (outputs), runs the circuit once, and records its state at rest as the first test. |
 | `npm run stamp -- circuit split` | Writes `schematic.circuit.json` for each library stamp from its `stamp.json`. A file that is already there is kept. |
 | `npm run stamp -- examples --list` | Lists the example circuits in `examples/redstone`. |
@@ -131,6 +132,50 @@ npm run stamp -- test my-door.circuit.json --watch Q --watch torch=3,1,1 --break
 | `...#2`, `...#2-4` | Only on the second hit, or the second to the fourth. |
 | `--log ...` | The same, but only print the values. |
 
+## The circuit debugger in the viewer
+
+Open a redstone stamp that has a test file: a **Circuit debugger** bar appears at the bottom of the view. It works
+like a code debugger, with the circuit's run in Minecraft as the program.
+
+**Timeline.** The last bench run of the stamp, tick by tick.
+
+- The slider and ◀ ▶| move a tick; ▶ plays at 20 ticks a second; ▶▶ *continues* to the next breakpoint or failure;
+  ⏮ ⏭ jump to the previous or next mark.
+- Marks are test starts (blue), breakpoints (amber), logpoints (purple) and failures (red), on the slider and listed
+  below it.
+- The pills show every output and watch at that tick; a lit pill is on.
+- The 3D view shows the blocks as the game had them at that tick: powered dust, lit lamps, extended pistons.
+- Keys: `,` and `.` step, `[` and `]` jump between marks, `P` plays or pauses, `C` continues.
+
+**Breakpoints & watches.**
+
+- **＋ Pick a block**, then click any block in the view: watch it, break when it changes, or break when it turns on.
+  Watched and breakpoint blocks are outlined in pink.
+- 👁 watches a port, ⏸ breaks on its change; **＋ Breakpoint** adds one to edit.
+- Each breakpoint row:
+  - an on/off box and a name;
+  - *when* a port or watch meets a condition (`=`, `!=`, `>`, `>=`, `<`, `<=`), *on change of* one, or *at tick*;
+  - the test it is limited to and which hits count (`2`, `2-4`);
+  - *log*, to make it a logpoint;
+  - a link to its first hit.
+- The timeline shows where breakpoints hit as soon as you edit them, worked out from the last run. **Run on bench**
+  then records the block snapshots of every hit.
+
+**Build a test.** Name it, then add steps: set an input, press a button, run some ticks, add a note, or **expect the
+outputs at tick N**. That last one turns what the run shows at the tick you are on into an `expect` step, so you can
+step to the moment that is right and make it the test. **Add to the test file** keeps it; the list below shows the
+file's tests (× removes one).
+
+**Run on bench** runs the stamp in the headless server with your edits: the file's tests, then the test you are
+building, with a trace. It takes 15–30 seconds. Then the timeline shows the new run, any new block models are baked,
+and *Bench output* holds what `stamp test` printed. **Save** writes `schematic.circuit.json` with your tests, watches
+and breakpoints, and keeps the old file in `build/bench/backups/`. Nothing is written until you save.
+
+Run and Save need the dev server (`npm run dev` in `web/`). With the built viewer (`open_viewer.py`) the debugger
+steps through the last run and edits breakpoints, but cannot run or save. A run from the command line
+(`stamp test --trace`) shows up too; run `npm run stamp -- build --only web-assets` after it so the viewer has models
+for every state it went through (the viewer's own runs do this for you).
+
 ## Writing tests for your own circuit
 
 1. `npm run stamp -- circuit new my-door.litematic` finds the ports and records the circuit at rest.
@@ -139,6 +184,7 @@ npm run stamp -- test my-door.circuit.json --watch Q --watch torch=3,1,1 --break
    `seen` for anything with timing.
 4. `npm run stamp -- test my-door.circuit.json`. A failure names the test, the tick and the values; the report holds
    a snapshot of every block at that moment.
-5. Add `debug` watches and breakpoints where it goes wrong, and read the watches and snapshots that `stamp test` prints.
+5. Where it goes wrong, open the stamp in the viewer's circuit debugger: watch and break on blocks, step through the
+   run, build the missing tests from what you see, run them and save. Or add a `debug` section by hand.
 
 The examples in `examples/redstone` show each kind of test; see its README.
