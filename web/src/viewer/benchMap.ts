@@ -86,7 +86,8 @@ export function symbol(state: string, cx: number, cy: number, s: number): string
     return `<rect x="${cx - s * 0.18}" y="${cy - s * 0.12}" width="${s * 0.36}" height="${s * 0.24}" rx="${s * 0.04}" fill="${lit ? "#ff3b2f" : "#a58a5c"}"/>`;
   }
   if (/_pressure_plate$/.test(block)) {
-    return `<rect x="${cx - s * 0.36}" y="${cy - s * 0.36}" width="${s * 0.72}" height="${s * 0.72}" rx="${s * 0.08}" fill="none" stroke="${Number(props.power ?? 0) > 0 || lit ? "#ff3b2f" : "#a58a5c"}" stroke-width="${s * 0.08}"/>`;
+    const power = Number(props.power ?? 0);
+    return (power ? `<text x="${cx}" y="${cy + s * 0.12}" class="map-num">${power}</text>` : "") + `<rect x="${cx - s * 0.36}" y="${cy - s * 0.36}" width="${s * 0.72}" height="${s * 0.72}" rx="${s * 0.08}" fill="none" stroke="${Number(props.power ?? 0) > 0 || lit ? "#ff3b2f" : "#a58a5c"}" stroke-width="${s * 0.08}"/>`;
   }
   if (/piston$/.test(block)) {
     const dir = props.facing ?? "north";
@@ -118,16 +119,25 @@ export function symbol(state: string, cx: number, cy: number, s: number): string
 }
 
 /** One SVG per layer, bottom first, with a cell per block; cells carry data-x/y/z for picking. */
-export function mapLayers(
-  size: MapSize,
-  stateAt: StateAt,
-  ports: Port[],
-  cell = 30,
-  opts: { ids?: Map<string, { id: string; label: string }>; selected?: string } = {},
-): { y: number; svg: string }[] {
+export type MapOptions = {
+  ids?: Map<string, { id: string; label: string }>;
+  /** The selected cell, "x,y,z". */
+  selected?: string;
+  /** Watched cells and cells with a pause point, "x,y,z". */
+  watched?: Set<string>;
+  breaks?: Set<string>;
+  /** Only these layers (all non-empty ones if not given). */
+  only?: number[];
+};
+
+/** The short id shown in a cell: "#2" for lamp#2. */
+const shortId = (id: string) => id.replace(/^.*#/, "#");
+
+export function mapLayers(size: MapSize, stateAt: StateAt, ports: Port[], cell = 30, opts: MapOptions = {}): { y: number; svg: string }[] {
   const out: { y: number; svg: string }[] = [];
   const portAt = new Map(ports.map((p) => [`${p.x},${p.y},${p.z}`, p]));
   for (let y = 0; y < size.height; y++) {
+    if (opts.only && !opts.only.includes(y)) continue;
     const body: string[] = [];
     let any = false;
     for (let z = 0; z < size.length; z++) {
@@ -143,8 +153,14 @@ export function mapLayers(
         const key = `${x},${y},${z}`;
         const id = opts.ids?.get(key);
         const sel = opts.selected === key;
-        body.push(`<g class="map-cell${sel ? " selected" : ""}" data-x="${x}" data-y="${y}" data-z="${z}"><title>${id ? `${esc(id.label)} · ` : ""}${esc(state.replace(/^minecraft:/, ""))} at ${key}${port ? ` · port ${esc(port.name)}` : ""}</title>` +
-          `<rect x="${x * cell}" y="${z * cell}" width="${cell}" height="${cell}" class="map-bg"/>${sym}${badge}` +
+        const watched = opts.watched?.has(key);
+        const paused = opts.breaks?.has(key);
+        const marks =
+          (id && !port && cell >= 22 ? `<text x="${x * cell + cell - 2}" y="${z * cell + cell - 2}" class="map-id">${esc(shortId(id.id))}</text>` : "") +
+          (watched ? `<circle cx="${x * cell + cell - 5}" cy="${z * cell + 5}" r="3" class="map-watch"><title>watched</title></circle>` : "") +
+          (paused ? `<rect x="${x * cell + 2}" y="${z * cell + cell - 8}" width="6" height="6" rx="1" class="map-break"/>` : "");
+        body.push(`<g class="map-cell${sel ? " selected" : ""}" data-x="${x}" data-y="${y}" data-z="${z}"><title>${id ? `${esc(id.label)} · ` : ""}${esc(state.replace(/^minecraft:/, ""))} at ${key}${port ? ` · ${port.kind} ${esc(port.name)}` : ""}${watched ? " · watched" : ""}${paused ? " · has a pause point" : ""}</title>` +
+          `<rect x="${x * cell}" y="${z * cell}" width="${cell}" height="${cell}" class="map-bg"/>${sym}${badge}${marks}` +
           (sel ? `<rect x="${x * cell + 1.5}" y="${z * cell + 1.5}" width="${cell - 3}" height="${cell - 3}" rx="3" class="map-selected"/>` : "") + `</g>`);
       }
     }

@@ -124,3 +124,15 @@ describe("pause conditions", () => {
     assert.deepEqual(at(breakpointFor("changes", "dust#2.power", 0)), [91]);
   });
 });
+
+describe("the map's marks", () => {
+  it("draws one layer, with ids, power, and watched, pause point and selected marks", async () => {
+    const { mapLayers } = await import("./benchMap");
+    const at = (x: number, y: number, z: number) => (y === 1 && z === 0 ? (x === 2 ? "redstone_wire[power=10]" : x === 1 ? "redstone_wire[power=11]" : "daylight_detector[power=11]") : y === 0 && x === 1 && z === 0 ? "redstone_lamp[lit=true]" : "air");
+    const ids = new Map([["2,1,0", { id: "dust#2", label: "Dust #2" }]]);
+    const layers = mapLayers({ width: 3, height: 2, length: 1 }, at, circuit.ports, 30, { ids, selected: "2,1,0", watched: new Set(["2,1,0"]), breaks: new Set(["2,1,0"]), only: [1] });
+    assert.deepEqual(layers.map((l) => l.y), [1]);
+    const svg = layers[0].svg;
+    for (const part of ['class="map-id">#2<', 'class="map-watch"', 'class="map-break"', 'class="map-selected"', ">10<", 'map-badge input">D<']) assert.ok(svg.includes(part), part);
+  });
+});

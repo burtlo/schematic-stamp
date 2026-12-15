@@ -145,6 +145,8 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
   let loadToken = 0;
   let help = localStorage.getItem("bench-help") !== "hidden";
   let showMap = localStorage.getItem("bench-map") !== "hidden";
+  /** The map layer shown, or -1 for every layer. */
+  let mapLayer = Number(localStorage.getItem("bench-map-layer") ?? 0);
 
   const dirty = () => Boolean(circuit) && JSON.stringify(forBench(circuit!)) !== saved;
   const ensureDebug = () => (circuit!.debug ??= {});
@@ -267,17 +269,82 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
       : "";
   }
 
+  /** Cells watched, and cells a pause point reads, as "x,y,z". */
+  function debugCells(): { watched: Set<string>; breaks: Set<string> } {
+    const watched = new Set<string>();
+    const breaks = new Set<string>();
+    if (!circuit) return { watched, breaks };
+    for (const w of circuit.debug?.watch ?? []) {
+      const c = cellOf(circuit, watchName(w));
+      if (c) watched.add(cellKey(c.x, c.y, c.z));
+    }
+    for (const bp of circuit.debug?.breakpoints ?? []) {
+      if (bp.enabled === false) continue;
+      for (const n of [...Object.keys(bp.when ?? {}), ...(bp.changes ? [bp.changes] : [])]) {
+        const c = cellOf(circuit, n);
+        if (c) breaks.add(cellKey(c.x, c.y, c.z));
+      }
+    }
+    return { watched, breaks };
+  }
+
+  /** The layers with something in them, bottom first. */
+  function mapLayerList(): number[] {
+    const schem = hooks.schematic();
+    if (!schem) return [];
+    const out: number[] = [];
+    for (let y = 0; y < schem.size.height; y++) {
+      let any = false;
+      for (let z = 0; z < schem.size.length && !any; z++) {
+        for (let x = 0; x < schem.size.width && !any; x++) {
+          const st = schem.stateAt(x, y, z);
+          if (st && !/:(air|cave_air|void_air|structure_void|light)$/.test(st)) any = true;
+        }
+      }
+      if (any) out.push(y);
+    }
+    return out;
+  }
+
+  /**
+   * The map beside the timeline: one layer at a time (or all), seen from above, live at the replay's tick, with the
+   * selected block, inputs, outputs, watched blocks and pause points marked. Folds to a strip to give the timeline room.
+   */
   function mapHtml(): string {
     const schem = hooks.schematic();
     if (!schem || !circuit) return "";
-    if (!showMap) return `<button type="button" class="bench-link" data-act="map-toggle">Show the circuit as a 2D map</button>`;
+    if (!showMap) return `<button type="button" class="bench-map-fold" data-act="map-toggle" title="Show the map" aria-label="Show the map">◂ Map</button>`;
+    const layers = mapLayerList();
+    if (mapLayer >= 0 && !layers.includes(mapLayer)) mapLayer = layers[0] ?? 0;
     const at: StateAt = (x, y, z) => (run?.traced ? run.stateAt(x, y, z, tick) : undefined) ?? schem.stateAt(x, y, z);
-    const cell = Math.max(18, Math.min(34, Math.floor(420 / Math.max(schem.size.width, schem.size.length))));
-    const layers = mapLayers(schem.size, at, circuit.ports, cell, { ids: idMap(), selected: picked ? cellKey(picked.x, picked.y, picked.z) : undefined });
-    return `<div class="bench-map-head"><b>Map</b> <span class="bench-meta">each layer from above, north at the top; click a block to select it</span>
-        <button type="button" class="bench-link" data-act="map-toggle">Hide map</button></div>
-      <div class="bench-map">${layers.map((l) => `<figure><figcaption>layer ${l.y + 1}${l.y === 0 ? " (bottom)" : ""}</figcaption>${l.svg}</figure>`).join("")}</div>`;
+    const shown = mapLayer < 0 ? layers : [mapLayer];
+    const cell = Math.max(14, Math.min(34, Math.floor(250 / Math.max(schem.size.width, schem.size.length))));
+    const { watched, breaks } = debugCells();
+    const drawn = mapLayers(schem.size, at, circuit.ports, cell, {
+      ids: idMap(),
+      selected: picked ? cellKey(picked.x, picked.y, picked.z) : undefined,
+      watched,
+      breaks,
+      only: shown,
+    });
+    const index = layers.indexOf(mapLayer);
+    const layerName = (y: number) => `${y + 1}${y === layers[0] ? " bottom" : y === layers[layers.length - 1] && layers.length > 1 ? " top" : ""}`;
+    const tabs = layers.map((y) => {
+      const has = picked && picked.y === y;
+      return `<button type="button" data-act="map-layer" data-layer="${y}" aria-pressed="${mapLayer === y}" title="Layer ${layerName(y)}${has ? " (the selected block is here)" : ""}"${has ? ' class="has-picked"' : ""}>${y + 1}</button>`;
+    }).join("");
+    return `<div class="bench-map-head"><b>Map</b>
+        <span class="bench-map-layers" role="group" aria-label="Layer">
+          <button type="button" data-act="map-layer" data-layer="${layers[Math.max(0, index - 1)] ?? 0}" ${index > 0 ? "" : "disabled"} aria-label="Layer below">▾</button>
+          ${tabs}
+          <button type="button" data-act="map-layer" data-layer="${layers[index + 1] ?? layers[layers.length - 1]}" ${index >= 0 && index < layers.length - 1 ? "" : "disabled"} aria-label="Layer above">▴</button>
+          <button type="button" data-act="map-layer" data-layer="-1" aria-pressed="${mapLayer < 0}" title="Every layer">all</button>
+        </span>
+        <button type="button" class="bench-x" data-act="map-toggle" title="Fold the map away" aria-label="Fold the map">▸</button></div>
+      <div class="bench-map">${drawn.map((l) => `<figure><figcaption>Layer ${layerName(l.y)} <span class="bench-meta">of ${layers.length}, from above, north up</span></figcaption>${l.svg}</figure>`).join("")}</div>
+      <p class="bench-map-key"><span class="k-sel"></span>selected <span class="k-in"></span>input <span class="k-out"></span>output <span class="k-watch"></span>watched <span class="k-break"></span>pause point</p>`;
   }
+
 
   const markWords = (m: BenchMark) =>
     m.kind === "fail" ? failWords(m.label, circuit, inverted)
@@ -322,12 +389,12 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
           <button type="button" data-act="zoom-in" aria-label="Zoom in">+</button>
         </span>
       </div>
-      <div class="wave"></div>
-      <p class="bench-step"></p>
-      <div class="bench-under">
-        <div class="bench-script-wrap"></div>
+      <div class="bench-scope${showMap ? "" : " map-folded"}">
+        <div class="wave"></div>
         <div class="bench-map-wrap">${mapHtml()}</div>
       </div>
+      <p class="bench-step"></p>
+      <div class="bench-script-wrap"></div>
       <details class="bench-events"><summary>All events (${run.marks.length})</summary><ol class="bench-marks">${run.marks
         .map((m) => `<li><button type="button" class="${m.kind}" data-act="goto" data-tick="${m.tick}"><span>tick ${m.tick}</span> ${esc(markWords(m))}</button></li>`)
         .join("")}</ol></details>`;
@@ -649,6 +716,7 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
     const state = (run?.traced ? run.stateAt(x, y, z, tick) : undefined) ?? hooks.schematic()?.stateAt(x, y, z);
     if (!state || /:(air|cave_air|void_air)$/.test(state)) return;
     picked = { x, y, z, state: hooks.schematic()?.stateAt(x, y, z) ?? state };
+    if (mapLayer >= 0) mapLayer = y;
     hooks.onSelect([x, y, z]);
     render();
   }
@@ -1100,9 +1168,15 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
         localStorage.setItem("bench-help", help ? "shown" : "hidden");
         render();
         return;
+      case "map-layer":
+        mapLayer = Number(el.dataset.layer);
+        localStorage.setItem("bench-map-layer", String(mapLayer));
+        update();
+        return;
       case "map-toggle":
         showMap = !showMap;
         localStorage.setItem("bench-map", showMap ? "shown" : "hidden");
+        panel.querySelector(".bench-scope")?.classList.toggle("map-folded", !showMap);
         render();
         return;
       case "save":

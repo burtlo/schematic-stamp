@@ -191,11 +191,18 @@ it.
    The timeline uses what the bench already records (every block's state changes, the outputs' and watches' readings
    and the step log), so it needs no extra instrumentation.
 
-   The **map** below draws each layer from above (north at the top) as redstone symbols, live at the tick:
-   - dust glows with its power;
-   - torches and lamps light up;
-   - repeaters and comparators point the way the signal goes;
-   - input and output letters are marked.
+   The **map** sits beside the timeline and draws one layer from above (north at the top) as redstone symbols,
+   live at the playhead:
+   - pick the layer with its number (1 is the bottom), step with ▾ ▴, or show **all** of them; selecting a block
+     elsewhere turns the map to its layer, and its layer's number is underlined;
+   - dust glows and shows its power, daylight detectors and pressure plates their power, torches and lamps light up,
+     repeaters show their delay and point the way the signal goes;
+   - each block shows its id (*#2*), ports their name: inputs edged in blue, outputs in yellow; the selected block is
+     outlined in yellow, a pink dot marks a watched block and an orange square one with a pause point (the key is
+     under the map);
+   - click a block to select it everywhere (3D view, inspector, timeline row), right-click it for watch and pause
+     actions;
+   - ▸ folds the map to a strip so the timeline gets the width; **◂ Map** brings it back.
 
    Keys: `,` `.` step, `[` `]` previous and next point, `Home` `End` the start and the end, `P` plays.
 4. **Add to the test file** in the Test Builder, then **Save**.

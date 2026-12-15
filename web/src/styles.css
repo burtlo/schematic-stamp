@@ -1487,3 +1487,29 @@ body.wave-scrubbing { cursor: ew-resize; user-select: none; }
 .bench-menu-head { padding: 3px 8px 5px; font-weight: 600; border-bottom: 1px solid var(--line); margin-bottom: 3px; }
 .bench-menu button { text-align: left; padding: 5px 8px; border: 0; border-radius: 5px; background: none; color: inherit; font: inherit; cursor: pointer; }
 .bench-menu button:hover { background: rgba(var(--fg-rgb), 0.08); }
+
+/* The map beside the timeline: a side panel that folds to a strip, one layer at a time. */
+.bench-scope { display: grid; grid-template-columns: minmax(0, 1fr) minmax(200px, 290px); gap: 6px; margin: 2px 10px 4px; align-items: start; }
+.bench-scope.map-folded { grid-template-columns: minmax(0, 1fr) auto; }
+.bench-scope .wave { margin: 0; }
+.bench-scope .bench-map-wrap { border: 1px solid var(--line); border-radius: 8px; max-height: 280px; overflow: auto; }
+.bench-scope.map-folded .bench-map-wrap { border: 0; overflow: visible; }
+@container (max-width: 640px) { .bench-scope { grid-template-columns: 1fr; } }
+.bench-map-fold { writing-mode: vertical-rl; padding: 8px 3px; border-radius: 8px; }
+.bench-scope .bench-map-head { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 6px; padding: 4px 6px; background: var(--panel); border-bottom: 1px solid var(--line); }
+.bench-scope .bench-map-head .bench-x { margin-left: auto; }
+.bench-map-layers { display: inline-flex; gap: 2px; }
+.bench-body .bench-map-layers button { min-width: 22px; height: 22px; padding: 0 4px; font-size: 0.72rem; }
+.bench-map-layers button[aria-pressed="true"] { background: rgba(255, 216, 74, 0.25); border-color: #ffd84a; }
+.bench-map-layers button.has-picked { box-shadow: inset 0 -2px 0 #ffd84a; }
+.bench-scope .bench-map { padding: 4px 6px; flex-direction: column; flex-wrap: nowrap; }
+.bench-map-svg .map-id { text-anchor: end; font-size: 7px; fill: rgba(255, 255, 255, 0.75); font-weight: 600; }
+.bench-map-svg .map-watch { fill: #ff5ad2; stroke: #1b1b1b; stroke-width: 0.8; }
+.bench-map-svg .map-break { fill: #f0b443; stroke: #1b1b1b; stroke-width: 0.8; }
+.bench-map-key { display: flex; flex-wrap: wrap; gap: 3px 8px; margin: 0; padding: 2px 6px 6px; font-size: 0.66rem; opacity: 0.85; }
+.bench-map-key span { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: -4px; vertical-align: -1px; }
+.bench-map-key .k-sel { border: 2px solid #ffd84a; }
+.bench-map-key .k-in { border: 2px solid #6fb6ff; }
+.bench-map-key .k-out { border: 2px solid #ffd35a; }
+.bench-map-key .k-watch { background: #ff5ad2; border-radius: 50%; }
+.bench-map-key .k-break { background: #f0b443; }
