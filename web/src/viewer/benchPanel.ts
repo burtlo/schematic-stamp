@@ -35,6 +35,7 @@ import { type BlockId, blockIds, cellKey, idLabel } from "./benchIds";
 import { NAME_WIDTH, eventsSvg, rulerSvg, trackSvg } from "./benchTimeline";
 import { eventsOf, failedStep, pointAt, signalsOf, type Signal, type SignalPoint, type TimelineEvent } from "./benchWaves";
 import { mapLayers, type MapSize, type StateAt } from "./benchMap";
+import type { CalloutInfo } from "./blockCallout";
 import {
   KIND_WORDS,
   copyOf,
@@ -83,6 +84,8 @@ export type BenchHooks = {
   onTick: (run: BenchRun | null, tick: number) => void;
   /** Outline the selected block in the 3D view (null to clear). */
   onSelect: (cell: [number, number, number] | null) => void;
+  /** The tag hanging off the selected block in the 3D view: its name and state at the replay's tick (null to hide). */
+  onCallout?: (info: CalloutInfo | null) => void;
   /** Outline the watched and breakpoint cells (empty to clear). */
   onCells: (cells: [number, number, number][]) => void;
   /** Reload the viewer's block models (a bench run baked new states). */
@@ -1107,7 +1110,23 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
     hooks.onDock(rect && rect.height ? window.innerHeight - rect.top : 0);
   }
 
+  /** Names the selected block and its state at this tick for the 3D view's tag; nothing while not debugging. */
+  function reportCallout(): void {
+    if (!hooks.onCallout) return;
+    if (!open || panel.hidden || !picked) return hooks.onCallout(null);
+    const id = idOf(picked);
+    const port = portAtCell(picked);
+    const now = (run?.traced ? run.stateAt(picked.x, picked.y, picked.z, tick) : undefined) ?? picked.state;
+    hooks.onCallout({
+      title: port ? portLabel(port) : id ? id.label : blockWord(picked.state),
+      kind: port?.kind,
+      value: stateWords(now),
+      on: stateValue(now) > 0,
+    });
+  }
+
   function update(): void {
+    reportCallout();
     if (!open) return;
     const total = run?.circuit.ticks ?? 0;
     const tickLabel = panel.querySelector(".bench-tick");
@@ -1917,6 +1936,7 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
       renderSide();
       hooks.onCells([]);
       hooks.onSelect(null);
+      hooks.onCallout?.(null);
       hooks.onDock(0);
     },
     picking: () => open && !collapsed && !panel.hidden && Boolean(circuit),

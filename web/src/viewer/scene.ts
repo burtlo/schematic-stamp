@@ -86,10 +86,11 @@ export function addGround(scene: THREE.Scene): THREE.Mesh {
   return ground;
 }
 
-export function startLoop(ctx: SceneContext): void {
+export function startLoop(ctx: SceneContext, onFrame?: () => void): void {
   const tick = () => {
     ctx.controls.update();
     ctx.renderer.render(ctx.scene, ctx.camera);
+    onFrame?.();
     requestAnimationFrame(tick);
   };
   tick();

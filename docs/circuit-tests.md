@@ -233,7 +233,7 @@ the replay. A named port keeps its name (*Lamp L1*) and shows its block id besid
 middle lamp, which is not a port, is still *Lamp #2*.
 
 **One selection everywhere.** Click a block in the 3D view, on the map, in the Blocks list, or on a replay pill. It is
-selected in all of them:
+- outlined in yellow in the 3D view, with a tag hanging off its top corner naming it ("Lamp L1") and giving its state at the current tick;
 - outlined in yellow in the 3D view;
 - ringed on the map;
 - highlighted in the lists;

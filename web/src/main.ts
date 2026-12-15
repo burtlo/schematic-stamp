@@ -11,6 +11,8 @@ import { createBlockGrid } from "./viewer/blockGrid";
 import { createRedstoneLabels } from "./viewer/redstoneLabels";
 import { mountCameraToolbar } from "./viewer/cameraToolbar";
 import { createHoverOutline } from "./viewer/hoverOutline";
+import { createBlockCallout } from "./viewer/blockCallout";
+import { blockAabb, expandAabb, voxelWorldOrigin } from "./viewer/blockBounds";
 import { cellXyz, createMarkOutline } from "./viewer/markOutline";
 import { ITEM_ICON_DISPLAY } from "./book/itemIcons";
 import { initScene, startLoop } from "./viewer/scene";
@@ -62,7 +64,10 @@ const watchOutline = createMarkOutline(ctx.scene, ctx.renderer, 0xff5ad2, 0.85, 
 const selectOutline = createMarkOutline(ctx.scene, ctx.renderer, 0xffd84a, 1, 12);
 let listView: ListView = "shopping";
 bindSceneTheme(ctx.scene, ctx.ground);
-startLoop(ctx);
+/** The tag hanging off the debugger's selected block. */
+const callout = createBlockCallout(world, ctx.camera);
+let selectedCell: [number, number, number] | null = null;
+startLoop(ctx, () => callout.frame());
 
 const raycaster = new THREE.Raycaster();
 const ndc = new THREE.Vector2();
@@ -414,7 +419,18 @@ async function main(): Promise<void> {
     onSelect: (cell) => {
       const volume = loaded?.volume;
       const inside = volume && cell && cell[0] < volume.width && cell[1] < volume.height && cell[2] < volume.length;
+      selectedCell = inside ? cell : null;
       selectOutline.set(inside ? [cell[0] + cell[2] * volume.width + cell[1] * volume.width * volume.length] : [], volume ?? null, assetsReady?.assets ?? null, loaded?.mesh ?? null);
+    },
+    onCallout: (info) => {
+      const volume = loaded?.volume;
+      const mesh = loaded?.mesh;
+      if (!info || !selectedCell || !volume || !mesh) return callout.set(null, null);
+      const [x, y, z] = selectedCell;
+      const state = volume.palette[volume.blocks[x + z * volume.width + y * volume.width * volume.length]];
+      const box = expandAabb(blockAabb(assetsReady?.assets?.states[state]?.quads ?? []), 0.06);
+      const [ox, oy, oz] = voxelWorldOrigin(x, y, z, mesh);
+      callout.set({ min: [box.min[0] + ox, box.min[1] + oy, box.min[2] + oz], max: [box.max[0] + ox, box.max[1] + oy, box.max[2] + oz] }, info);
     },
     onCells: (cells) => {
       const volume = loaded?.volume;
