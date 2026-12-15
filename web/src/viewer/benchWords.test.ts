@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { CircuitFile } from "./benchDebug";
 import { dustColor, mapLayers } from "./benchMap";
-import { checksSomething, inputChoices, logWords, portLabel, stepWords, testWords, valueWords } from "./benchWords";
+import { checksSomething, inputChoices, logWords, portLabel, stepWords, testWords, truthRows, valueWords } from "./benchWords";
 
 const night: CircuitFile = {
   ports: [
@@ -70,8 +70,18 @@ describe("bench lines in words", () => {
   });
 });
 
-it("reads unnamed saved tests as Saved test N", () => {
-  assert.equal(testWords("test 1"), "Saved test 1");
-  assert.equal(testWords("lamps light at night"), "lamps light at night");
-  assert.equal(logWords("start test 2", null), "Starting Saved test 2");
+it("titles a test the file gives no name by what it is", () => {
+  const circuit = { ...night, tests: [{ truth: { in: ["D"], out: ["L1"], rows: ["0:0", "1:1"] } }, { steps: [] }] };
+  assert.equal(testWords("test 1", circuit), "Test 1: truth table");
+  assert.equal(testWords("test 2", circuit), "Test 2");
+  assert.equal(testWords("lamps light at night", circuit), "lamps light at night");
+  assert.equal(logWords("start test 1", circuit), "Starting Test 1: truth table");
+});
+
+it("writes a truth table out in words", () => {
+  const rows = truthRows({ in: ["D"], out: ["L1"], rows: ["0:0", "f:1"] }, night, () => true);
+  assert.deepEqual(rows, [
+    { inputs: "Daylight detector D day", outputs: "Lamp L1 off" },
+    { inputs: "Daylight detector D night", outputs: "Lamp L1 on" },
+  ]);
 });

@@ -2,7 +2,7 @@
  * Plain words for the circuit debugger: a port is "Lever A" or "Daylight detector D", not just "A"; an input is set
  * "on" or "night", not to 1; a step reads "Make it night" or "Check: Lamp L1 is on".
  */
-import { stateValue, type CircuitFile, type Port, type Step } from "./benchDebug";
+import { stateValue, type CircuitFile, type Port, type Step, type Test } from "./benchDebug";
 import { idLabel } from "./benchIds";
 
 const NAMES: [RegExp, string][] = [
@@ -153,14 +153,39 @@ export function logWords(line: string, circuit: CircuitFile | null, inverted: (n
   if (line.startsWith("row ")) return `Check this row of the table: ${line.slice(4)}`;
   if (line === "let the circuit settle") return "Letting the circuit settle after it is built";
   if (line === "start at noon") return "Setting the time to noon, clear weather, before settling";
-  if (line.startsWith("start ")) return `Starting ${testWords(line.slice(6))}`;
+  if (line.startsWith("start ")) return `Starting ${testWords(line.slice(6), circuit)}`;
   return line;
 }
 
-/** A test's name as the bench logs it; tests saved without a name are "test 1", "test 2"… in the stamp's file. */
-export function testWords(name: string): string {
+/** A test's title: its name, or "Test 1: truth table" / "Test 2" when the file gives it none. */
+export function testTitle(test: Test | undefined, index: number): string {
+  return test?.name || (test?.truth ? `Test ${index + 1}: truth table` : `Test ${index + 1}`);
+}
+
+/** A test's name as the bench logs it ("test 1" for a test without a name) as its title. */
+export function testWords(name: string, circuit?: CircuitFile | null): string {
   const m = name.match(/^test (\d+)$/);
-  return m ? `Saved test ${m[1]}` : name;
+  if (!m) return name;
+  const i = Number(m[1]) - 1;
+  const test = circuit?.tests[i];
+  return test && !test.name ? testTitle(test, i) : `Test ${m[1]}`;
+}
+
+export type TruthRow = { inputs: string; outputs: string };
+export type Truth = { in: string[]; out: string[]; rows: string[]; ticks?: number };
+
+/** The bench waits this long after setting a truth table row's inputs, unless the test says otherwise. */
+export const TRUTH_ROW_TICKS = 30;
+
+/** A truth table's rows in words: "Daylight detector D night" → "Lamp L1 on, Lamp L2 on". */
+export function truthRows(truth: Truth, circuit: CircuitFile | null, inverted: (name: string) => boolean = () => false): TruthRow[] {
+  const port = (name: string) => circuit?.ports.find((p) => p.name === name);
+  const say = (names: string[], digits: string) =>
+    names.map((n, k) => `${nameLabel(circuit, n)} ${valueWords(port(n), parseInt(digits[k] ?? "0", 16), inverted(n))}`).join(", ");
+  return truth.rows.map((row) => {
+    const [a, b] = row.split(":");
+    return { inputs: say(truth.in, a), outputs: say(truth.out, b) };
+  });
 }
 
 /** A bench failure ("expect {"L1":0}: L1 should be 0 but is 1") in words: "Check failed: Lamp L1 should be off but is on". */

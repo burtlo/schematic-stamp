@@ -150,7 +150,13 @@ what it does (a lamp, a piston). Each has a letter in the test file, and the deb
 
 The usual loop:
 
-1. **Test Builder.** Add steps in order:
+A test without a name in the file is called by its number and kind: the night light's built-in test is *Test 1:
+truth table*. The Test Builder writes every test out at the top: a truth table as a table ("Set: Daylight detector D
+night. Then check: Lamp L1 on, Lamp L2 on, Lamp L3 on"), a step test as its steps. In the Debugger, the replay shows
+the running test's script under the step line, with the step at the current tick highlighted; click a step to go to
+it.
+
+1. **Test Builder.** Under *Write a new test*, add steps in order:
    - change an input in words: turn *Lever A* on, make it *night*, press *Button B*, put 3 items in *Chest C*;
    - wait some ticks (20 ticks is a second);
    - check an output: *Lamp L1 should be on*. *All as the replay shows now* checks every output as the replay has it

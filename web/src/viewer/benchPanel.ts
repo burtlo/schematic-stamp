@@ -27,7 +27,23 @@ import {
 } from "./benchDebug";
 import { type BlockId, blockIds, cellKey, idLabel } from "./benchIds";
 import { mapLayers, type MapSize, type StateAt } from "./benchMap";
-import { blockWord, checksSomething, failWords, inputChoices, logWords, testWords, nameLabel, portLabel, stateWords, stepWords, valueWords } from "./benchWords";
+import {
+  TRUTH_ROW_TICKS,
+  blockWord,
+  checksSomething,
+  failWords,
+  inputChoices,
+  logWords,
+  nameLabel,
+  portLabel,
+  stateWords,
+  stepWords,
+  testTitle,
+  testWords,
+  truthRows,
+  valueWords,
+  type Truth,
+} from "./benchWords";
 
 const esc = (s: unknown) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
@@ -219,7 +235,7 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
     const markWords = (m: BenchMark) =>
       m.kind === "fail" ? failWords(m.label, circuit, inverted)
         : m.kind === "input" ? logWords(m.label, circuit, inverted)
-          : m.kind === "test" ? `Starting ${testWords(m.label)}`
+          : m.kind === "test" ? `Starting ${testWords(m.label, circuit)}`
             : m.kind === "output" ? m.label.split(",").map((kv) => { const [n, v] = kv.split("="); const w = words(n, Number(v)); return `${label(n)} ${/^(on|off)$/.test(w) ? "turns" : "is now"} ${w}`; }).join(", ")
               : m.label;
     const notches = run.marks
@@ -240,6 +256,7 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
         <span class="bench-tick"></span>
       </div>
       <p class="bench-step"></p>
+      <div class="bench-script-wrap"></div>
       <div class="bench-lines"></div>
       <div class="bench-map-wrap">${mapHtml()}</div>
       <ol class="bench-marks">${run.marks
@@ -268,7 +285,7 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
       ${selectHtml("bp-kind", ["when", "changes", "at"], kind, "", ["pause when", "pause when it changes:", "pause at tick"])}
       ${kind === "at" ? `<input type="number" min="0" data-act="bp-at" value="${bp.at}" aria-label="Tick">`
         : selectHtml("bp-target", names, String(target), "", names.map(label)) + (kind === "when" ? selectHtml("bp-op", [...OPS], op) + `<input type="number" data-act="bp-value" value="${n}" aria-label="Value">` + extra : "")}
-      ${selectHtml("bp-test", testNames, bp.test ?? "", "title=\"Only during this test\"", ["any test", ...testNames.slice(1)])}
+      ${selectHtml("bp-test", testNames, bp.test ?? "", "title=\"Only during this test\"", ["any test", ...circuit!.tests.map((t, k) => testTitle(t, k))])}
       <input type="text" class="bench-hits" data-act="bp-hits" value="${esc(hitsText)}" placeholder="every hit" title="Only these hits: 2, or 2-4" aria-label="Hits">
       <label title="A logpoint records the values but takes no block snapshot"><input type="checkbox" data-act="bp-log" ${bp.log ? "checked" : ""}> log</label>
       <button type="button" class="bench-link" data-act="bp-first" ${count.length ? "" : "disabled"} title="Go to its first hit">${count.length} hit${count.length === 1 ? "" : "s"}</button>
@@ -420,6 +437,11 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
     const now = run ? outputs.map((p) => `${portLabel(p)} ${words(p.name, valueAt(run!, circuit!, p.name, tick))}`).join(", ") : "";
     const checks = checksSomething(steps);
     return `
+      <h4>Tests in the file</h4>
+      <ol class="bench-tests">${circuit.tests.map((t, i) => `<li><details open><summary><b>${esc(testTitle(t, i))}</b>${t.description ? ` <span class="bench-meta">${esc(t.description)}</span>` : ""}
+          <button type="button" class="bench-x" data-act="test-remove" data-i="${i}" aria-label="Remove ${esc(testTitle(t, i))}" title="Remove it from the file (nothing is written until Save)">×</button></summary>
+        ${testBodyHtml(t)}</details></li>`).join("")}</ol>
+      <h4>Write a new test</h4>
       ${selectionHtml()}
       <div class="bench-row">
         <input type="text" data-act="draft-name" value="${esc(draft.name ?? "")}" placeholder="Test name, e.g. lamps light at night" aria-label="Test name">
@@ -443,9 +465,45 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
         <button type="button" data-act="draft-keep" ${steps.length ? "" : "disabled"}>Add to the test file</button>
         <span class="bench-meta">${steps.length && !checks ? `<span class="bench-warn">This test checks nothing yet, so it always passes: add a check (step 3).</span> ` : ""}Run plays the test picked in the toolbar (or all of them), then this one.</span>
       </div>
-      <h4>Tests in the file</h4>
-      <ol class="bench-tests">${circuit.tests.map((t, i) => `<li><b>${esc(testWords(t.name || `test ${i + 1}`))}</b> <span class="bench-meta">${esc(t.description ?? (t.truth ? "a table of inputs and the outputs they give" : (t.steps ?? []).map((s) => stepWords(s, circuit, inverted)).join(" → ")))}</span>
-        <button type="button" class="bench-x" data-act="test-remove" data-i="${i}" aria-label="Remove test">×</button></li>`).join("")}</ol>`;
+`;
+  }
+
+  /** A test written out: a truth table as a table, a step test as its steps. */
+  function testBodyHtml(t: Test): string {
+    if (t.truth) {
+      const truth = t.truth as Truth;
+      const ticks = truth.ticks ?? TRUTH_ROW_TICKS;
+      return `<p class="bench-meta">For each row, in order: set the inputs, wait ${ticks} ticks (${ticks / 20} s), then check the outputs.</p>
+        <table class="bench-truth"><thead><tr><th></th><th>Set</th><th>Then check</th></tr></thead><tbody>${truthRows(truth, circuit, inverted)
+          .map((r, k) => `<tr><td>${k + 1}</td><td>${esc(r.inputs)}</td><td>${esc(r.outputs)}</td></tr>`).join("")}</tbody></table>`;
+    }
+    const steps = t.steps ?? [];
+    return steps.length ? `<ol class="bench-steps">${steps.map((st) => `<li>${esc(stepWords(st, circuit, inverted))}</li>`).join("")}</ol>` : `<p class="bench-meta">No steps.</p>`;
+  }
+
+  /** The running test's steps as the bench played them, with the ones done at this tick marked; click one to go there. */
+  function scriptHtml(): string {
+    if (!run) return "";
+    const log = run.circuit.log ?? [];
+    const firstTest = run.marks.find((m) => m.kind === "test")?.tick;
+    if (firstTest === undefined || tick < firstTest) return "";
+    let name = "";
+    for (const entry of log) {
+      if (entry.tick > tick) break;
+      if (entry.step.startsWith("start ")) name = entry.test;
+    }
+    const entries = log.filter((e) => e.test === name && !e.step.startsWith("start "));
+    const at = Math.max(...entries.filter((e) => e.tick <= tick).map((e) => e.tick), -1);
+    const index = Number(name.match(/^test (\d+)$/)?.[1] ?? 0) - 1;
+    const test = index >= 0 ? circuit?.tests[index] : circuit?.tests.find((t) => t.name === name);
+    return `<div class="bench-script"><b>${esc(testWords(name, circuit))}</b>${test?.description ? ` <span class="bench-meta">${esc(test.description)}</span>` : ""}
+      <ol>${entries.map((e) => `<li class="${e.tick === at ? "now" : e.tick < at ? "done" : ""}"><button type="button" data-act="goto" data-tick="${e.tick}"><span>tick ${e.tick}</span> ${esc(entryWords(e.step))}</button></li>`).join("")}</ol></div>`;
+
+    function entryWords(step: string): string {
+      if (!step.startsWith("row ") || !test?.truth) return logWords(step, circuit, inverted);
+      const row = truthRows({ ...(test.truth as Truth), rows: [step.slice(4)] }, circuit, inverted)[0];
+      return `Check: ${row.outputs}`;
+    }
   }
 
   /** The toolbar both workspaces share: fold, result, workspace tabs, which test, run, save, help and close. */
@@ -454,14 +512,12 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
       ? `${run.circuit.passed ? `<span class="bench-pass">passed</span>` : `<span class="bench-fail">failed</span>`} <span class="bench-meta">${run.circuit.ticks} ticks</span>`
       : `<span class="bench-meta">not run yet</span>`;
     const shown = open && !collapsed;
-    const bps = circuit?.debug?.breakpoints?.length ?? 0;
-    const ws = circuit?.debug?.watch?.length ?? 0;
     const tabs = (["debug", "test"] as Tab[]).map((t) => `<button type="button" role="tab" data-act="tab" data-tab="${t}" aria-selected="${open && t === tab}">${
-      t === "debug" ? `Debugger${bps + ws ? ` <small>${bps + ws}</small>` : ""}` : `Test Builder${draft.steps?.length ? ` <small>${draft.steps.length}</small>` : ""}`}</button>`).join("");
+      t === "debug" ? "Debugger" : `Test Builder${draft.steps?.length ? ` <small>(${draft.steps.length} new step${draft.steps.length === 1 ? "" : "s"})</small>` : ""}`}</button>`).join("");
     const tests = circuit?.tests ?? [];
     const picker = tests.length
       ? selectHtml("test-pick", ["-1", ...tests.map((_, i) => String(i))], String(testPick), `title="Which test Run plays, and where the replay jumps" aria-label="Test"`,
-        [`All tests (${tests.length})`, ...tests.map((t, i) => testWords(t.name || `test ${i + 1}`))])
+        [`All tests (${tests.length})`, ...tests.map((t, i) => testTitle(t, i))])
       : "";
     return `<header class="bench-head">
         <button type="button" class="bench-fold" data-act="fold" title="${shown ? "Fold the panel down (the replay stays)" : "Open the panel"}" aria-label="${shown ? "Fold" : "Open"}" aria-expanded="${shown}">${shown ? "▾" : "▴"}</button>
@@ -525,7 +581,7 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
         step.textContent = `Before the tests: the bench has built the circuit and waits for it to settle down. The first test starts at tick ${first ?? 60}.`;
       } else {
         const [test, ...rest] = run.stepAt(tick).split(" · ");
-        step.textContent = rest.length ? `${testWords(test)}: ${logWords(rest.join(" · "), circuit, inverted)}` : logWords(test, circuit, inverted);
+        step.textContent = rest.length ? `${testWords(test, circuit)}: ${logWords(rest.join(" · "), circuit, inverted)}` : logWords(test, circuit, inverted);
       }
     }
     const lines = panel.querySelector(".bench-lines");
@@ -558,6 +614,8 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
     if (now && run && circuit) {
       now.textContent = `${circuit.ports.filter((p) => p.kind === "output").map((p) => `${portLabel(p)} ${words(p.name, valueAt(run!, circuit!, p.name, tick))}`).join(", ")} (replay at tick ${tick})`;
     }
+    const script = panel.querySelector(".bench-script-wrap");
+    if (script) script.innerHTML = scriptHtml();
     const map = panel.querySelector(".bench-map-wrap");
     if (map) map.innerHTML = mapHtml();
   }
@@ -837,13 +895,13 @@ export function mountBenchPanel(parent: HTMLElement, hooks: BenchHooks): BenchPa
         render();
         return;
       case "draft-keep":
-        circuit.tests.push({ ...draft, name: draft.name || `test ${circuit.tests.length + 1}` });
+        circuit.tests.push(draft.name ? { ...draft } : { description: draft.description, steps: draft.steps });
         draft = { name: "", description: "", steps: [] };
         status = "Added. Press Save to keep it in the test file.";
         changed();
         return;
       case "test-remove":
-        if (window.confirm(`Remove “${circuit.tests[i].name || `test ${i + 1}`}” from the test file? (Nothing is written until you save.)`)) {
+        if (window.confirm(`Remove “${testTitle(circuit.tests[i], i)}” from the test file? (Nothing is written until you save.)`)) {
           circuit.tests.splice(i, 1);
           changed();
         }
