@@ -90,6 +90,25 @@ class DebugOptionTests(unittest.TestCase):
         self.assertIs(ct.with_debug(c), c)
 
 
+class ViewerRunTests(unittest.TestCase):
+    def test_one_path_runs_with_another_test_file(self) -> None:
+        self.assertEqual(ct.schematic_of(NAND), ("redstone-nand-gate", NAND / "schematic.schem"))
+        self.assertEqual(ct.schematic_of(NAND / "schematic.circuit.json"), ("redstone-nand-gate", NAND / "schematic.schem"))
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "door.litematic").write_bytes(b"")
+            (Path(tmp) / "door.circuit.json").write_text("{}", encoding="utf-8")
+            self.assertEqual(ct.schematic_of(Path(tmp) / "door.circuit.json"), ("door", Path(tmp) / "door.litematic"))
+
+    def test_only_new_bench_states_need_baking(self) -> None:
+        from export_web_assets import missing_bench_states
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            report = out / "report.json"
+            report.write_text(json.dumps({"circuits": [{"trace": {"0,0,0": ["1:redstone_lamp[lit=false]", "9:redstone_lamp[lit=true]", "12:air"]}}]}), encoding="utf-8")
+            (out / "states.json").write_text(json.dumps({"states": {"minecraft:redstone_lamp[lit=false]": {}}}), encoding="utf-8")
+            self.assertEqual(missing_bench_states(out, report), {"minecraft:redstone_lamp[lit=true]"})
+
+
 class StarterTests(unittest.TestCase):
     def test_finds_levers_and_the_lamp(self) -> None:
         ports = ct.detect_ports(NAND / "schematic.schem")

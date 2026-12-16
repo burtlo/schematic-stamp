@@ -323,7 +323,8 @@ def main() -> int:
                    help="also break: 120 (tick), Q=1 or Q>=8 (condition, & for several), ~Q (every change); #2 for the 2nd hit")
     p.add_argument("--log", dest="logs", action="append", default=[], metavar="WHEN",
                    help="like --break, but only print the values (no block snapshot)")
-    p.set_defaults(func=lambda a: circuit_tests().cmd_test(a.paths, a.wires, a.trace, a.watch, a.breaks, a.logs))
+    p.add_argument("--circuit", metavar="FILE", help="run the one path with the tests in this file instead of its own")
+    p.set_defaults(func=lambda a: circuit_tests().cmd_test(a.paths, a.wires, a.trace, a.watch, a.breaks, a.logs, a.circuit))
     p = sub.add_parser("circuit", help="write circuit test files")
     circuit = p.add_subparsers(dest="action", required=True)
     q = circuit.add_parser("new", help="a starter test file beside a schematic, ports found from its blocks")

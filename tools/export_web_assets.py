@@ -54,7 +54,29 @@ def collect_states(library: Path, category: str | None) -> list[str]:
             if i % 2000 == 0:
                 print(f"scanned {i}/{len(paths)} schematics ({len(found)} states)")
         print(f"schematics: {cache.summary()}")
-    return sorted(found)
+    extra = bench_states() - found
+    if extra:
+        print(f"{len(extra)} more blockstates from the last bench run (powered dust, lit lamps, moving pistons...)")
+    return sorted(found | extra)
+
+
+BENCH_REPORT = REPO / "build" / "bench" / "report.json"
+
+
+def bench_states(report: Path = BENCH_REPORT) -> set[str]:
+    """Block states a circuit passed through in a traced bench run, so the debug view can show every tick."""
+    try:
+        data = json.loads(report.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return set()
+    states: set[str] = set()
+    for circuit in data.get("circuits", []):
+        for changes in (circuit.get("trace") or {}).values():
+            for change in changes:
+                state = change.split(":", 1)[1]
+                if state != "air":
+                    states.add("minecraft:" + state)
+    return states
 
 
 def export_state(
@@ -83,7 +105,7 @@ def export_state(
 
 
 def export_web_assets(library: Path, out_dir: Path, jar: Path, category: str | None,
-                      resource_pack: Path | None = None, *, pack_name: str | None = None) -> dict:
+                      resource_pack: Path | None = None, *, pack_name: str | None = None, items: bool = True) -> dict:
     print("Collecting blockstates from library schematics...")
     states = collect_states(library, category)
     print(f"{len(states)} unique blockstates")
@@ -116,13 +138,23 @@ def export_web_assets(library: Path, out_dir: Path, jar: Path, category: str | N
         )
         print(f"Wrote {out_dir / 'atlas.png'} ({atlas.size[0]}x{atlas.size[1]})")
         print(f"Wrote {out_dir / 'states.json'} ({len(baked)} states)")
-        item_ids = collect_item_ids_from_library(library) or collect_item_ids_from_states(
-            states, set(EMPTY_BLOCKS)
-        )
-        export_item_icons(assets, item_ids, out_dir, ingame_dir=DEFAULT_INGAME_ICON_DIR)
+        if items:
+            item_ids = collect_item_ids_from_library(library) or collect_item_ids_from_states(
+                states, set(EMPTY_BLOCKS)
+            )
+            export_item_icons(assets, item_ids, out_dir, ingame_dir=DEFAULT_INGAME_ICON_DIR)
         return payload
     finally:
         assets.close()
+
+
+def missing_bench_states(out_dir: Path, report: Path = BENCH_REPORT) -> set[str]:
+    """States the last traced bench run went through that the viewer's states.json has no model for."""
+    try:
+        have = set(json.loads((out_dir / "states.json").read_text(encoding="utf-8"))["states"])
+    except (OSError, ValueError, KeyError):
+        return bench_states(report)
+    return {s for s in bench_states(report) - have if base_name(s) not in EMPTY_BLOCKS}
 
 
 def main() -> None:
@@ -138,7 +170,15 @@ def main() -> None:
         default=DEFAULT_INGAME_ICON_DIR,
         help="Folder written by the in-game /stampicons command",
     )
+    parser.add_argument("--if-bench-new", action="store_true",
+                        help="only re-export (blocks, no item icons) when the last bench run has states the viewer lacks")
     args = parser.parse_args()
+    if args.if_bench_new:
+        missing = missing_bench_states(args.out)
+        if not missing:
+            print("The viewer already has every block state of the last bench run.")
+            return
+        print(f"{len(missing)} new block states from the bench run")
     if args.category and args.category not in CATALOGS:
         raise SystemExit(f"Unknown category {args.category}")
     if args.items_only:
@@ -155,7 +195,8 @@ def main() -> None:
     pack = pack if pack and pack.is_file() else None
     if pack:
         print(f"Resource pack: {pack.name}")
-    export_web_assets(args.library, args.out, args.jar, args.category, pack, pack_name=pack.stem if pack else None)
+    export_web_assets(args.library, args.out, args.jar, args.category, pack, pack_name=pack.stem if pack else None,
+                      items=not args.if_bench_new)
     shutil.rmtree(args.out / "pack", ignore_errors=True)
 
 

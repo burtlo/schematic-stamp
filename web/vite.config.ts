@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig, type Plugin } from "vite";
+import { benchDebugger } from "./bench.server";
 import { importStamps } from "./import.server";
 
 const root = path.dirname(fileURLToPath(import.meta.url));
@@ -65,5 +66,5 @@ export default defineConfig({
     port: 5174,
     fs: { allow: [root, repo] },
   },
-  plugins: [serveLibrary(), importStamps(repo)],
+  plugins: [serveLibrary(), importStamps(repo), benchDebugger(repo)],
 });

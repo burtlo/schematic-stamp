@@ -5,7 +5,7 @@ import path from "node:path";
 import type { Plugin, ViteDevServer } from "vite";
 
 /** The Python that runs the tools: STAMP_PYTHON, else stamp.config.json "python", else the repo's .venv, else python. */
-function python(repo: string): string {
+export function python(repo: string): string {
   if (process.env.STAMP_PYTHON) return process.env.STAMP_PYTHON;
   try {
     const config = JSON.parse(fs.readFileSync(path.join(repo, "stamp.config.json"), "utf8"));
