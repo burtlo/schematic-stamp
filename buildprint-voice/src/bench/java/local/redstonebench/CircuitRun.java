@@ -62,6 +62,19 @@ public final class CircuitRun {
 	private int stepCount;
 	private int testCount;
 	private String testName = "";
+	static final int MAX_SNAPSHOTS = 200;
+	private final Map<String, BlockPos> watches = new LinkedHashMap<>();
+	private final Map<String, List<String>> watched = new LinkedHashMap<>();
+	private final Map<String, Integer> watchLast = new LinkedHashMap<>();
+	private final Map<String, String> watchStates = new LinkedHashMap<>();
+	private final List<JsonObject> breakpoints = new ArrayList<>();
+	private final Map<Integer, Boolean> breakHeld = new LinkedHashMap<>();
+	private final Map<Integer, Integer> breakValues = new LinkedHashMap<>();
+	private final Map<Integer, Integer> breakHits = new LinkedHashMap<>();
+	private final List<Map<String, Object>> snapshots = new ArrayList<>();
+	private boolean trace;
+	private final Map<String, String> traced = new LinkedHashMap<>();
+	private final Map<String, List<String>> traces = new LinkedHashMap<>();
 	private final List<Map<String, Object>> stepLog = new ArrayList<>();
 
 	/** @param size the box (x, y, z) from {@code origin} that failure snapshots cover */
@@ -76,6 +89,7 @@ public final class CircuitRun {
 			ports.put(name, origin.offset(port.get("x").getAsInt(), port.get("y").getAsInt(), port.get("z").getAsInt()));
 			kinds.put(name, port.get("kind").getAsString());
 		}
+		readDebug(circuit);
 		for (JsonElement test : circuit.getAsJsonArray("tests")) compile(test.getAsJsonObject());
 		stepCount = steps.size();
 	}
@@ -116,6 +130,132 @@ public final class CircuitRun {
 			Integer before = last.put(port.getKey(), value);
 			if (before == null || before != value) timeline.computeIfAbsent(port.getKey(), k -> new ArrayList<>()).add(tick + ":" + value);
 		}
+		for (Map.Entry<String, BlockPos> cell : watches.entrySet()) {
+			int value = readAt(cell.getValue());
+			String state = blockText(level.getBlockState(cell.getValue()));
+			String key = cell.getKey();
+			Integer before = watchLast.put(key, value);
+			String stateBefore = watchStates.put(key, state);
+			if (before == null || before != value || !state.equals(stateBefore))
+				watched.computeIfAbsent(key, k -> new ArrayList<>()).add(tick + ":" + value + " " + state);
+		}
+		if (trace) traceBlocks();
+		checkBreakpoints();
+	}
+
+	/** Records every block in the circuit's box that changed since the last tick, as "tick:state" per "x,y,z". */
+	private void traceBlocks() {
+		for (int y = 0; y < size[1]; y++)
+			for (int z = 0; z < size[2]; z++)
+				for (int x = 0; x < size[0]; x++) {
+					BlockState state = level.getBlockState(origin.offset(x, y, z));
+					String key = x + "," + y + "," + z;
+					String text = state.isAir() ? "air" : blockText(state);
+					String before = traced.put(key, text);
+					if (before == null ? !state.isAir() : !before.equals(text))
+						traces.computeIfAbsent(key, k -> new ArrayList<>()).add(tick + ":" + text);
+				}
+	}
+
+	/**
+	 * Checks every breakpoint: at a tick, when a condition starts to hold, or each time a port changes. A breakpoint can
+	 * be limited to one test ("test"), fire only on some hits ("hits": 2 is the second hit only, [2, 4] the second to
+	 * the fourth), and be a logpoint ("log": true) that records the values without a block snapshot.
+	 */
+	private void checkBreakpoints() {
+		for (int i = 0; i < breakpoints.size(); i++) {
+			JsonObject bp = breakpoints.get(i);
+			if (bp.has("test") && !bp.get("test").getAsString().equals(testName)) continue;
+			String label = bp.has("name") ? bp.get("name").getAsString() : "breakpoint " + (i + 1);
+			String reason = null;
+			if (bp.has("at") && bp.get("at").getAsInt() == tick) reason = "tick " + tick;
+			if (bp.has("when")) {
+				JsonObject when = bp.getAsJsonObject("when");
+				boolean holds = when.keySet().stream().allMatch(k -> holds(valueOf(k), when.get(k)));
+				Boolean was = breakHeld.put(i, holds);
+				if (holds && !Boolean.TRUE.equals(was)) reason = when.toString();
+			}
+			if (bp.has("changes")) {
+				String name = bp.get("changes").getAsString();
+				int value = valueOf(name);
+				Integer was = breakValues.put(i, value);
+				if (was != null && was != value) reason = name + " " + was + "→" + value;
+			}
+			if (reason == null) continue;
+			int hit = breakHits.merge(i, 1, Integer::sum);
+			if (!inHits(hit, bp.get("hits"))) continue;
+			snap(i, label, label + ": " + reason + (hit > 1 ? " (hit " + hit + ")" : ""),
+				bp.has("log") && bp.get("log").getAsBoolean());
+		}
+	}
+
+	/** A condition on a value: a number is equality; a string can be "3", "!=0", ">0", ">=8", "<15" or "<=4". */
+	static boolean holds(int value, JsonElement condition) {
+		if (condition.isJsonPrimitive() && condition.getAsJsonPrimitive().isNumber()) return value == condition.getAsInt();
+		String c = condition.getAsString().replace(" ", "");
+		String op = c.startsWith(">=") || c.startsWith("<=") || c.startsWith("!=") ? c.substring(0, 2)
+			: c.startsWith(">") || c.startsWith("<") || c.startsWith("=") ? c.substring(0, 1) : "=";
+		int n = Integer.parseInt(c.substring(c.startsWith(op) ? op.length() : 0));
+		return switch (op) {
+			case ">=" -> value >= n;
+			case "<=" -> value <= n;
+			case "!=" -> value != n;
+			case ">" -> value > n;
+			case "<" -> value < n;
+			default -> value == n;
+		};
+	}
+
+	private static boolean inHits(int hit, JsonElement hits) {
+		if (hits == null) return true;
+		if (hits.isJsonPrimitive()) return hit == hits.getAsInt();
+		JsonArray range = hits.getAsJsonArray();
+		return hit >= range.get(0).getAsInt() && hit <= range.get(1).getAsInt();
+	}
+
+	/** A port's or a watched cell's value. */
+	private int valueOf(String name) {
+		BlockPos cell = watches.get(name);
+		return cell != null ? readAt(cell) : read(name);
+	}
+
+	/** Records a breakpoint hit with every port's and watched cell's value; a logpoint leaves out the block snapshot. */
+	private void snap(int index, String name, String reason, boolean log) {
+		if (snapshots.size() >= MAX_SNAPSHOTS) return;
+		Map<String, Object> s = new LinkedHashMap<>();
+		s.put("tick", tick);
+		s.put("test", testName);
+		s.put("breakpoint", index);
+		s.put("name", name);
+		s.put("reason", reason);
+		s.put("kind", log ? "log" : "break");
+		Map<String, Integer> values = new LinkedHashMap<>();
+		for (String port : ports.keySet()) values.put(port, read(port));
+		for (String cell : watches.keySet()) values.put(cell, valueOf(cell));
+		s.put("values", values);
+		if (!log) s.put("blocks", snapshot());
+		snapshots.add(s);
+	}
+
+	private static String blockText(BlockState state) {
+		return state.toString().replace("Block{minecraft:", "").replace("}", "");
+	}
+
+	private void readDebug(JsonObject circuit) {
+		if (!circuit.has("debug")) return;
+		JsonObject debug = circuit.getAsJsonObject("debug");
+		trace = debug.has("trace") && debug.get("trace").getAsBoolean();
+		if (debug.has("watch")) for (JsonElement e : debug.getAsJsonArray("watch")) {
+			if (e.isJsonPrimitive()) {
+				String name = e.getAsString();
+				watches.put(name, port(name));
+			} else {
+				JsonObject cell = e.getAsJsonObject();
+				String name = cell.has("name") ? cell.get("name").getAsString() : cell.get("x") + "," + cell.get("y") + "," + cell.get("z");
+				watches.put(name, origin.offset(cell.get("x").getAsInt(), cell.get("y").getAsInt(), cell.get("z").getAsInt()));
+			}
+		}
+		if (debug.has("breakpoints")) for (JsonElement e : debug.getAsJsonArray("breakpoints")) breakpoints.add(e.getAsJsonObject());
 	}
 
 	private void compile(JsonObject test) {
@@ -529,6 +669,9 @@ public final class CircuitRun {
 		out.put("size", List.of(size[0], size[1], size[2]));
 		out.put("failures", failures);
 		out.put("outputs", timeline);
+		if (!watched.isEmpty()) out.put("watch", watched);
+		if (!snapshots.isEmpty()) out.put("snapshots", snapshots);
+		if (trace) out.put("trace", traces);
 		out.put("log", stepLog);
 		return out;
 	}
