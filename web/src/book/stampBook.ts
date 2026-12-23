@@ -1059,7 +1059,11 @@ export function mountStampHud(
   }
 
   /** Share mode: cards flip over to show each stamp's licence, and clicks pick instead of open. */
+  /** The cards show their share side; stays on for a moment after closing, while they turn back. */
   let sharing = false;
+  /** Whether Share was last asked to be open. */
+  let shareOpen = false;
+  let shareClosing = 0;
   let packing = false;
   const picked = new Set<string>();
   const libraryPanel = () => root.querySelector(".hud-library") as HTMLElement;
@@ -1153,7 +1157,9 @@ export function mountStampHud(
   }
 
   function setSharing(on: boolean): void {
-    if (on === sharing) return;
+    if (on === shareOpen) return;
+    shareOpen = on;
+    clearTimeout(shareClosing);
     const toggle = root.querySelector("#hud-share-toggle") as HTMLButtonElement;
     toggle.setAttribute("aria-pressed", String(on));
     if (on) {
@@ -1167,14 +1173,13 @@ export function mountStampHud(
       } else libraryGrid().refresh();
       renderNav();
       // Next frame, so the freshly drawn cards turn over instead of appearing flipped.
-      requestAnimationFrame(() => requestAnimationFrame(() => libraryPanel().classList.add("sharing")));
+      requestAnimationFrame(() => requestAnimationFrame(() => libraryPanel().classList.toggle("sharing", shareOpen)));
       return;
     }
     picked.clear();
     libraryPanel().classList.remove("sharing");
     showShareBar(false);
-    setTimeout(() => {
-      if (libraryPanel().classList.contains("sharing")) return;
+    shareClosing = window.setTimeout(() => {
       sharing = false;
       libraryGrid().refresh();
       renderNav();
@@ -1738,7 +1743,7 @@ export function mountStampHud(
   });
 
   bindLibraryClicks();
-  root.querySelector("#hud-share-toggle")!.addEventListener("click", () => setSharing(!sharing));
+  root.querySelector("#hud-share-toggle")!.addEventListener("click", () => setSharing(!shareOpen));
   root.querySelector("#hud-share-clear")!.addEventListener("click", () => setSharing(false));
   root.querySelector("#hud-share-go")!.addEventListener("click", () => void sharePack());
   root.querySelector("#hud-share-all")!.addEventListener("click", () => {

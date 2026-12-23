@@ -22,10 +22,9 @@ export type CameraHandle = {
    */
   setSubject: (center: THREE.Vector3, extent: number) => void;
   recenter: () => void;
-  gridOn: () => boolean;
   /** Run a toolbar camera move, as its button or hotkey would. */
   act: (action: CameraAction) => void;
-  toggleGrid: () => void;
+  toggleRulers: () => void;
   toggleNumbers: () => void;
   /** Where extra buttons (theme, help, about) go, after a divider. */
   extras: HTMLElement;
@@ -42,7 +41,9 @@ const BUTTONS: { action: CameraAction; icon: IconName; label: string; title: str
 ];
 
 export type CameraToolbarOptions = {
-  onGridToggle?: (on: boolean) => void;
+  /** Rulers around the build on or off; starts as `rulersOn`. */
+  onRulersToggle?: (on: boolean) => void;
+  rulersOn?: boolean;
   /** Redstone numbers (dust power, repeater delay) on or off; starts as `numbersOn`. */
   onNumbersToggle?: (on: boolean) => void;
   numbersOn?: boolean;
@@ -70,7 +71,7 @@ export function mountCameraToolbar(
     <div class="camera-toolbar" role="group" aria-label="Camera controls">
       ${BUTTONS.map((b) => `<button type="button" data-cam="${b.action}" title="${b.title}" aria-label="${b.title}">${icon(b.icon)}<span>${b.label}</span></button>`).join("")}
       <span class="toolbar-divider" aria-hidden="true"></span>
-      <button type="button" data-grid aria-pressed="false" title="Outline every block (G)" aria-label="Outline every block (G)">${icon("grid")}<span>Grid</span></button>
+      <button type="button" data-rulers aria-pressed="false" title="Rulers around the build, one tick per block (G)" aria-label="Rulers (G)">${icon("ruler")}<span>Rulers</span></button>
       <button type="button" data-numbers aria-pressed="false" title="Redstone numbers: dust power, repeater delay (N)" aria-label="Redstone numbers (N)">${icon("hash")}<span>Numbers</span></button>
       <span class="toolbar-divider" aria-hidden="true"></span>
       <span class="toolbar-extras"></span>
@@ -126,17 +127,18 @@ export function mountCameraToolbar(
     tweenTo({ radius: ZOOM_SCALE[2] * fitRadius, phi: 1.05, theta: 0.7 });
   }
 
-  let gridOn = false;
+  let rulersOn = options.rulersOn ?? false;
 
-  function setGridOn(on: boolean): void {
-    gridOn = on;
-    const btn = root.querySelector<HTMLButtonElement>("button[data-grid]");
+  function setRulersOn(on: boolean): void {
+    rulersOn = on;
+    const btn = root.querySelector<HTMLButtonElement>("button[data-rulers]");
     if (btn) {
       btn.classList.toggle("active", on);
       btn.setAttribute("aria-pressed", on ? "true" : "false");
     }
-    options.onGridToggle?.(on);
+    options.onRulersToggle?.(on);
   }
+  setRulersOn(rulersOn);
 
   let numbersOn = options.numbersOn ?? false;
 
@@ -156,9 +158,8 @@ export function mountCameraToolbar(
       setNumbersOn(!numbersOn);
       return;
     }
-    const gridBtn = (event.target as HTMLElement).closest("button[data-grid]");
-    if (gridBtn) {
-      setGridOn(!gridOn);
+    if ((event.target as HTMLElement).closest("button[data-rulers]")) {
+      setRulersOn(!rulersOn);
       return;
     }
     const btn = (event.target as HTMLElement).closest("button[data-cam]");
@@ -204,9 +205,8 @@ export function mountCameraToolbar(
     },
     setSubject,
     recenter,
-    gridOn: () => gridOn,
     act,
-    toggleGrid: () => setGridOn(!gridOn),
+    toggleRulers: () => setRulersOn(!rulersOn),
     toggleNumbers: () => setNumbersOn(!numbersOn),
     extras: root.querySelector<HTMLElement>(".toolbar-extras")!,
   };
