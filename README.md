@@ -49,6 +49,8 @@ npm run dev                     # http://localhost:5174
 
 The left column chooses a stamp: categories, then a category's previews; search covers everything at the top level and only the open category inside one. The right column describes the open stamp in three tabs: Visibility (hide layers or kinds of block; click, drag for several, Alt+click for only one; it carries over to the next stamp until the page is reloaded), Shopping list (how many to build, stack counts and tick-off rows) and Block setup (what to do by hand after placing: a repeater's delay, container contents, lectern books, setup steps). Block info below shows the block under the pointer. Press `?` for keyboard shortcuts.
 
+**Solid block** (or `X`), under the blocks in Visibility and with the solid blocks in the Shopping list, tries another block in place of the build's own: it slides in a screen (with a button back to the list) to search about 280 full blocks that conduct redstone and stay put, or pick a recent one. In Redstone the block you choose carries over to every stamp you open until you press **As built**; in other categories it changes only that build. **Save as new** keeps what you see as a stamp of its own, with the same credit, circuit tests and setup notes. Blocks touching a piston stay as built. If the picker is missing after an update, run `npm run export-web-assets --prefix web` once.
+
 ### Optional resource pack
 
 Set `resourcePack` in your local `stamp.config.json` (see `stamp.config.example.json`), or set

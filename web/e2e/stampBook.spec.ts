@@ -339,6 +339,76 @@ test("visibility: the gallery shows the blocks alone in even columns, hides them
   await expect(list.locator(".item-name").first()).toBeVisible();
 });
 
+test("solid block: search and swap it, carry it to the next stamp, save it as a new one, go back to as built", async ({ page }) => {
+  const errors = watchErrors(page);
+  const next = redstone.find((s) => s.id === "redstone-or-gate") ?? redstone.find((s) => s.id !== andGate.id)!;
+  const swaps = () => page.evaluate(() => Object.values((window as unknown as { __stampDebug: { snapshot(): { swaps: Record<string, string> } } }).__stampDebug.snapshot().swaps));
+  await openLoaded(page, `/#/redstone/${andGate.id}`);
+  await page.locator("#world").click({ position: { x: 700, y: 450 } });
+  await page.keyboard.press("x");
+  const search = page.locator(".solid-search");
+  await expect(search).toBeFocused();
+  await search.fill("cy con");
+  await search.press("Enter");
+  await expect(page.locator(".solid-current b")).toHaveText("Cyan Concrete");
+  expect(await swaps()).toEqual(["minecraft:cyan_concrete"]);
+  // The picker is its own screen, one step right of the lists: the back button names the list and returns to it.
+  await expect(page.locator(".list-tabs")).toBeHidden();
+  await expect(page.locator(".solid-back")).toHaveText("Visibility");
+  await search.press("Escape");
+  await expect(search).toBeHidden();
+  await page.locator('[data-list="shopping"]').click();
+  await page.locator(".solid-current").click();
+  await expect(page.locator(".solid-back")).toHaveText("Shopping list");
+  await expect(search).toBeInViewport({ ratio: 1 });
+  await page.locator(".solid-back").click();
+  await expect(search).toBeHidden();
+  await expect(page.locator(".solid-current")).toBeFocused();
+  // The line sits in the shopping list's solid section, under the props, and not in Block setup.
+  await expect(page.locator("#hud-materials-list .role-head + .solid-slot .solid-current b")).toHaveText("Cyan Concrete");
+  await expect(page.locator("#hud-materials-list .solid-slot + li")).toContainText("Cyan Concrete");
+  await page.locator('[data-list="visibility"]').click();
+  await expect(page.locator("#hud-visible-list + .hud-solid .solid-current")).toBeVisible();
+  await expect(page.locator("#hud-visible-list li").last()).toHaveAttribute("data-block", "minecraft:cyan_concrete");
+  const setup = redstone.find((s) => s.id === "redstone-comparator-subtract");
+  if (setup) {
+    await page.evaluate((id) => (location.hash = `#/redstone/${id}`), setup.id);
+    await expect.poll(async () => (await snapshot(page)).viewingId).toBe(setup.id);
+    await page.locator('[data-list="settings"]').click();
+    await expect(page.locator(".solid-current")).toBeHidden();
+    await page.locator('[data-list="shopping"]').click();
+    await expect(page.locator(".solid-current")).toBeVisible();
+  }
+
+  await page.evaluate((id) => (location.hash = `#/redstone/${id}`), next.id);
+  await expect.poll(async () => (await snapshot(page)).viewingId).toBe(next.id);
+  expect(await swaps()).toEqual(["minecraft:cyan_concrete"]);
+  await page.reload();
+  await expect(page.locator(".solid-current b")).toHaveText("Cyan Concrete", { timeout: 20_000 });
+
+  // Saving is answered here, so the test leaves the library alone.
+  let sent: { id: string; name: string; swaps: { to: string; cells: number[] }[] } | null = null;
+  await page.route("**/import/swap", (route) => {
+    sent = route.request().postDataJSON();
+    return route.fulfill({ json: { added: 1, skipped: 0, category: "redstone", id: andGate.id } });
+  });
+  await page.locator('.hud-solid [data-solid="save"]').click();
+  await expect(page.locator("#hud-solid-name")).toHaveValue(`${next.name} (Cyan Concrete)`);
+  await page.locator(".solid-save button[type=submit]").click();
+  await expect.poll(async () => (await snapshot(page).catch(() => null))?.viewingId, { timeout: 20_000 }).toBe(andGate.id);
+  expect(sent!.id).toBe(next.id);
+  expect(sent!.swaps.map((swap) => swap.to)).toEqual(["minecraft:cyan_concrete"]);
+  expect(sent!.swaps[0].cells.length).toBeGreaterThan(0);
+
+  await page.locator('.hud-solid [data-solid="reset"]').click();
+  await expect(page.locator(".solid-current small")).toHaveText("Solid block");
+  expect(await swaps()).toEqual([]);
+  await page.keyboard.press("x");
+  await expect(page.locator(".solid-results h4").first()).toHaveText("As built and recent");
+  await expect(page.locator(".solid-grid").first()).toContainText("Cyan Concrete");
+  expect(errors).toEqual([]);
+});
+
 test("share: the button in the bottom row picks the stamp on view; Cancel and Esc leave", async ({ page }) => {
   const errors = watchErrors(page);
   await openLoaded(page, `/#/redstone/${andGate.id}`);

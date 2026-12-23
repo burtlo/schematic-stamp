@@ -1,4 +1,4 @@
-import { createCategory, mountImport, reopenAt } from "./importStamps";
+import { createCategory, mountImport, reopenAt, saveSwapped } from "./importStamps";
 import { ITEM_ICON_DISPLAY, loadItemAtlas, loadItemSheet, paintItemIcon, type ItemAtlas } from "./itemIcons";
 import { createThumbLoader } from "./thumbLoader";
 import { makeCollapsible } from "../viewer/collapsible";
@@ -24,13 +24,18 @@ import {
 } from "./collections";
 import { loadBlockIndex, stampsUsingAll, suggestBlocks, type BlockIndex } from "./blockSearch";
 import { mountBookView, type BookView } from "./bookView";
+import { mountSolidPicker, type SolidInfo } from "./solidPicker";
+import { swapMaterials, type SwappedRow } from "../viewer/solidSwap";
 
 /** How strictly a block must match: absent means exactly this block. */
 export type MaterialRole = "power" | "any";
 
 export type MaterialRow = { id: string; name: string; count: number; role?: MaterialRole };
 
-export const ROLE_HEADINGS: Record<MaterialRole, { title: string; hint: string }> = {
+/** A section of the shopping list: "solid" holds the solid blocks of builds whose rows have no roles. */
+export type MaterialSection = MaterialRole | "solid";
+
+export const ROLE_HEADINGS: Record<MaterialSection, { title: string; hint: string }> = {
   power: {
     title: "Any solid block: carries power",
     hint: "Use any full, solid block. Not glass, slabs, stairs or leaves: redstone runs through these.",
@@ -39,13 +44,24 @@ export const ROLE_HEADINGS: Record<MaterialRole, { title: string; hint: string }
     title: "Any solid block",
     hint: "Use any full block you like; these only give the build its shape.",
   },
+  solid: {
+    title: "Solid blocks",
+    hint: "Full blocks you can trade for any other.",
+  },
 };
 
-/** Exact blocks first, then each interchangeable group in a fixed order; a group keeps row order. */
-export function groupMaterials(rows: MaterialRow[]): { role?: MaterialRole; rows: MaterialRow[] }[] {
-  const order: (MaterialRole | undefined)[] = [undefined, "power", "any"];
+/** Props (everything that is not one of the build's `solid` blocks) first; both parts keep their order. */
+export function propsFirst<Row extends { id: string }>(rows: Row[], solid: ReadonlySet<string>): Row[] {
+  return [...rows.filter((row) => !solid.has(row.id)), ...rows.filter((row) => solid.has(row.id))];
+}
+
+/** Exact blocks first, props ahead of solid ones, then each interchangeable section in a fixed order. */
+export function groupMaterials(rows: MaterialRow[], solid: ReadonlySet<string> = new Set()): { role?: MaterialSection; rows: MaterialRow[] }[] {
+  const plain = !rows.some((row) => row.role);
+  const section = (row: MaterialRow) => row.role ?? (plain && solid.has(row.id) ? "solid" : undefined);
+  const order: (MaterialSection | undefined)[] = [undefined, "power", "any", "solid"];
   return order
-    .map((role) => ({ role, rows: rows.filter((row) => row.role === role) }))
+    .map((role) => ({ role, rows: propsFirst(rows.filter((row) => section(row) === role), solid) }))
     .filter((group) => group.rows.length > 0);
 }
 
@@ -85,7 +101,16 @@ export type Stamp = {
   added?: number;
   /** Short [label, text] rows from stamp.json, like a clock's speed, lag and noise. */
   facts?: [string, string][];
+  /** The stamp this was saved from with other solid blocks. */
+  madeFrom?: string;
+  /** Solid blocks shown as another block right now. */
+  swapped?: SwappedRow[];
 };
+
+/** The shopping list for what is shown: the stamp's own, with swapped solid blocks in place. */
+export function shownMaterials(stamp: Stamp): MaterialRow[] {
+  return swapMaterials(stamp.materials ?? [], stamp.swapped ?? []);
+}
 
 type StampJson = {
   author?: unknown;
@@ -115,7 +140,7 @@ export type Catalog = {
 /** Slim index entry as written to catalog.json. */
 export type CatalogEntry = Pick<
   Stamp,
-  "id" | "category" | "name" | "tags" | "size" | "blocks" | "main" | "summary" | "src" | "kinds" | "fit" | "added" | "facts"
+  "id" | "category" | "name" | "tags" | "size" | "blocks" | "main" | "summary" | "src" | "kinds" | "fit" | "added" | "facts" | "madeFrom"
 >;
 
 export const PREVIEW_COUNT = 4;
@@ -194,6 +219,13 @@ const LIST_VIEWS: ListView[] = ["visibility", "shopping", "settings"];
 /** Which kinds of block the 3D view shows, and what to call after changing it. */
 export type BlockVisibility = { filter: BlockFilter; onChange: () => void };
 
+/** Trying other solid blocks in the open stamp. `cells` gives what to save. */
+export type SolidSwapping = {
+  pick: (from: string, to: string) => void;
+  reset: () => void;
+  cells: () => { to: string; cells: number[] }[];
+};
+
 /** A shopping-list or settings row under the pointer. */
 export type ListRowHover = { kind: "material"; itemId: string } | { kind: "setting"; label: string };
 
@@ -225,6 +257,10 @@ export type StampHudHandle = {
   highlightMaterial: (itemId: string | null, settingLabels?: string[]) => void;
   /** Fill the lists read from a loaded schematic: blocks to set up by hand, and every kind of block. */
   setSettings: (stampId: string, rows: SettingsRow[], blockKinds: BlockRow[]) => void;
+  /** Fill the "Solid block" line for the open stamp, and follow its swaps in the lists; null hides it. */
+  setSolids: (stampId: string, info: SolidInfo | null, swapped: SwappedRow[]) => void;
+  /** Open or close the solid block picker. */
+  toggleSolidPicker: () => void;
   /** Redraw what is shown and hidden; `layers` is how many layers of the open stamp are hidden. */
   syncVisibility: (layers: number) => void;
   /** Open a tab of the right panel, unfolding it if needed. */
@@ -400,6 +436,7 @@ export function mountStampHud(
   onRowHover: (row: ListRowHover | null) => void = () => {},
   onListView: (view: ListView) => void = () => {},
   { filter, onChange }: BlockVisibility = { filter: createBlockFilter(), onChange: () => {} },
+  solids: SolidSwapping = { pick: () => {}, reset: () => {}, cells: () => [] },
 ): StampHudHandle {
   let itemAtlas: ItemAtlas | null = null;
   let itemSheet: HTMLImageElement | null = null;
@@ -738,7 +775,7 @@ export function mountStampHud(
     showPanel(panel);
     title.textContent = stamp.name;
     const copies = buildsOf(stamp);
-    const total = (stamp.materials || []).reduce((sum, row) => sum + (row.count || 0), 0);
+    const total = shownMaterials(stamp).reduce((sum, row) => sum + (row.count || 0), 0);
     meta.textContent = stamp.size ? `Size ${stamp.size} · ${total} items` : `${total} items`;
     const starred = state.favorites.includes(stamp.id);
     star.classList.toggle("active", starred);
@@ -775,26 +812,52 @@ export function mountStampHud(
         : `<span class="item-icon item-icon-missing" title="${esc(row.id)}"></span>`;
       const hover = row.id === hoveredItemId ? " hovered" : "";
       const done = isDone(stamp, `m:${row.id}`) ? " done" : "";
-      const asBuilt = row.role ? `<span class="as-built">as built</span>` : "";
+      const asBuilt = row.role && !stamp.swapped?.some((swap) => swap.to === row.id) ? `<span class="as-built">as built</span>` : "";
       const count = row.count * copies;
       const stacks = stackText(count, stackSize(row.id));
       const stackHtml = stacks ? `<small class="stacks">${stacks}</small>` : "";
       return `<li class="${hover}${done}" data-item="${esc(row.id)}" title="Click to tick off">${iconHtml}<span class="count">${count}</span><span class="item-name">${esc(row.name)}${asBuilt}${stackHtml}</span><span class="tick" aria-hidden="true"></span></li>`;
     };
-    const rows = groupMaterials(stamp.materials || [])
+    let slot = solidIds(stamp).size ? `<li class="solid-slot"></li>` : "";
+    const again = slot && ` <button type="button" class="link" data-solid-open>Try another block</button>`;
+    const rows = groupMaterials(shownMaterials(stamp), solidIds(stamp))
       .map(({ role, rows: group }) => {
         const heading = role && ROLE_HEADINGS[role];
         if (!heading) return group.map(materialRow).join("");
         const count = group.reduce((sum, row) => sum + row.count, 0) * copies;
-        return `<li class="role-head"><strong>${esc(heading.title)}</strong><span class="count">${count}</span><span class="meta">${esc(heading.hint)}</span></li>${group.map(materialRow).join("")}`;
+        // The first solid section holds the "Solid block" line; later ones link to the same picker.
+        const html = `<li class="role-head"><strong>${esc(heading.title)}</strong><span class="count">${count}</span><span class="meta">${esc(heading.hint)}${slot ? "" : again}</span></li>${slot}${group.map(materialRow).join("")}`;
+        slot = "";
+        return html;
       })
       .join("");
-    list.innerHTML = rows || "<li>No materials</li>";
+    const focused = solidBox.contains(document.activeElement) ? (document.activeElement as HTMLElement) : null;
+    list.innerHTML = (rows || "<li>No materials</li>") + slot;
     renderVisibility(stamp);
     renderSettings(stamp);
     renderListTools(stamp);
     paintMaterialIcons();
     applyMaterialHover();
+    if (focused !== document.activeElement) focused?.focus({ preventScroll: true });
+  }
+
+  /** The open stamp's swappable solid blocks, as built and as shown. */
+  function solidIds(stamp: Stamp): Set<string> {
+    if (solidFor !== stamp.id) return new Set();
+    return new Set((solidInfo?.sources ?? []).flatMap((item) => [item.id, item.shown.id]));
+  }
+
+  /**
+   * Put the "Solid block" line with the open list's solid blocks: under the block list, or in the shopping
+   * list's first solid section. Block setup has none.
+   */
+  function placeSolidBox(): void {
+    const lists = root.querySelector(".hud-lists")!;
+    const view = currentListView();
+    const slot = view === "visibility" ? root.querySelector(".hud-blocks") : view === "shopping" ? root.querySelector("#hud-materials-list .solid-slot") : null;
+    const place = slot ?? lists;
+    solidBox.classList.toggle("parked", !slot);
+    if (solidBox.parentElement !== place) place.append(solidBox);
   }
 
   function itemIconHtml(itemId: string): string {
@@ -806,9 +869,11 @@ export function mountStampHud(
   /** Every kind of block in the build with an eye for shown; clicking hides or shows them all. */
   function renderVisibility(stamp: Stamp): void {
     const list = root.querySelector("#hud-visible-list") as HTMLElement;
-    list.innerHTML = (stamp.blockKinds ?? [])
+    const materials = shownMaterials(stamp);
+    list.innerHTML = propsFirst(stamp.blockKinds ?? [], solidIds(stamp))
       .map((row) => {
-        const item = (stamp.materials || []).find((entry) => entry.id === row.id);
+        const same = materials.filter((entry) => entry.id === row.id);
+        const item = same[0] && { ...same[0], count: same.reduce((sum, entry) => sum + entry.count, 0) };
         const name = item?.name ?? titleCaseId(row.id);
         return `<li data-block="${esc(row.id)}" data-name="${esc(name)}, ${item?.count ?? row.count}" role="checkbox" tabindex="0" aria-label="${esc(name)}">${itemIconHtml(row.id)}<span class="count">${item?.count ?? row.count}</span><span class="item-name">${esc(name)}</span><span class="eye">${icon("eye", 18)}${icon("eyeOff", 18)}</span></li>`;
       })
@@ -880,7 +945,7 @@ export function mountStampHud(
     const setup = stamp.setup ?? [];
     const settings = stamp.settings ?? [];
     const blocks = settings.reduce((sum, row) => sum + row.count, 0);
-    const total = (stamp.materials || []).reduce((sum, row) => sum + (row.count || 0), 0);
+    const total = shownMaterials(stamp).reduce((sum, row) => sum + (row.count || 0), 0);
     const shopTab = root.querySelector<HTMLButtonElement>('[data-list="shopping"]')!;
     const setTab = root.querySelector<HTMLButtonElement>('[data-list="settings"]')!;
     shopTab.querySelector(".tab-count")!.textContent = String(total * buildsOf(stamp));
@@ -910,7 +975,7 @@ export function mountStampHud(
     tools.hidden = view === "visibility";
     if (tools.hidden) return;
     const keys = view === "shopping"
-      ? (stamp.materials || []).map((row) => `m:${row.id}`)
+      ? shownMaterials(stamp).map((row) => `m:${row.id}`)
       : (stamp.settings || []).map((row) => `s:${row.label}`);
     const done = keys.filter((key) => isDone(stamp, key)).length;
     const copies = buildsOf(stamp);
@@ -967,9 +1032,11 @@ export function mountStampHud(
     (root.querySelector("#hud-visibility") as HTMLElement).hidden = view !== "visibility";
     (root.querySelector("#hud-materials-list") as HTMLElement).hidden = view !== "shopping";
     (root.querySelector("#hud-settings-list") as HTMLElement).hidden = view !== "settings";
+    placeSolidBox();
   }
 
   function setListView(view: ListView): void {
+    solidPicker.close();
     listView = view;
     applyListView();
     const stamp = selectedStamp();
@@ -1397,6 +1464,9 @@ export function mountStampHud(
           <button type="button" class="star" id="hud-star" aria-pressed="false">${icon("star", 20)}</button>
         </span>
       </div>
+      <div class="hud-stage">
+      <div class="hud-lists">
+      <div class="hud-solid" id="hud-solid" hidden></div>
       <div class="list-tabs" role="tablist" aria-label="List">
         <button type="button" role="tab" data-list="visibility">Visibility <span class="tab-count"></span></button>
         <button type="button" role="tab" data-list="shopping" title="Everything to gather before you build (L switches tabs)">Shopping list <span class="tab-count"></span></button>
@@ -1418,6 +1488,9 @@ export function mountStampHud(
       </div>
       <ol id="hud-materials-list" hidden></ol>
       <ol id="hud-settings-list" hidden></ol>
+      </div>
+      <section class="solid-screen" id="hud-solid-screen" aria-label="Choose a solid block"></section>
+      </div>
     </aside>
     <aside class="hud-info" id="hud-info" hidden aria-label="Block info" aria-live="polite">
       <h2 class="hud-info-head">Block</h2>
@@ -1425,6 +1498,24 @@ export function mountStampHud(
     </aside>
     </div>
   `;
+
+  const solidBox = root.querySelector<HTMLElement>("#hud-solid")!;
+  const solidPicker = mountSolidPicker(solidBox, root.querySelector("#hud-solid-screen")!, root.querySelector("#hud-materials")!, {
+    iconHtml: itemIconHtml,
+    paint: (within) => paintMaterialIcons(within),
+    onPick: (from, to) => solids.pick(from, to),
+    onReset: () => solids.reset(),
+    from: () => ({ visibility: "Visibility", shopping: "Shopping list", settings: "Block setup" })[currentListView()],
+    async onSave(name) {
+      const stamp = catalog.stamps.find((item) => item.id === shownId);
+      if (!stamp) return;
+      const id = await saveSwapped({ category: stamp.category, id: stamp.id, name, swaps: solids.cells() });
+      reopenAt(STORE, stamp.category, id);
+    },
+  });
+  /** What the picker shows for the open stamp, kept to draw again once the block pictures arrive. */
+  let solidInfo: SolidInfo | null = null;
+  let solidFor = "";
 
   book = mountBookView({
     stamps: () => (showingCategories() ? sortStamps(catalog.stamps, state.sort) : gridStamps),
@@ -1563,6 +1654,10 @@ export function mountStampHud(
       openCategory(go.dataset.openTab!);
       return;
     }
+    if (target.closest("[data-solid-open]")) {
+      solidPicker.toggle();
+      return;
+    }
     if (target.closest("#hud-blocks-all")) {
       filter.showAll();
       onChange();
@@ -1691,6 +1786,7 @@ export function mountStampHud(
     itemAtlas = atlas;
     itemSheet = sheet;
     renderMaterials();
+    solidPicker.update(solidInfo);
   });
 
   if (state.blocks.length) needBlocks();
@@ -1785,6 +1881,14 @@ export function mountStampHud(
       stamp.blockKinds = blockKinds;
       if (state.selectedId === stampId) renderMaterials();
     },
+    setSolids(stampId, info, swapped) {
+      const stamp = byId.get(stampId);
+      if (stamp) stamp.swapped = swapped;
+      solidInfo = info;
+      solidFor = stampId;
+      solidPicker.update(info);
+    },
+    toggleSolidPicker: () => solidPicker.toggle(),
     highlightMaterial(itemId, settingLabels = []) {
       const next = itemId || "";
       if (next === hoveredItemId && settingLabels.join("\n") === hoveredSettings.join("\n")) return;

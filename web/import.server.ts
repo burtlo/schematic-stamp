@@ -71,6 +71,7 @@ function whereInbox(repo: string): Promise<string> {
  * Imports for the dev viewer, matching tools/open_viewer.py:
  * - GET /import/info?category=NAME gives the inbox folder for that category (and makes it);
  * - POST /import/NAME adds an upload to a category; POST /import/category makes a new one;
+ *   POST /import/swap saves a stamp with other solid blocks as a new stamp;
  * - tools/watch_stamps.py runs alongside, importing whatever is dropped in the inbox;
  * - open pages hear "stamp:catalog" whenever web/public/catalog.json changes.
  */
@@ -138,7 +139,9 @@ export function importStamps(repo: string): Plugin {
           const reply =
             match[1] === "category"
               ? await runTool(repo, [path.join(repo, "tools", "add_stamps.py"), "--new-category", String(JSON.parse(body.toString("utf8")).title ?? "")])
-              : await runTool(repo, [path.join(repo, "tools", "add_stamps.py"), "--batch", match[1]], body);
+              : match[1] === "swap"
+                ? await runTool(repo, [path.join(repo, "tools", "add_stamps.py"), "--swap"], body)
+                : await runTool(repo, [path.join(repo, "tools", "add_stamps.py"), "--batch", match[1]], body);
           send(res, reply.status, reply.json);
         } catch (error) {
           send(res, 400, JSON.stringify({ error: error instanceof Error ? error.message : String(error) }));

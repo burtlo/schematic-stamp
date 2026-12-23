@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import shutil
 from pathlib import Path
 
 import nbtlib
@@ -24,7 +25,9 @@ import numpy as np
 
 from extract_library import DEFAULT_DEST
 from litematic_to_schem import build_schem, save_stamp
-from schem_io import DEFAULT_JAR, decode_blockdata
+from schem_io import DEFAULT_JAR, ROLE_CATALOGS, decode_blockdata, generated, is_plain_solid, materials_for_schem, parse_state
+from solid_blocks import EXTRA_SOLIDS, is_swap_target
+from world_to_schem import encode_varints
 
 
 def parse_box(text: str) -> tuple[int, int, int, int, int, int]:
@@ -85,6 +88,78 @@ def make_variant(
         author=str(meta.get("Author", "")),
         created_by="stamp_variant.py",
     )
+
+
+def swap_cells(src: nbtlib.File, swaps: list[tuple[str, list[int]]], also_solid: frozenset[str] = frozenset()) -> None:
+    """Put each new state in the listed cells (index x + z*width + y*width*length), leaving all else as it is.
+
+    Only plain solid blocks (or also_solid ones) may be replaced, so nothing with contents or a function is lost.
+    """
+    width, height, length = int(src["Width"]), int(src["Height"]), int(src["Length"])
+    cells = np.asarray(decode_blockdata(bytes(src["BlockData"]), width, height, length), dtype=np.int64)
+    names = {int(v): str(k) for k, v in src["Palette"].items()}
+    index = {name: i for i, name in names.items()}
+    solid = {i for i, name in names.items() if is_plain_solid(parse_state(name)[0]) or parse_state(name)[0] in also_solid}
+    if not any(where for _, where in swaps):
+        raise ValueError("Nothing to swap.")
+    before = cells.copy()
+    for state, where in swaps:
+        if not is_swap_target(state):
+            raise ValueError(f"{state} is not a solid block to build with.")
+        if any(not 0 <= cell < len(cells) or int(before[cell]) not in solid for cell in where):
+            raise ValueError("Only the build's solid blocks can be swapped.")
+        if state not in index:
+            index[state] = max(names) + 1
+            names[index[state]] = state
+        cells[where] = index[state]
+    used, local = np.unique(cells, return_inverse=True)
+    src["PaletteMax"] = nbtlib.Int(len(used))
+    src["Palette"] = nbtlib.Compound({names[int(old)]: nbtlib.Int(new) for new, old in enumerate(used)})
+    src["BlockData"] = nbtlib.ByteArray(np.frombuffer(encode_varints(local.reshape(-1).astype(np.int64)), dtype=np.int8).copy())
+
+
+# Names a voice command finds a stamp by; the copy must not answer to the original's.
+VOICE_KEYS = ("nickname", "variant", "family_size")
+
+
+def save_swapped(source: Path, swaps: list[tuple[str, list[int]]], name: str, jar: Path) -> Path:
+    """Save a stamp beside its source with some solid blocks swapped; returns the new folder.
+
+    Item frames, contents, circuit tests, setup notes and the credit all carry over.
+    """
+    info = json.loads((source / "stamp.json").read_text(encoding="utf-8"))
+    root = nbtlib.load(source / "schematic.schem")
+    swap_cells(root, swaps, EXTRA_SOLIDS if info.get("madeFrom") else frozenset())
+    if "Name" in root.get("Metadata", {}):
+        root["Metadata"]["Name"] = nbtlib.String(name)
+    first = str(info.get("madeFrom") or info["id"])
+    blocks = list(dict.fromkeys(parse_state(state)[0].removeprefix("minecraft:").replace("_", "-") for state, _ in swaps))
+    base = f"{first}--{'-'.join(blocks[:2])}"
+    number, stamp_id = 1, base
+    while (source.parent / stamp_id).exists():
+        number += 1
+        stamp_id = f"{base}-{number}"
+    out_dir = source.parent / stamp_id
+    out_dir.mkdir()
+    try:
+        root.save(out_dir / "schematic.schem", gzipped=True)
+        circuit = source / "schematic.circuit.json"
+        if circuit.is_file():
+            data = json.loads(circuit.read_text(encoding="utf-8"))
+            data["name"] = name
+            (out_dir / circuit.name).write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        stamp = {**{k: v for k, v in info.items() if k not in VOICE_KEYS}, "id": stamp_id, "name": name, "madeFrom": first}
+        (out_dir / "stamp.json").write_text(json.dumps(stamp, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        category = str(info.get("category") or source.parent.name)
+        rows = materials_for_schem(out_dir / "schematic.schem", jar, roles=category in ROLE_CATALOGS,
+                                   also_solid=frozenset(parse_state(state)[0] for state, _ in swaps)
+                                   | (EXTRA_SOLIDS | {"minecraft:gray_concrete"} if info.get("madeFrom") else frozenset()))
+        generated(out_dir, "materials.json", create=True).write_text(
+            json.dumps({"items": rows}, indent=2) + "\n", encoding="utf-8")
+    except BaseException:
+        shutil.rmtree(out_dir, ignore_errors=True)
+        raise
+    return out_dir
 
 
 def main() -> None:

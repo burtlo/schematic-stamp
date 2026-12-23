@@ -1854,3 +1854,81 @@ kbd {
 .stamp-facts dt { color: var(--muted); }
 .stamp-facts dd { margin: 0; color: var(--text); }
 .hud-materials.collapsed .stamp-facts { display: none; }
+
+/* Solid block line: what the build's solid blocks are shown as, the picker it opens, and saving the result. */
+.hud-solid { flex: 0 0 auto; display: flex; flex-direction: column; gap: 0.4rem; margin-bottom: 0.5rem; min-height: 0; }
+.hud-blocks > .hud-solid { margin: 0.5rem 0 0; padding-top: 0.5rem; border-top: 1px solid var(--line); }
+.solid-slot > .hud-solid { flex: 1 1 100%; min-width: 0; margin: 0.1rem 0 0.2rem; }
+.hud-solid [hidden], .hud-solid[hidden], .hud-solid.parked, .hud-materials li.solid-slot:empty { display: none; }
+.solid-bar { display: flex; flex-wrap: wrap; align-items: stretch; gap: 0.35rem; }
+.hud-solid button, .solid-screen button {
+  font: inherit;
+  color: var(--text);
+  background: rgba(var(--fg-rgb), 0.06);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  cursor: pointer;
+}
+.hud-solid button:hover, .hud-solid button:focus-visible, .solid-screen button:hover, .solid-screen button:focus-visible { border-color: var(--gold); }
+.solid-current { flex: 1 1 100%; min-width: 0; display: flex; align-items: center; gap: 0.5rem; padding: 0.2rem 0.5rem 0.2rem 0.25rem; text-align: left; }
+.solid-current .item-icon, .solid-shown .item-icon { flex: 0 0 30px; width: 30px !important; height: 30px !important; min-width: 30px; min-height: 30px; }
+.solid-text { display: grid; min-width: 0; line-height: 1.2; }
+.solid-text small { color: var(--muted); font-size: 0.7rem; }
+.solid-text small, .solid-text b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.solid-text b { font-size: 0.9rem; font-weight: 600; }
+.solid-current .caret { display: flex; margin-left: auto; color: var(--muted); }
+.solid-current:hover .caret { color: var(--gold); }
+.solid-act { flex: 1 1 0; padding: 0.25rem 0.55rem; font-size: 0.78rem !important; }
+.solid-warning { margin: 0; color: #ffb347; }
+:root[data-theme="bright"] .solid-warning { color: #8a4b00; }
+.solid-search, .solid-save input {
+  width: 100%;
+  box-sizing: border-box;
+  font: inherit;
+  color: var(--text);
+  background: var(--input-bg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0.4rem 0.6rem;
+}
+.solid-save { display: grid; gap: 0.4rem; }
+.solid-save label { font-size: 0.8rem; color: var(--muted); }
+.solid-save p { margin: 0; }
+.solid-save p:empty { display: none; }
+.solid-save.busy .solid-save-actions { opacity: 0.5; pointer-events: none; }
+.solid-save-actions { display: flex; gap: 0.35rem; justify-content: flex-end; }
+.solid-save-actions button { padding: 0.3rem 0.9rem; }
+.solid-save-actions .primary { border-color: var(--gold); color: var(--gold); }
+/* The lists and the block picker are two screens side by side; picking slides one step to the right. */
+.hud-stage {
+  --slide: 0.32s cubic-bezier(0.32, 0.72, 0, 1);
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0 -0.75rem;
+  overflow: clip;
+}
+.hud-lists, .solid-screen { display: flex; flex-direction: column; box-sizing: border-box; min-width: 0; min-height: 0; padding: 0 0.75rem; transition: transform var(--slide), visibility 0s; }
+.hud-lists { flex: 1 1 100%; }
+.solid-screen { position: absolute; inset: 0; gap: 0.45rem; }
+.hud-materials.picking .hud-lists { transform: translateX(-100%); visibility: hidden; transition-delay: 0s, 0.32s; }
+.hud-materials:not(.picking) .solid-screen { transform: translateX(100%); visibility: hidden; transition-delay: 0s, 0.32s; }
+@media (prefers-reduced-motion: reduce) { .hud-lists, .solid-screen { transition: none; } }
+.solid-screen [hidden] { display: none; }
+.solid-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding-bottom: 0.45rem; border-bottom: 1px solid var(--line); }
+.solid-head h3 { margin: 0; font-size: 0.85rem; font-weight: 600; color: var(--text); white-space: nowrap; }
+.solid-back { display: inline-flex; align-items: center; gap: 0.2rem; padding: 0.3rem 0.65rem 0.3rem 0.3rem; font-size: 0.85rem !important; color: var(--gold) !important; white-space: nowrap; }
+.solid-now { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.solid-shown { flex: 1 1 100%; min-width: 0; display: flex; align-items: center; gap: 0.5rem; }
+.solid-from { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; max-height: 5.2rem; overflow-y: auto; }
+.solid-from button { display: inline-flex; align-items: center; gap: 0.3rem; padding: 0.1rem 0.45rem 0.1rem 0.15rem; font-size: 0.78rem; }
+.solid-from .item-icon { width: 20px !important; height: 20px !important; min-width: 20px; min-height: 20px; flex: 0 0 20px; }
+.solid-from button[aria-pressed="true"], .solid-tile.on { border-color: var(--gold) !important; background: rgba(var(--accent-rgb), 0.18) !important; }
+.solid-results { flex: 1 1 0; min-height: 0; overflow-y: auto; padding-right: 2px; }
+.solid-results h4 { margin: 0.35rem 0 0.3rem; font-size: 0.75rem; letter-spacing: 0.05em; text-transform: uppercase; color: var(--gold); }
+.solid-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(4.6rem, 1fr)); gap: 0.35rem; }
+.solid-tile { display: flex; flex-direction: column; align-items: center; gap: 0.15rem; min-width: 0; padding: 0.3rem 0.2rem; }
+.solid-tile .item-icon { width: 40px !important; height: 40px !important; min-width: 40px; min-height: 40px; flex: 0 0 40px; background-color: transparent; }
+.solid-tile span:last-child { font-size: 0.68rem; line-height: 1.15; text-align: center; overflow-wrap: anywhere; }
+.role-head .link { padding: 0; font: inherit; color: var(--gold); background: none; border: 0; text-decoration: underline; cursor: pointer; }

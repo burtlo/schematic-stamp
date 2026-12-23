@@ -6,7 +6,10 @@ export type LoadedSchematic = {
   group: THREE.Group;
   display: THREE.Mesh;
   mesh: MeshArrays;
+  /** What is drawn: the schematic, or a copy with other solid blocks. */
   volume: SchematicVolume;
+  /** The schematic as built. */
+  original: SchematicVolume;
 };
 
 function geometryFromArrays(mesh: MeshArrays, origin: MeshArrays): THREE.BufferGeometry {
@@ -56,6 +59,7 @@ export async function loadSchematicMesh(
   schemUrl: string,
   assets: McAssets,
   texture: THREE.Texture,
+  prepare: (volume: SchematicVolume) => SchematicVolume = (volume) => volume,
 ): Promise<LoadedSchematic> {
   // High priority: the grid may have hundreds of thumbnail requests in flight.
   const t0 = performance.now();
@@ -63,7 +67,8 @@ export async function loadSchematicMesh(
   if (!res.ok) throw new Error(`Could not load ${schemUrl}`);
   const bytes = new Uint8Array(await res.arrayBuffer());
   const t1 = performance.now();
-  const volume = parseSchematicBytes(bytes);
+  const original = parseSchematicBytes(bytes);
+  const volume = prepare(original);
   const t2 = performance.now();
   const mesh = buildSchematicMesh(volume.width, volume.height, volume.length, volume.blocks, volume.palette, assets);
   const t3 = performance.now();
@@ -87,7 +92,7 @@ export async function loadSchematicMesh(
   const group = new THREE.Group();
   group.name = "schematic";
   group.add(display);
-  return { group, display, mesh, volume };
+  return { group, display, mesh, volume, original };
 }
 
 /** Rebuild display geometry for the current slice mask, keeping the original world offset. */

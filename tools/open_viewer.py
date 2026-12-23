@@ -3,7 +3,7 @@
     python tools/open_viewer.py [--headless]
 
 Serves only web/dist, plus the same import routes as the dev viewer (web/import.server.ts):
-GET /import/info?category=NAME, POST /import/NAME, POST /import/category, and GET /events, which tells open
+GET /import/info?category=NAME, POST /import/NAME, POST /import/category, POST /import/swap, and GET /events, which tells open
 pages when the catalog changes. The inbox watcher (tools/watch_stamps.py) runs alongside.
 """
 from __future__ import annotations
@@ -111,6 +111,8 @@ class Viewer(SimpleHTTPRequestHandler):
             if category == "category":
                 title = str(json.loads(body or b"{}").get("title", ""))
                 status, result = run_tool(["--new-category", title])
+            elif category == "swap":
+                status, result = run_tool(["--swap"], body)
             else:
                 status, result = run_tool(["--batch", category], body)
         except ValueError:

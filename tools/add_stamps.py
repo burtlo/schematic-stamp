@@ -3,6 +3,7 @@
     python tools/add_stamps.py [--category NAME] FILE ...     add files (no files: open a file picker)
     python tools/add_stamps.py --batch NAME < upload.zip      add a browser upload; the last line printed is JSON
     python tools/add_stamps.py --new-category "Market stalls"  make an empty category; prints JSON
+    python tools/add_stamps.py --swap < swap.json            save a stamp with other solid blocks; prints JSON
 """
 from __future__ import annotations
 
@@ -23,6 +24,7 @@ from extract_library import write_stamp_files
 from litematic_to_schem import DEFAULT_JAR, convert, save_stamp
 from schem_io import load_schem
 from stamp_lock import exclusive
+from stamp_variant import save_swapped
 
 ROOT = Path(__file__).resolve().parents[1]
 LIB = ROOT / "library"
@@ -52,7 +54,7 @@ def new_category(title: str) -> str:
     The catalog gets the category straight away, so the viewer can show it before anything is imported.
     """
     name = re.sub(r"[^a-z0-9]+", "_", title.strip().lower()).strip("_")
-    if not re.fullmatch(r"[a-z0-9]+(?:_[a-z0-9]+)*", name) or len(name) > 40 or name in ("favorites", "category", "info"):
+    if not re.fullmatch(r"[a-z0-9]+(?:_[a-z0-9]+)*", name) or len(name) > 40 or name in ("favorites", "category", "info", "swap"):
         raise ValueError("Use letters and numbers for the category name.")
     if name in categories():
         raise ValueError(f"There is already a category called {title.strip()}.")
@@ -104,9 +106,10 @@ def add(name: Path, data: bytes, prefix: str, temp: Path, category: str) -> tupl
     return dest, True
 
 
-def build(category: str, added: list[Path]) -> None:
+def build(category: str, added: list[Path], web_assets: bool = True) -> None:
     """Previews and thumbnails for one category (only stale ones), then the catalog and web assets."""
-    subprocess.run([sys.executable, str(ROOT / "tools/stamp.py"), "build", "--category", category],
+    steps = [] if web_assets else ["--only", "previews", "thumbnails", "catalog"]
+    subprocess.run([sys.executable, str(ROOT / "tools/stamp.py"), "build", "--category", category, *steps],
                    cwd=ROOT, check=True, env={**os.environ, "PYTHONUTF8": "1"})
     if not (DIST / "catalog.json").is_file():
         return
@@ -148,6 +151,23 @@ def import_paths(paths: list[str], category: str) -> dict:
     return dict(added=len(added), skipped=found - len(added), category=selected.parent.name, id=selected.name)
 
 
+def save_swap(request: dict) -> dict:
+    """Save a stamp as a new one with some of its solid blocks swapped (the viewer's "Save as new stamp")."""
+    category = check_category(str(request.get("category", "")))
+    source = str(request.get("id", ""))
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+", source) or not (LIB / category / source / "schematic.schem").is_file():
+        raise ValueError(f"Unknown stamp: {source}")
+    name = " ".join(str(request.get("name", "")).split())
+    if not name or len(name) > 120:
+        raise ValueError("Give the new stamp a name of up to 120 letters.")
+    swaps = [(str(row["to"]), [int(cell) for cell in row["cells"]]) for row in request.get("swaps") or []]
+    dest = save_swapped(LIB / category / source, swaps, name, DEFAULT_JAR)
+    print("Building the new stamp...", flush=True)
+    # Every block a swap can use is already in the web assets (tools/solid_blocks.py).
+    build(category, [dest], web_assets=False)
+    return dict(added=1, skipped=0, category=category, id=dest.name)
+
+
 def import_batch(data: bytes, category: str) -> dict:
     """Add a browser upload: a stored ZIP whose entries are '<n>/<file name>'. User paths are never extracted."""
     with tempfile.TemporaryDirectory() as folder, zipfile.ZipFile(io.BytesIO(data)) as batch:
@@ -185,6 +205,7 @@ def main() -> int:
     parser.add_argument("files", nargs="*")
     parser.add_argument("--category", default=os.environ.get("STAMP_CATEGORY", "others"))
     parser.add_argument("--batch", metavar="CATEGORY", help="read a browser upload from stdin")
+    parser.add_argument("--swap", action="store_true", help="read a JSON swap request from stdin")
     parser.add_argument("--new-category", metavar="TITLE", help="make an empty category")
     args = parser.parse_args()
     os.chdir(ROOT)
@@ -196,12 +217,12 @@ def main() -> int:
         except (ValueError, OSError) as error:
             print(json.dumps({"error": str(error)}), flush=True)
             return 1
-    if args.batch:
+    if args.batch or args.swap:
         data = sys.stdin.buffer.read()
         try:
             with exclusive(ROOT / "build/import.lock"):
-                result = import_batch(data, args.batch)
-        except (ValueError, OSError, zipfile.BadZipFile, subprocess.CalledProcessError) as error:
+                result = save_swap(json.loads(data)) if args.swap else import_batch(data, args.batch)
+        except (ValueError, KeyError, TypeError, OSError, zipfile.BadZipFile, subprocess.CalledProcessError) as error:
             print(json.dumps({"error": str(error)}), flush=True)
             return 1
         print(json.dumps(result), flush=True)

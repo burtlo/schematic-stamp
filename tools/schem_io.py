@@ -371,7 +371,7 @@ PLAIN_SOLID_WORDS = (
 NOT_PLAIN_SOLID_WORDS = (
     "_slab", "_stairs", "_wall", "_button", "_pressure_plate", "_fence", "_door", "_trapdoor",
     "_sign", "_powder", "_ore", "glass", "glazed", "infested", "redstone", "stonecutter",
-    "grindstone", "lodestone", "dripstone", "soul", "magma", "path", "reinforced",
+    "grindstone", "lodestone", "dripstone", "glowstone", "soul", "magma", "path", "reinforced",
 )
 REDSTONE_PARTS = frozenset(
     f"minecraft:{name}"
@@ -401,16 +401,18 @@ def is_redstone_part(base: str) -> bool:
     return base in REDSTONE_PARTS or base.endswith(("_button", "_pressure_plate"))
 
 
-def block_roles(width: int, height: int, length: int, arr: array, idx_to_name: dict[int, str]) -> list[str]:
+def block_roles(width: int, height: int, length: int, arr: array, idx_to_name: dict[int, str],
+                also_solid: frozenset[str] = frozenset()) -> list[str]:
     """ROLE_ORDER role of every cell: plain solid blocks touching redstone must carry power,
-    those touching a piston must stay as built, and the rest are interchangeable."""
+    those touching a piston must stay as built, and the rest are interchangeable.
+    also_solid: blocks to treat as plain solid in this build, because they were swapped in for one."""
     bases = [parse_state(idx_to_name[i])[0] for i in arr]
     roles = ["exact"] * len(bases)
     for y in range(height):
         for z in range(length):
             for x in range(width):
                 i = idx_xyz(x, y, z, width, length)
-                if not is_plain_solid(bases[i]):
+                if not is_plain_solid(bases[i]) and bases[i] not in also_solid:
                     continue
                 role = "any"
                 for dx, dy, dz in ((1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)):
@@ -427,15 +429,17 @@ def block_roles(width: int, height: int, length: int, arr: array, idx_to_name: d
     return roles
 
 
-def materials_for_schem(path: Path, jar: Path = DEFAULT_JAR, roles: bool = False) -> list[MaterialRow]:
-    """Item counts for a schematic; with roles, interchangeable solid blocks get their own rows."""
+def materials_for_schem(path: Path, jar: Path = DEFAULT_JAR, roles: bool = False,
+                        also_solid: frozenset[str] = frozenset()) -> list[MaterialRow]:
+    """Item counts for a schematic; with roles, interchangeable solid blocks get their own rows.
+    also_solid blocks always count, even gray concrete, which is otherwise a showcase floor."""
     width, height, length, arr, idx_to_name = load_schem(path)
-    cell_roles = block_roles(width, height, length, arr, idx_to_name) if roles else ["exact"] * len(arr)
+    cell_roles = block_roles(width, height, length, arr, idx_to_name, also_solid) if roles else ["exact"] * len(arr)
     items: Counter[tuple[str, str]] = Counter()
     for palette_index, role in zip(arr, cell_roles):
         state = idx_to_name[palette_index]
         base, props = parse_state(state)
-        qty = item_quantity(base, props)
+        qty = 1 if base in also_solid else item_quantity(base, props)
         if qty is None:
             continue
         items[(to_item_id(base), role)] += qty
