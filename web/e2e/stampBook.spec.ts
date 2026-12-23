@@ -339,6 +339,25 @@ test("visibility: the gallery shows the blocks alone in even columns, hides them
   await expect(list.locator(".item-name").first()).toBeVisible();
 });
 
+test("rulers: G or the button draws them around the build, and they stay on after a reload", async ({ page }) => {
+  const errors = watchErrors(page);
+  const on = () => page.evaluate(() => (window as unknown as { __stampDebug: { snapshot(): { rulers: boolean } } }).__stampDebug.snapshot().rulers);
+  await openLoaded(page, `/#/redstone/${andGate.id}`);
+  const button = page.locator("button[data-rulers]");
+  await expect(button).toHaveAttribute("aria-pressed", "false");
+  const without = await page.locator("#world canvas").screenshot();
+  await page.locator("#world").click({ position: { x: 700, y: 450 } });
+  await page.keyboard.press("g");
+  await expect(button).toHaveAttribute("aria-pressed", "true");
+  expect(await on()).toBe(true);
+  expect((await page.locator("#world canvas").screenshot()).equals(without)).toBe(false);
+  await page.reload();
+  await expect(button).toHaveAttribute("aria-pressed", "true");
+  await button.click();
+  expect(await on()).toBe(false);
+  expect(errors).toEqual([]);
+});
+
 test("solid block: search and swap it, carry it to the next stamp, save it as a new one, go back to as built", async ({ page }) => {
   const errors = watchErrors(page);
   const next = redstone.find((s) => s.id === "redstone-or-gate") ?? redstone.find((s) => s.id !== andGate.id)!;

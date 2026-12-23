@@ -7,7 +7,7 @@ import { blockSettingLabels, contentsLines, settingsSummary, stateSettings, titl
 import { itemIdFromState } from "./schem/itemId";
 import { idxXyz, type SchematicVolume } from "./schem/parseSchem";
 import { pickVoxel } from "./viewer/blockPick";
-import { createBlockGrid } from "./viewer/blockGrid";
+import { createRulers } from "./viewer/rulers";
 import { createRedstoneLabels } from "./viewer/redstoneLabels";
 import { mountCameraToolbar } from "./viewer/cameraToolbar";
 import { createHoverOutline } from "./viewer/hoverOutline";
@@ -53,7 +53,9 @@ const cameraRoot = document.getElementById("camera-root")!;
 const statusEl = document.getElementById("status")!;
 
 const ctx = initScene(world);
-const blockGrid = createBlockGrid(ctx.scene, ctx.renderer);
+const RULERS_KEY = "schematic-stamp-rulers";
+const rulers = createRulers(ctx.scene, ctx.renderer, localStorage.getItem(RULERS_KEY) === "on", getTheme());
+onThemeChange((theme) => rulers.setTheme(theme));
 const NUMBERS_KEY = "schematic-stamp-numbers";
 const redstoneLabels = createRedstoneLabels(ctx.scene, localStorage.getItem(NUMBERS_KEY) !== "off");
 const camera = mountCameraToolbar(cameraRoot, ctx.camera, ctx.controls, {
@@ -62,9 +64,10 @@ const camera = mountCameraToolbar(cameraRoot, ctx.camera, ctx.controls, {
     redstoneLabels.setEnabled(on);
     localStorage.setItem(NUMBERS_KEY, on ? "on" : "off");
   },
-  onGridToggle(on) {
-    blockGrid.setEnabled(on);
-    if (on) refreshBlockGrid();
+  rulersOn: rulers.enabled(),
+  onRulersToggle(on) {
+    rulers.setEnabled(on);
+    localStorage.setItem(RULERS_KEY, on ? "on" : "off");
   },
 });
 const hoverOutline = createHoverOutline(ctx.scene, ctx.renderer);
@@ -128,6 +131,7 @@ if (import.meta.env.DEV) {
             }
           : null,
         swaps,
+        rulers: rulers.enabled(),
         hiddenBlocks: loaded ? [...new Set(loaded.volume.palette.filter((_, i) => hiddenPalette[i]).map(itemIdFromState))] : [],
         sliceRebuilds,
         gpu: { geometries: ctx.renderer.info.memory.geometries, textures: ctx.renderer.info.memory.textures },
@@ -247,15 +251,6 @@ function refreshRedstoneLabels(): void {
   redstoneLabels.set(loaded?.volume ?? null, loaded?.mesh ?? null, hiddenVoxel);
 }
 
-function refreshBlockGrid(): void {
-  if (!loaded) {
-    blockGrid.set(null, null, new Set());
-    return;
-  }
-  const empty = new Set(assetsReady?.assets.empty ?? ["minecraft:air"]);
-  blockGrid.set(loaded.volume, loaded.mesh, empty, hiddenVoxel);
-}
-
 function scheduleSliceRebuild(): void {
   if (sliceRaf) return;
   sliceRaf = requestAnimationFrame(() => {
@@ -265,7 +260,6 @@ function scheduleSliceRebuild(): void {
     applySliceMask(loaded, assetsReady.assets, hiddenVoxel);
     sliceRebuilds++;
     refreshRedstoneLabels();
-    if (blockGrid.enabled()) refreshBlockGrid();
     clearHover();
     syncVisibility();
   });
@@ -439,7 +433,7 @@ async function viewStamp(stamp: Stamp): Promise<void> {
     showSettingsOutline();
     ctx.scene.add(next.group);
     refreshRedstoneLabels();
-    if (blockGrid.enabled()) refreshBlockGrid();
+    rulers.set({ width: next.volume.width, length: next.volume.length, center: next.mesh.center });
     const focus = schematicFocus(next.mesh);
     if (framed) camera.setSubject(focus.center, focus.extent);
     else camera.setFit(focus.center, focus.extent);
@@ -471,7 +465,7 @@ function mountShortcutsAndExtras(): void {
     { group: "Camera", keys: ["E", "+"], match: ["e", "+", "="], label: "Move closer", run: () => camera.act("in") },
     { group: "Camera", keys: ["Q", "−"], match: ["q", "-", "_"], label: "Move farther", run: () => camera.act("out") },
     { group: "Camera", keys: ["R", "Home"], match: ["r", "Home"], label: "Reset the view", run: () => camera.act("recenter") },
-    { group: "Camera", keys: ["G"], match: ["g"], label: "Outline every block", run: () => camera.toggleGrid() },
+    { group: "Camera", keys: ["G"], match: ["g"], label: "Rulers around the build", run: () => camera.toggleRulers() },
     { group: "Camera", keys: ["N"], match: ["n"], label: "Redstone numbers (dust power, repeater delay)", run: () => camera.toggleNumbers() },
     { group: "Stamps", keys: ["← → ↑ ↓"], match: [], label: "Move through the stamps shown", run: () => {} },
     { group: "Stamps", keys: ["/"], match: ["/"], label: "Search (everything, or the open category)", run: () => hud?.focusSearch() },
