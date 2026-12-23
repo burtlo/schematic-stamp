@@ -24,6 +24,7 @@ import {
   type LoadedSchematic,
 } from "./viewer/schematicMesh";
 import { hiddenSlices, voxelHiddenBySlices } from "./viewer/slices";
+import { blockRows, createBlockFilter, hiddenStates } from "./viewer/visibility";
 import { mountSlicesPanel } from "./viewer/slicesPanel";
 import { icon } from "./icons/icons";
 import { installHotkeys, type Hotkey } from "./viewer/hotkeys";
@@ -52,9 +53,9 @@ const camera = mountCameraToolbar(cameraRoot, ctx.camera, ctx.controls, {
 });
 const hoverOutline = createHoverOutline(ctx.scene, ctx.renderer);
 const markOutline = createMarkOutline(ctx.scene, ctx.renderer);
-/** Amber boxes on every block that needs a hand setting, while the Settings list is open. */
+/** Amber boxes on every block that needs a hand setting, while the Block setup tab is open. */
 const settingsOutline = createMarkOutline(ctx.scene, ctx.renderer, 0xffb347, 0.7, 9);
-let listView: ListView = "shopping";
+let listView: ListView = "visibility";
 bindSceneTheme(ctx.scene, ctx.ground);
 startLoop(ctx);
 
@@ -71,6 +72,10 @@ let assetsReady: Awaited<ReturnType<typeof loadMcAssets>> | null = null;
 let hud: ReturnType<typeof mountStampHud> | null = null;
 let slices: ReturnType<typeof mountSlicesPanel> | null = null;
 let sliceRaf = 0;
+/** Kinds of block shown in the view. Kept across stamps, forgotten when the page closes. */
+const blockFilter = createBlockFilter();
+/** Whether blockFilter hides each palette entry of the open stamp. */
+let hiddenPalette: boolean[] = [];
 let sliceRebuilds = 0;
 const loadTimings: { id: string; ms: number; fetchMs?: number; parseMs?: number; meshMs?: number }[] = [];
 
@@ -98,6 +103,7 @@ if (import.meta.env.DEV) {
               hidden: hiddenSlices(state),
             }
           : null,
+        hiddenBlocks: loaded ? [...new Set(loaded.volume.palette.filter((_, i) => hiddenPalette[i]).map(itemIdFromState))] : [],
         sliceRebuilds,
         gpu: { geometries: ctx.renderer.info.memory.geometries, textures: ctx.renderer.info.memory.textures },
         heapMB: (performance as unknown as { memory?: { usedJSHeapSize: number } }).memory
@@ -113,7 +119,37 @@ if (import.meta.env.DEV) {
 
 function hiddenVoxel(x: number, y: number, z: number): boolean {
   const state = slices?.state();
-  return state ? voxelHiddenBySlices(state, x, y, z) : false;
+  if (state && voxelHiddenBySlices(state, x, y, z)) return true;
+  if (!loaded || !blockFilter.active()) return false;
+  const { blocks, width, length } = loaded.volume;
+  return hiddenPalette[blocks[idxXyz(x, y, z, width, length)]] ?? false;
+}
+
+const emptyStates = () => new Set(assetsReady?.assets.empty ?? ["minecraft:air"]);
+
+/** Shown over the view when layers and blocks hidden earlier leave nothing of this build to see. */
+const allHiddenNote = document.createElement("div");
+allHiddenNote.id = "all-hidden";
+allHiddenNote.hidden = true;
+allHiddenNote.innerHTML = `Everything in this build is hidden. <button type="button">Show everything</button>`;
+allHiddenNote.querySelector("button")!.addEventListener("click", showEverything);
+world.after(allHiddenNote);
+
+function syncVisibility(): void {
+  const state = slices?.state();
+  hud?.syncVisibility(state ? hiddenSlices(state).length : 0);
+  allHiddenNote.hidden = !loaded || !loaded.mesh.positions.length || loaded.display.geometry.getAttribute("position").count > 0;
+}
+
+function onBlocksChanged(): void {
+  hiddenPalette = hiddenStates(loaded?.volume.palette ?? [], blockFilter);
+  scheduleSliceRebuild();
+}
+
+function showEverything(): void {
+  blockFilter.showAll();
+  slices?.showAll();
+  onBlocksChanged();
 }
 
 function refreshRedstoneLabels(): void {
@@ -135,11 +171,12 @@ function scheduleSliceRebuild(): void {
     sliceRaf = 0;
     const state = slices?.state();
     if (!loaded || !assetsReady || !state) return;
-    applySliceMask(loaded, assetsReady.assets, (x, y, z) => voxelHiddenBySlices(state, x, y, z));
+    applySliceMask(loaded, assetsReady.assets, hiddenVoxel);
     sliceRebuilds++;
     refreshRedstoneLabels();
     if (blockGrid.enabled()) refreshBlockGrid();
     clearHover();
+    syncVisibility();
   });
 }
 
@@ -194,7 +231,7 @@ function blockInfoHtml(x: number, y: number, z: number, count = 1): string {
   return (
     `<div class="info-pos">${where}</div>` +
     `<div class="info-block"><canvas class="item-icon" data-item-icon="${escHtml(itemId)}" width="${ITEM_ICON_DISPLAY}" height="${ITEM_ICON_DISPLAY}"></canvas><div><b>${escHtml(itemName(itemId))}</b><code>${escHtml(state.replace(/^minecraft:/, ""))}</code></div></div>` +
-    list("Settings", settings, held.length ? undefined : "Default: nothing to set by hand") +
+    list("Setup", settings, held.length ? undefined : "Default: nothing to set up") +
     list("Holds", held) +
     list("Notes", notes)
   );
@@ -292,13 +329,18 @@ async function viewStamp(stamp: Stamp): Promise<void> {
     disposeSchematic(ctx.scene, loaded);
     clearHover();
     loaded = next;
+    hiddenPalette = hiddenStates(next.volume.palette, blockFilter);
     if (initial !== assetsReady) refreshAppearance();
     viewingId = stamp.id;
     markOutline.set([], null, null, null);
     settingsOutline.set([], null, null, null);
     hud?.showBlockInfo("");
-    hud?.setSettings(stamp.id, settingsSummary(next.volume.blocks, next.volume.palette, itemName, next.volume.contents, itemIdFromState));
+    hud?.setSettings(stamp.id, settingsSummary(next.volume.blocks, next.volume.palette, itemName, next.volume.contents, itemIdFromState), blockRows(next.volume.blocks, next.volume.palette, emptyStates()));
     slices?.setVolume(next.volume);
+    // What was hidden for the last stamp stays hidden, from this one's first frame.
+    const layers = slices?.state();
+    if ((layers && hiddenSlices(layers).length) || hiddenPalette.includes(true)) applySliceMask(next, initial.assets, hiddenVoxel);
+    syncVisibility();
     showSettingsOutline();
     ctx.scene.add(next.group);
     refreshRedstoneLabels();
@@ -343,13 +385,13 @@ function mountShortcutsAndExtras(): void {
     { group: "Stamps", keys: ["F"], match: ["f"], label: "Star or unstar the open stamp", run: () => hud?.toggleStar() },
     { group: "Stamps", keys: ["C"], match: ["c"], label: "Put the open stamp in a collection", run: () => hud?.toggleCollections() },
     { group: "Stamps", keys: ["O"], match: ["o"], label: "Browse full screen, a page at a time", run: () => hud?.openBook() },
-    { group: "Layers", keys: ["V"], match: ["v"], label: "Switch layers between Y, X and Z", run: () => slices?.toggleAxis() },
-    { group: "Layers", keys: ["0"], match: ["0"], label: "Show every layer again", run: () => slices?.showAll() },
+    { group: "Visibility", keys: ["V"], match: ["v"], label: "Switch layers between Y, X and Z", run: () => slices?.toggleAxis() },
+    { group: "Visibility", keys: ["0"], match: ["0"], label: "Show every layer and block again", run: showEverything },
     { group: "Panels", keys: ["1"], match: ["1"], label: "Fold or open stamps", run: () => foldPanel(".hud-library") },
-    { group: "Panels", keys: ["2"], match: ["2"], label: "Fold or open layers", run: () => foldPanel("#hud-slices") },
+    { group: "Panels", keys: ["2"], match: ["2"], label: "Open the Visibility tab: layers and blocks", run: () => hud?.openListView("visibility") },
     { group: "Panels", keys: ["3"], match: ["3"], label: "Fold or open the lists", run: () => foldPanel(".hud-materials") },
     { group: "Panels", keys: ["4"], match: ["4"], label: "Fold or open block info", run: () => foldPanel(".hud-info") },
-    { group: "Panels", keys: ["L"], match: ["l"], label: "Switch shopping list / settings", run: () => hud?.toggleListView() },
+    { group: "Panels", keys: ["L"], match: ["l"], label: "Next tab: visibility, shopping list, block setup", run: () => hud?.toggleListView() },
     { group: "Look", keys: ["T"], match: ["t"], label: "Switch light / dark mode", run: toggleTheme },
     { group: "Look", keys: ["?"], match: ["?"], label: "Show these shortcuts", run: () => help.toggle() },
     { group: "Look", keys: ["I"], match: ["i"], label: "About & credits", run: () => about.toggle() },
@@ -398,8 +440,10 @@ async function main(): Promise<void> {
     },
     onRowHover,
     onListView,
+    { filter: blockFilter, onChange: onBlocksChanged },
   );
-  slices = mountSlicesPanel(hudRoot.querySelector<HTMLElement>(".hud-col-left") ?? hudRoot, scheduleSliceRebuild);
+  const visibilityTab = hudRoot.querySelector<HTMLElement>("#hud-visibility")!;
+  slices = mountSlicesPanel(visibilityTab, scheduleSliceRebuild);
   mountShortcutsAndExtras();
   ctx.renderer.domElement.addEventListener("pointermove", onPointerMove);
   document.addEventListener("pointermove", (event) => {

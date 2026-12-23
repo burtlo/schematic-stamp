@@ -192,15 +192,21 @@ body {
 /* Still showing the last stamp while the next loads: dim only if it takes a moment, so quick switches never flash. */
 .hud-materials { transition: opacity 0.15s ease; }
 .hud-materials.pending { opacity: 0.6; transition: opacity 0.25s ease 0.35s; }
+/* Title and buttons on the first row; size on the left and maker on the right of the row below. */
 .hud-materials-head {
-  display: flex;
-  justify-content: space-between;
-  gap: 0.5rem;
-  align-items: flex-start;
-  margin-bottom: 0.4rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0.15rem 0.5rem;
+  margin-bottom: 0.45rem;
 }
+.hud-materials-head.collapsible-head { padding-right: 0; }
+.hud-materials-head .head-actions { margin-right: var(--hud-btn); }
+.stamp-about { grid-column: 1 / -1; grid-row: 2; min-width: 0; }
+.about-line { display: flex; justify-content: space-between; align-items: baseline; gap: 0.2rem 0.75rem; flex-wrap: wrap; margin: 0; }
+.about-line .credit { margin-left: auto; text-align: right; }
 .hud-materials-head h2 {
-  margin: 0 0 0.2rem;
+  margin: 0;
   font-size: 0.9rem;
   color: var(--gold);
   font-weight: 600;
@@ -302,29 +308,66 @@ body {
 /* Starred: a filled star that pops a little. */
 .star.active svg { fill: currentColor; transform: scale(1.08); }
 
-.hud-slices {
-  position: relative;
+/* Visibility tab: layers stay at the top, kinds of block scroll below. */
+.hud-visibility {
   display: flex;
   flex-direction: column;
+  flex: 1 1 0;
   min-height: 0;
-  max-height: calc(50vh - 1.5rem);
-  padding: 0.5rem 0.75rem;
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  box-shadow: 0 4px 20px rgba(var(--shadow-rgb), 0.5);
+  gap: 0.6rem;
 }
-.hud-slices[hidden] {
-  display: none;
-}
-.hud-slices h2 {
+.hud-visibility[hidden],
+.hud-slices[hidden] { display: none; }
+.hud-slices,
+.hud-blocks { display: flex; flex-direction: column; min-height: 0; }
+.hud-slices { flex: 0 1 auto; max-height: 45%; padding-bottom: 0.6rem; border-bottom: 1px solid var(--line); }
+.hud-blocks { flex: 1 1 0; }
+.hud-visibility h3 {
+  display: flex;
+  align-items: center;
   gap: 0.4rem;
-  margin: 0 0 0.45rem;
+  margin: 0 0 0.35rem;
   font-size: 0.8rem;
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--gold);
 }
+#hud-hidden-elsewhere { margin-bottom: 0.25rem; }
+#hud-visible-list { user-select: none; }
+#hud-visible-list li { gap: 0.6rem; margin: 0.1rem 0; padding: 0.2rem 0.4rem 0.2rem 0.25rem; cursor: pointer; }
+#hud-visible-list li:hover { background: rgba(var(--fg-rgb), 0.07); }
+#hud-visible-list li.hovered { background: rgba(var(--accent-rgb), 0.2); }
+#hud-visible-list .item-icon { flex-basis: 32px; width: 32px !important; height: 32px !important; min-width: 32px; min-height: 32px; }
+#hud-visible-list .item-name, #hud-visible-list .count { font-size: 15px; }
+#hud-visible-list .eye { display: flex; margin-left: auto; color: var(--gold); }
+#hud-visible-list li:not(.off) .eye svg:last-child,
+#hud-visible-list li.off .eye svg:first-child { display: none; }
+#hud-visible-list li.off .eye { color: var(--muted); }
+#hud-visible-list li.off > :not(.eye) { opacity: 0.45; }
+.hud-blocks .hud-slice-axis-btn { display: grid; place-items: center; }
+/* Gallery: only the blocks, in as many even columns as the panel fits; hidden ones carry a crossed-out eye. */
+#hud-visible-list.gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(3.4rem, 1fr));
+  align-content: start;
+  gap: 0.35rem;
+  padding: 2px;
+}
+#hud-visible-list.gallery li {
+  position: relative;
+  margin: 0;
+  padding: 0.2rem;
+  aspect-ratio: 1;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--icon-bg);
+}
+#hud-visible-list.gallery li:hover, #hud-visible-list.gallery li.hovered { border-color: var(--gold); }
+#hud-visible-list.gallery li.off { border-style: dashed; background: transparent; }
+#hud-visible-list.gallery .item-icon { width: 100% !important; height: 100% !important; max-width: none; max-height: none; min-width: 0; min-height: 0; flex: 1; background-color: transparent; }
+#hud-visible-list.gallery li.off .item-icon { opacity: 0.25; }
+#hud-visible-list.gallery .count, #hud-visible-list.gallery .item-name, #hud-visible-list.gallery li:not(.off) .eye { display: none; }
+#hud-visible-list.gallery li.off .eye { position: absolute; inset: 0; align-items: center; justify-content: center; margin: 0; color: var(--text); }
 .hud-slices-title { margin-right: auto; }
 /* Y / X / Z: a small segmented switch beside the heading. */
 .hud-slice-axis {
@@ -364,8 +407,6 @@ body {
   z-index: 1;
 }
 .hud-slice-all:disabled { opacity: 0.4; cursor: default; }
-.collapsed .hud-slice-axis,
-.collapsed .hud-slice-all { display: none; }
 .hud-slice-scroll {
   flex: 1 1 auto;
   min-height: 0;
@@ -460,6 +501,31 @@ body {
   padding: 0.35rem 0.55rem;
   font-size: 16px;
   box-shadow: 0 4px 16px rgba(var(--shadow-rgb), 0.45);
+}
+#all-hidden {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 3;
+  padding: 0.8rem 1rem;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: var(--text);
+  text-align: center;
+}
+#all-hidden[hidden] { display: none; }
+#all-hidden button {
+  display: block;
+  margin: 0.6rem auto 0;
+  padding: 0.35rem 0.8rem;
+  border: 1px solid var(--gold);
+  border-radius: 6px;
+  background: rgba(var(--accent-rgb), 0.18);
+  color: var(--gold);
+  font: inherit;
+  cursor: pointer;
 }
 #status {
   position: absolute;
@@ -605,18 +671,8 @@ h2.collapsible-head { display: flex; align-items: center; min-height: var(--hud-
 .hud-col > .hud-settings { flex: 1 1 0; }
 .hud-col > .collapsed { flex: 0 0 auto; }
 
-/* Layers: a full panel under the stamps in the left column. */
-.hud-col > .hud-slices {
-  flex: 0 1 auto;
-  max-height: 50%;
-  width: 100%;
-}
-.hud-col > .hud-slices.collapsed { flex: 0 0 auto; }
-/* Layers stay pinned to the bottom left and Block info to the bottom right, whatever sits above them. */
-.hud-col > .hud-slices,
+/* Block info stays pinned to the bottom right, whatever sits above it. */
 .hud-col > .hud-info { margin-top: auto; }
-/* With the stamps folded, layers take the rest of the column and only scroll when they still don't fit. */
-.hud-col > .hud-library.collapsed ~ .hud-slices { max-height: none; }
 
 /* Stamps panel: one place that pushes from the category list into a category and back. */
 .hud-nav {
@@ -904,7 +960,7 @@ h2.collapsible-head { display: flex; align-items: center; min-height: var(--hud-
 .toolbar-extras button { padding: 0.35rem; border-radius: 50%; }
 
 /* Panels: softer shadow and focus rings that follow the theme. */
-.hud-left, .hud-library, .hud-materials, .hud-settings, .hud-slices {
+.hud-left, .hud-library, .hud-materials, .hud-settings {
   box-shadow: 0 4px 16px rgba(var(--shadow-rgb), 0.4);
 }
 :focus-visible {
@@ -912,7 +968,6 @@ h2.collapsible-head { display: flex; align-items: center; min-height: var(--hud-
   outline-offset: 2px;
 }
 .hud-materials .credit a { color: var(--gold); }
-.hud-materials .credit { margin-top: 0.1rem; }
 .hud-materials.collapsed .credit { display: none; }
 
 /* Dialogs: hotkey help and About & credits. */
@@ -1025,15 +1080,15 @@ kbd {
 }
 .hotkey-list { grid-template-columns: 8.5rem 1fr; }
 
-/* Right column: one list panel (shopping list or settings) over the Block info panel. */
+/* Right column: one panel (visibility, shopping list or block setup) over the Block info panel. */
 .list-tabs {
-  display: flex;
-  gap: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 1.05fr);
   margin: 0 0 0.45rem;
 }
 .list-tabs button {
-  flex: 1 1 50%;
-  padding: 0.35rem 0.5rem;
+  padding: 0.35rem 0.2rem;
+  white-space: nowrap;
   border: 1px solid rgba(var(--fg-rgb), 0.2);
   background: rgba(var(--fg-rgb), 0.06);
   color: var(--text);
@@ -1042,7 +1097,8 @@ kbd {
   cursor: pointer;
 }
 .list-tabs button:first-child { border-radius: 6px 0 0 6px; }
-.list-tabs button:last-child { border-radius: 0 6px 6px 0; margin-left: -1px; }
+.list-tabs button + button { margin-left: -1px; }
+.list-tabs button:last-child { border-radius: 0 6px 6px 0; }
 .list-tabs button:hover:not(:disabled) { background: rgba(var(--fg-rgb), 0.12); }
 .list-tabs button.active {
   background: rgba(var(--accent-rgb), 0.18);
@@ -1114,30 +1170,41 @@ kbd {
 /* "Default: nothing to set by hand" takes the same line as a single setting, so the panel doesn't wiggle between them. */
 #hud-info-body section p.meta { margin: 0.1rem 0; font-size: 0.85rem; line-height: inherit; }
 
-/* Under the list tabs: builds counter and how much is ticked off. */
+/* Under the list tabs: how many to build, then how much is ticked off; labels left, controls right. */
+.list-tools[hidden] { display: none; }
 .list-tools {
-  display: flex;
+  display: grid;
+  grid-template-columns: 1fr auto;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 0.3rem 0.7rem;
-  margin: 0 0 0.4rem;
+  gap: 0.35rem 0.7rem;
+  margin: 0 0 0.45rem;
   font-size: 0.8rem;
   color: var(--muted);
 }
-.list-tools .builds { display: inline-flex; align-items: center; gap: 0.3rem; color: var(--text); }
-.list-tools .builds b { color: var(--gold); min-width: 1.2em; text-align: center; }
+.list-tools .builds-label { color: var(--text); font-size: 0.9rem; }
+.list-tools .builds { display: inline-flex; align-items: stretch; border: 1px solid rgba(var(--fg-rgb), 0.25); border-radius: 8px; overflow: hidden; }
+.list-tools .builds b {
+  display: grid;
+  place-items: center;
+  min-width: 2.4rem;
+  border: solid rgba(var(--fg-rgb), 0.2);
+  border-width: 0 1px;
+  color: var(--gold);
+  font-size: 1rem;
+  font-variant-numeric: tabular-nums;
+}
 .list-tools .builds button {
-  width: 1.5rem;
-  height: 1.5rem;
+  width: 2.1rem;
+  height: 1.9rem;
   padding: 0;
-  border-radius: 6px;
-  border: 1px solid rgba(var(--fg-rgb), 0.2);
+  border: 0;
   background: rgba(var(--fg-rgb), 0.06);
   color: var(--text);
   font: inherit;
+  font-size: 1.1rem;
   cursor: pointer;
 }
-.list-tools .builds button:hover:not(:disabled) { border-color: var(--gold); color: var(--gold); }
+.list-tools .builds button:hover:not(:disabled) { background: rgba(var(--accent-rgb), 0.2); color: var(--gold); }
 .list-tools .builds button:disabled { opacity: 0.4; cursor: default; }
 .list-tools .link {
   margin-left: auto;

@@ -47,7 +47,7 @@ npm run dev                     # http://localhost:5174
 
 ## Viewer
 
-The left column chooses: a Stamps panel (categories, then a category's previews; search covers everything at the top level and only the open category inside one) and the Layers panel. The right column describes the open stamp: the shopping list (with a builds counter, stack counts and tick-off rows) or the settings list (non-default block states such as a repeater's delay, container contents, lectern books, setup steps), and Block info for the block under the pointer. Press `?` for keyboard shortcuts.
+The left column chooses a stamp: categories, then a category's previews; search covers everything at the top level and only the open category inside one. The right column describes the open stamp in three tabs: Visibility (hide layers or kinds of block; click, drag for several, Alt+click for only one; it carries over to the next stamp until the page is reloaded), Shopping list (how many to build, stack counts and tick-off rows) and Block setup (what to do by hand after placing: a repeater's delay, container contents, lectern books, setup steps). Block info below shows the block under the pointer. Press `?` for keyboard shortcuts.
 
 ### Optional resource pack
 
