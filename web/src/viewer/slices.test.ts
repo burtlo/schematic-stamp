@@ -1,15 +1,18 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  carriedLayers,
   createSliceState,
   dragRange,
   hiddenSlices,
   isSliceVisible,
   nextAxis,
+  rememberSlices,
   setSliceVisible,
   sliceCount,
   sliceIndices,
   sliceLabel,
+  soloLayers,
   voxelHiddenBySlices,
 } from "./slices";
 
@@ -34,6 +37,32 @@ describe("slices", () => {
     assert.equal(sliceLabel("y", 4), "Y 4");
     assert.equal(sliceLabel("z", 0), "Z 0");
     assert.deepEqual([nextAxis("y"), nextAxis("x"), nextAxis("z")], ["x", "z", "y"]);
+  });
+
+  it("keeps hidden layers for the next stamp, and for taller ones after a short one", () => {
+    const empty = { y: [], x: [], z: [] };
+    const five = createSliceState(size(2, 5, 2), "y", empty);
+    for (const layer of [0, 1, 4]) setSliceVisible(five, layer, false);
+    let memory = rememberSlices(empty, five);
+
+    const tall = createSliceState(size(2, 8, 2), "y", memory);
+    assert.deepEqual(hiddenSlices(tall), [0, 1, 4, 5, 6, 7], "only 2 and 3 stay shown");
+    setSliceVisible(tall, 7, true);
+    memory = rememberSlices(memory, tall);
+
+    const short = createSliceState(size(2, 3, 2), "y", memory);
+    assert.deepEqual(hiddenSlices(short), [0, 1]);
+    memory = rememberSlices(memory, short);
+    assert.deepEqual(hiddenSlices(createSliceState(size(2, 8, 2), "y", memory)), [0, 1, 4, 5, 6]);
+  });
+
+  it("shows everything in a taller stamp when nothing was hidden", () => {
+    const memory = rememberSlices({ y: [], x: [], z: [] }, createSliceState(size(1, 2, 1)));
+    assert.deepEqual(hiddenSlices(createSliceState(size(1, 6, 1), "y", memory)), []);
+  });
+
+  it("shows one layer alone, also when it is the top one and the next stamp is taller", () => {
+    assert.deepEqual(carriedLayers(soloLayers(2, 3), 5), [false, false, true, false, false]);
   });
 
   it("hides voxels by the active axis only", () => {

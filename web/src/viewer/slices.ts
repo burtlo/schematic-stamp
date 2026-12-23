@@ -9,13 +9,33 @@ export type SliceState = {
   layers: Record<SliceAxis, boolean[]>;
 };
 
-const allShown = (count: number) => Array.from({ length: Math.max(0, count) }, () => true);
+/** Layers shown or hidden so far, kept while switching stamps; may reach past the open one. */
+export type SliceMemory = Record<SliceAxis, boolean[]>;
+
+/**
+ * The remembered layers cut or stretched to `count`. Layers past the remembered ones follow the top
+ * one, so "only 2 and 3" stays only 2 and 3 in a taller build.
+ */
+export function carriedLayers(memory: readonly boolean[], count: number): boolean[] {
+  const beyond = memory.length ? memory[memory.length - 1] : true;
+  return Array.from({ length: Math.max(0, count) }, (_, index) => memory[index] ?? beyond);
+}
 
 export function createSliceState(
   size: { width: number; height: number; length: number },
   axis: SliceAxis = "y",
+  memory: SliceMemory = { y: [], x: [], z: [] },
 ): SliceState {
-  return { axis, layers: { y: allShown(size.height), x: allShown(size.width), z: allShown(size.length) } };
+  return {
+    axis,
+    layers: { y: carriedLayers(memory.y, size.height), x: carriedLayers(memory.x, size.width), z: carriedLayers(memory.z, size.length) },
+  };
+}
+
+/** The memory updated with a stamp's layers; what it knew of higher layers stays. */
+export function rememberSlices(memory: SliceMemory, state: SliceState): SliceMemory {
+  const merge = (axis: SliceAxis) => [...state.layers[axis], ...memory[axis].slice(state.layers[axis].length)];
+  return { y: merge("y"), x: merge("x"), z: merge("z") };
 }
 
 export function sliceCount(state: SliceState): number {
@@ -45,6 +65,11 @@ export function setSliceVisible(state: SliceState, index: number, visible: boole
   if (index < 0 || index >= list.length || list[index] === visible) return false;
   list[index] = visible;
   return true;
+}
+
+/** Memory for one layer alone: everything else hidden, layers of taller builds included. */
+export function soloLayers(index: number, count: number): boolean[] {
+  return [...Array.from({ length: count }, (_, i) => i === index), false];
 }
 
 /** Layers of the current axis that are hidden. */

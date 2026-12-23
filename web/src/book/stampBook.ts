@@ -4,7 +4,8 @@ import { createThumbLoader } from "./thumbLoader";
 import { makeCollapsible } from "../viewer/collapsible";
 import { animateResize, hidePanel, showPanel } from "../viewer/panelMotion";
 import { icon } from "../icons/icons";
-import type { SettingsRow, StampBlockNote } from "../schem/blockSettings";
+import { titleCaseId, type SettingsRow, type StampBlockNote } from "../schem/blockSettings";
+import { createBlockFilter, type BlockFilter, type BlockRow } from "../viewer/visibility";
 import { createVirtualGrid, type VirtualGrid } from "./virtualGrid";
 import { setupDragToToggle } from "../viewer/dragToToggle";
 import { buildPack, download, licenceMix, licenceOf, type SourceInfo } from "./sharePack";
@@ -65,6 +66,8 @@ export type Stamp = {
   blockNotes?: StampBlockNote[];
   /** Non-default block settings counted from the loaded schematic. */
   settings?: SettingsRow[];
+  /** Every kind of block in the loaded schematic, for the Visibility list. */
+  blockKinds?: BlockRow[];
   /** Who made the build and where it came from, from stamp.json. */
   author?: string;
   source?: string;
@@ -185,12 +188,16 @@ export function stackText(count: number, size: number): string {
   return `${stacks} stack${stacks === 1 ? "" : "s"}${rest ? ` + ${rest}` : ""}`;
 }
 
-export type ListView = "shopping" | "settings";
+export type ListView = "visibility" | "shopping" | "settings";
+const LIST_VIEWS: ListView[] = ["visibility", "shopping", "settings"];
+
+/** Which kinds of block the 3D view shows, and what to call after changing it. */
+export type BlockVisibility = { filter: BlockFilter; onChange: () => void };
 
 /** A shopping-list or settings row under the pointer. */
 export type ListRowHover = { kind: "material"; itemId: string } | { kind: "setting"; label: string };
 
-const LIST_VIEW_KEY = "stamp-book:list-view";
+const BLOCKS_LAYOUT_KEY = "stamp-book:blocks-layout";
 const BUILDS_KEY = "stamp-book:builds";
 const GATHERED_KEY = "stamp-book:gathered";
 
@@ -211,21 +218,17 @@ function writeMap(key: string, value: Record<string, unknown>): void {
   }
 }
 
-function storedListView(): ListView {
-  try {
-    return localStorage.getItem(LIST_VIEW_KEY) === "settings" ? "settings" : "shopping";
-  } catch {
-    return "shopping";
-  }
-}
-
 export type StampHudHandle = {
   select: (stampId?: string) => void;
   selected: () => Stamp | null;
-  /** Mark the hovered block's row in the materials list and its rows (labels) in the settings list. */
+  /** Mark the hovered block's row in the materials list and its rows (labels) in the Block setup list. */
   highlightMaterial: (itemId: string | null, settingLabels?: string[]) => void;
-  /** Show the non-default block settings counted from a loaded schematic. */
-  setSettings: (stampId: string, rows: SettingsRow[]) => void;
+  /** Fill the lists read from a loaded schematic: blocks to set up by hand, and every kind of block. */
+  setSettings: (stampId: string, rows: SettingsRow[], blockKinds: BlockRow[]) => void;
+  /** Redraw what is shown and hidden; `layers` is how many layers of the open stamp are hidden. */
+  syncVisibility: (layers: number) => void;
+  /** Open a tab of the right panel, unfolding it if needed. */
+  openListView: (view: ListView) => void;
   /** Select and load a stamp in the current list, as a click would. */
   pick: (stampId: string) => boolean;
   /** Ids in the current tab/search, in grid order. */
@@ -238,7 +241,7 @@ export type StampHudHandle = {
   back: () => boolean;
   /** Star or unstar the open stamp. */
   toggleStar: () => void;
-  /** Switch the right panel between the shopping list and the settings list. */
+  /** Switch the right panel to its next tab: visibility, shopping list, block setup. */
   toggleListView: () => void;
   /** The list showing now. */
   listView: () => ListView;
@@ -396,12 +399,14 @@ export function mountStampHud(
   onSelect: (stamp: Stamp) => void,
   onRowHover: (row: ListRowHover | null) => void = () => {},
   onListView: (view: ListView) => void = () => {},
+  { filter, onChange }: BlockVisibility = { filter: createBlockFilter(), onChange: () => {} },
 ): StampHudHandle {
   let itemAtlas: ItemAtlas | null = null;
   let itemSheet: HTMLImageElement | null = null;
   let hoveredItemId = "";
   let hoveredSettings: string[] = [];
-  let listView: ListView = storedListView();
+  let listView: ListView = "visibility";
+  let hiddenLayers = 0;
   /** The top-level search, put back when returning from a category. */
   let homeSearch = "";
   /** Copies of each stamp to gather for, by stamp id (absent means 1). */
@@ -785,6 +790,7 @@ export function mountStampHud(
       })
       .join("");
     list.innerHTML = rows || "<li>No materials</li>";
+    renderVisibility(stamp);
     renderSettings(stamp);
     renderListTools(stamp);
     paintMaterialIcons();
@@ -795,6 +801,70 @@ export function mountStampHud(
     return itemAtlas && itemAtlas.icons[itemId]
       ? `<canvas class="item-icon" data-item-icon="${esc(itemId)}" title="${esc(itemId)}" width="${ITEM_ICON_DISPLAY}" height="${ITEM_ICON_DISPLAY}"></canvas>`
       : `<span class="item-icon item-icon-missing" title="${esc(itemId)}"></span>`;
+  }
+
+  /** Every kind of block in the build with an eye for shown; clicking hides or shows them all. */
+  function renderVisibility(stamp: Stamp): void {
+    const list = root.querySelector("#hud-visible-list") as HTMLElement;
+    list.innerHTML = (stamp.blockKinds ?? [])
+      .map((row) => {
+        const item = (stamp.materials || []).find((entry) => entry.id === row.id);
+        const name = item?.name ?? titleCaseId(row.id);
+        return `<li data-block="${esc(row.id)}" data-name="${esc(name)}, ${item?.count ?? row.count}" role="checkbox" tabindex="0" aria-label="${esc(name)}">${itemIconHtml(row.id)}<span class="count">${item?.count ?? row.count}</span><span class="item-name">${esc(name)}</span><span class="eye">${icon("eye", 18)}${icon("eyeOff", 18)}</span></li>`;
+      })
+      .join("");
+    syncVisibility();
+  }
+
+  function setBlocksLayout(layout: string): void {
+    root.querySelector("#hud-visible-list")!.classList.toggle("gallery", layout === "gallery");
+    root.querySelectorAll<HTMLButtonElement>("[data-blocks-layout]").forEach((btn) => {
+      const on = btn.dataset.blocksLayout === layout;
+      btn.classList.toggle("active", on);
+      btn.setAttribute("aria-pressed", String(on));
+    });
+  }
+
+  function storedBlocksLayout(): string {
+    try {
+      return localStorage.getItem(BLOCKS_LAYOUT_KEY) === "gallery" ? "gallery" : "list";
+    } catch {
+      return "list";
+    }
+  }
+
+  function changeBlock(id: string, alone: boolean): void {
+    if (alone) filter.solo(id);
+    else filter.set(id, !filter.shown(id));
+    onChange();
+  }
+
+  /** Mark rows shown or hidden in place, so the list keeps its scroll and focus. */
+  function syncVisibility(): void {
+    const stamp = catalog.stamps.find((item) => item.id === shownId);
+    const kinds = stamp?.blockKinds ?? [];
+    root.querySelectorAll<HTMLElement>("#hud-visible-list li[data-block]").forEach((row) => {
+      const shown = filter.shown(row.dataset.block!);
+      row.classList.toggle("off", !shown);
+      row.setAttribute("aria-checked", String(shown));
+      row.title = `${row.dataset.name}\nClick to ${shown ? "hide" : "show"}, drag for several, Alt+click for only this block`;
+    });
+    const here = kinds.filter((row) => !filter.shown(row.id)).length;
+    const elsewhere = filter.hidden().filter((id) => !kinds.some((row) => row.id === id));
+    const only = filter.only();
+    const names = (ids: string[]) => ids.map((id) => titleCaseId(id)).join(", ");
+    const note = root.querySelector("#hud-hidden-elsewhere") as HTMLElement;
+    note.textContent = only
+      ? `Showing only: ${names(only) || "nothing"}`
+      : elsewhere.length ? `Also hidden, not in this build: ${names(elsewhere)}` : "";
+    note.hidden = !note.textContent;
+    (root.querySelector("#hud-blocks-all") as HTMLButtonElement).disabled = !filter.active();
+    const off = here + hiddenLayers;
+    const tab = root.querySelector<HTMLButtonElement>('[data-list="visibility"]')!;
+    tab.querySelector(".tab-count")!.textContent = off ? `${off} off` : "";
+    tab.title = off
+      ? `${hiddenLayers} layers and ${here} kinds of block hidden; 0 shows everything (L switches tabs)`
+      : "Hide layers or kinds of block in the 3D view (L switches tabs)";
   }
 
   /** "Block: detail" as the block's name over its setting. */
@@ -817,8 +887,8 @@ export function mountStampHud(
     setTab.querySelector(".tab-count")!.textContent = String(blocks + setup.length);
     setTab.disabled = !setup.length && !settings.length;
     setTab.title = setTab.disabled
-      ? "This stamp has nothing to set by hand"
-      : `${blocks} blocks to set by hand, ${setup.length} setup steps (L switches)`;
+      ? "Nothing in this stamp needs setting up by hand"
+      : `${blocks} blocks to set up after placing (repeater delays, open trapdoors, items in hoppers), ${setup.length} steps before it works (L switches tabs)`;
     applyListView();
     list.innerHTML =
       settings
@@ -833,19 +903,22 @@ export function mountStampHud(
         : "");
   }
 
-  /** Builds counter and how much of the open list is ticked off. */
+  /** How many to build, and how much of the open list is ticked off. */
   function renderListTools(stamp: Stamp): void {
     const tools = root.querySelector("#hud-list-tools") as HTMLElement;
     const view = currentListView();
+    tools.hidden = view === "visibility";
+    if (tools.hidden) return;
     const keys = view === "shopping"
       ? (stamp.materials || []).map((row) => `m:${row.id}`)
       : (stamp.settings || []).map((row) => `s:${row.label}`);
     const done = keys.filter((key) => isDone(stamp, key)).length;
     const copies = buildsOf(stamp);
     tools.innerHTML = `
-      <span class="builds" title="Gather enough for this many copies">
+      <span class="builds-label" id="hud-builds-label">How many to build</span>
+      <span class="builds" role="group" aria-labelledby="hud-builds-label" title="The counts below are for this many copies">
         <button type="button" data-builds="-1" aria-label="One fewer build" ${copies <= 1 ? "disabled" : ""}>−</button>
-        <b>${copies}</b> ${copies === 1 ? "build" : "builds"}
+        <b aria-live="polite">${copies}</b>
         <button type="button" data-builds="1" aria-label="One more build">+</button>
       </span>
       <span class="ticked">${done} of ${keys.length} ${view === "shopping" ? "gathered" : "set"}</span>
@@ -872,10 +945,10 @@ export function mountStampHud(
     });
   }
 
-  /** The list showing: settings only when the open stamp has any. */
+  /** The list showing: block setup only when the open stamp has any. */
   function currentListView(): ListView {
     const settingsOff = root.querySelector<HTMLButtonElement>('[data-list="settings"]')!.disabled;
-    return settingsOff ? "shopping" : listView;
+    return settingsOff && listView === "settings" ? "shopping" : listView;
   }
 
   let reportedView: ListView | null = null;
@@ -891,17 +964,13 @@ export function mountStampHud(
       tab.classList.toggle("active", on);
       tab.setAttribute("aria-selected", String(on));
     });
+    (root.querySelector("#hud-visibility") as HTMLElement).hidden = view !== "visibility";
     (root.querySelector("#hud-materials-list") as HTMLElement).hidden = view !== "shopping";
     (root.querySelector("#hud-settings-list") as HTMLElement).hidden = view !== "settings";
   }
 
   function setListView(view: ListView): void {
     listView = view;
-    try {
-      localStorage.setItem(LIST_VIEW_KEY, view);
-    } catch {
-      /* keeps the view for this visit */
-    }
     applyListView();
     const stamp = selectedStamp();
     if (stamp) renderListTools(stamp);
@@ -909,15 +978,16 @@ export function mountStampHud(
   }
 
   function applyMaterialHover(): void {
-    root.querySelectorAll("#hud-materials-list li.hovered, #hud-settings-list li.hovered").forEach((row) => row.classList.remove("hovered"));
+    root.querySelectorAll("#hud-visible-list li.hovered, #hud-materials-list li.hovered, #hud-settings-list li.hovered").forEach((row) => row.classList.remove("hovered"));
     const marks = [
+      hoveredItemId && root.querySelector<HTMLElement>(`#hud-visible-list li[data-block="${CSS.escape(hoveredItemId)}"]`),
       hoveredItemId && root.querySelector<HTMLElement>(`#hud-materials-list li[data-item="${CSS.escape(hoveredItemId)}"]`),
       ...hoveredSettings.map((label) => root.querySelector<HTMLElement>(`#hud-settings-list li[data-setting="${CSS.escape(label)}"]`)),
     ];
     for (const row of marks) {
       if (!row) continue;
       row.classList.add("hovered");
-      if (!row.closest("ol")?.hidden) row.scrollIntoView({ block: "nearest" });
+      if (row.offsetParent) row.scrollIntoView({ block: "nearest" });
     }
   }
 
@@ -1316,10 +1386,9 @@ export function mountStampHud(
     <div class="hud-col hud-col-right">
     <aside class="hud-materials" id="hud-materials" hidden aria-label="Stamp lists">
       <div class="hud-materials-head">
-        <div>
-          <h2 id="hud-materials-title">Select a stamp</h2>
-          <p class="meta" id="hud-materials-meta"></p>
-          <p class="meta credit" id="hud-materials-credit" hidden></p>
+        <h2 id="hud-materials-title">Select a stamp</h2>
+        <div class="stamp-about">
+          <p class="about-line"><span class="meta" id="hud-materials-meta"></span><span class="meta credit" id="hud-materials-credit" hidden></span></p>
           <p class="meta in-collections" id="hud-in-collections" hidden></p>
           <dl class="stamp-facts" id="hud-facts" hidden></dl>
         </div>
@@ -1329,11 +1398,25 @@ export function mountStampHud(
         </span>
       </div>
       <div class="list-tabs" role="tablist" aria-label="List">
-        <button type="button" role="tab" data-list="shopping" title="Everything to gather before you build (L switches)">Shopping list <span class="tab-count"></span></button>
-        <button type="button" role="tab" data-list="settings">Settings <span class="tab-count"></span></button>
+        <button type="button" role="tab" data-list="visibility">Visibility <span class="tab-count"></span></button>
+        <button type="button" role="tab" data-list="shopping" title="Everything to gather before you build (L switches tabs)">Shopping list <span class="tab-count"></span></button>
+        <button type="button" role="tab" data-list="settings">Block setup <span class="tab-count"></span></button>
       </div>
       <div class="list-tools" id="hud-list-tools"></div>
-      <ol id="hud-materials-list"></ol>
+      <div class="hud-visibility" id="hud-visibility">
+        <section class="hud-blocks" aria-label="Blocks">
+          <h3><span class="hud-slices-title">Blocks</span>
+            <span class="hud-slice-axis" role="group" aria-label="Show blocks as">
+              <button type="button" class="hud-slice-axis-btn" data-blocks-layout="list" title="List with names and counts">${icon("list", 15)}</button>
+              <button type="button" class="hud-slice-axis-btn" data-blocks-layout="gallery" title="Gallery: just the blocks">${icon("grid", 15)}</button>
+            </span>
+            <button type="button" class="hud-slice-all" id="hud-blocks-all" title="Show every kind of block again">All</button>
+          </h3>
+          <p class="meta" id="hud-hidden-elsewhere" hidden></p>
+          <ol id="hud-visible-list"></ol>
+        </section>
+      </div>
+      <ol id="hud-materials-list" hidden></ol>
       <ol id="hud-settings-list" hidden></ol>
     </aside>
     <aside class="hud-info" id="hud-info" hidden aria-label="Block info" aria-live="polite">
@@ -1464,9 +1547,10 @@ export function mountStampHud(
     onRowHover(row);
   };
   listsPanel.addEventListener("pointerover", (event) => {
-    const li = (event.target as HTMLElement).closest<HTMLElement>("li[data-item], li[data-setting]");
+    const li = (event.target as HTMLElement).closest<HTMLElement>("li[data-item], li[data-block], li[data-setting]");
     if (!li) return emitRow(null);
-    if (li.dataset.item) emitRow({ kind: "material", itemId: li.dataset.item });
+    const itemId = li.dataset.item ?? li.dataset.block;
+    if (itemId) emitRow({ kind: "material", itemId });
     else emitRow({ kind: "setting", label: li.dataset.setting! });
   });
   listsPanel.addEventListener("pointerleave", () => emitRow(null));
@@ -1477,6 +1561,26 @@ export function mountStampHud(
     const go = target.closest<HTMLElement>("[data-open-tab]");
     if (go) {
       openCategory(go.dataset.openTab!);
+      return;
+    }
+    if (target.closest("#hud-blocks-all")) {
+      filter.showAll();
+      onChange();
+      return;
+    }
+    const layout = target.closest<HTMLElement>("[data-blocks-layout]")?.dataset.blocksLayout;
+    if (layout) {
+      setBlocksLayout(layout);
+      try {
+        localStorage.setItem(BLOCKS_LAYOUT_KEY, layout);
+      } catch {
+        /* keeps it for this visit */
+      }
+      return;
+    }
+    const kind = target.closest<HTMLElement>("li[data-block]");
+    if (kind) {
+      changeBlock(kind.dataset.block!, event.altKey);
       return;
     }
     const step = target.closest<HTMLButtonElement>("[data-builds]");
@@ -1497,6 +1601,24 @@ export function mountStampHud(
     }
     const li = target.closest<HTMLElement>("li[data-item], li[data-setting]");
     if (li) toggleDone(li.dataset.item ? `m:${li.dataset.item}` : `s:${li.dataset.setting}`);
+  });
+
+  listsPanel.addEventListener("keydown", (event) => {
+    const kind = (event.target as HTMLElement).closest<HTMLElement>("li[data-block]");
+    if (!kind || (event.key !== " " && event.key !== "Enter")) return;
+    event.preventDefault();
+    changeBlock(kind.dataset.block!, event.altKey);
+  });
+  setBlocksLayout(storedBlocksLayout());
+  setupDragToToggle(root.querySelector<HTMLElement>("#hud-visible-list")!, {
+    itemSelector: "li[data-block]",
+    getKey: (row) => row.dataset.block ?? null,
+    getValue: (id) => filter.shown(id),
+    setValue(id, shown) {
+      if (filter.shown(id) === shown) return;
+      filter.set(id, shown);
+      onChange();
+    },
   });
 
   const parseHash = (): { tab: string; id: string } | null => {
@@ -1608,7 +1730,18 @@ export function mountStampHud(
     back: goBack,
     listView: currentListView,
     toggleListView() {
-      setListView(listView === "shopping" ? "settings" : "shopping");
+      const settingsOff = root.querySelector<HTMLButtonElement>('[data-list="settings"]')!.disabled;
+      const views = LIST_VIEWS.filter((view) => view !== "settings" || !settingsOff);
+      setListView(views[(views.indexOf(currentListView()) + 1) % views.length]);
+    },
+    openListView(view) {
+      const panel = root.querySelector("#hud-materials") as HTMLElement;
+      if (panel.classList.contains("collapsed")) panel.querySelector<HTMLButtonElement>(".panel-fold")?.click();
+      setListView(view);
+    },
+    syncVisibility(layers) {
+      hiddenLayers = layers;
+      syncVisibility();
     },
     showBlockInfo(html) {
       const panel = root.querySelector("#hud-info") as HTMLElement;
@@ -1645,10 +1778,11 @@ export function mountStampHud(
         : [...state.favorites, stamp.id];
       render();
     },
-    setSettings(stampId, rows) {
+    setSettings(stampId, rows, blockKinds) {
       const stamp = catalog.stamps.find((item) => item.id === stampId);
       if (!stamp) return;
       stamp.settings = rows;
+      stamp.blockKinds = blockKinds;
       if (state.selectedId === stampId) renderMaterials();
     },
     highlightMaterial(itemId, settingLabels = []) {

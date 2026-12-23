@@ -1,17 +1,20 @@
-import { makeCollapsible } from "./collapsible";
 import { animateResize } from "./panelMotion";
 import { setupDragToToggle } from "./dragToToggle";
 import {
+  carriedLayers,
   dragRange,
   SLICE_AXES,
   createSliceState,
   hiddenSlices,
   isSliceVisible,
   nextAxis,
+  rememberSlices,
   setSliceVisible,
   sliceIndices,
   sliceLabel,
+  soloLayers,
   type SliceAxis,
+  type SliceMemory,
   type SliceState,
 } from "./slices";
 
@@ -22,7 +25,7 @@ export type SlicesPanelHandle = {
   state: () => SliceState | null;
   /** Switch to the next axis: Y, X, Z. */
   toggleAxis: () => void;
-  /** Show every layer again. */
+  /** Show every layer again, on every axis. */
   showAll: () => void;
   dispose: () => void;
 };
@@ -35,16 +38,20 @@ const AXIS_TITLES: Record<SliceAxis, string> = {
 
 /**
  * Layers as a grid of numbered squares, one per layer of the chosen axis. Click a square to hide
- * or show that layer, or drag across squares to paint them all the same way.
+ * or show that layer, drag across squares to paint them all the same way, or Alt+click to show
+ * only that layer (again to go back), as in the character editor. What is hidden stays
+ * hidden when another stamp opens, until the page closes.
  */
 export function mountSlicesPanel(parent: HTMLElement, onChange: () => void): SlicesPanelHandle {
   let state: SliceState | null = null;
-  let size: Size | null = null;
+  let memory: SliceMemory = { y: [], x: [], z: [] };
+  /** A layer shown alone by Alt+click, per axis, and the layers to go back to. */
+  let solos: Partial<Record<SliceAxis, { index: number; before: boolean[] }>> = {};
 
   const group = document.createElement("div");
   group.innerHTML = `
-    <aside class="hud-slices" id="hud-slices" hidden aria-label="Layers">
-      <h2><span class="hud-slices-title">Layers</span>
+    <section class="hud-slices" id="hud-slices" hidden aria-label="Layers">
+      <h3><span class="hud-slices-title">Layers</span>
         <span class="hud-slice-axis" role="group" aria-label="Cut layers along">
           ${SLICE_AXES.map(
             (axis) =>
@@ -52,17 +59,16 @@ export function mountSlicesPanel(parent: HTMLElement, onChange: () => void): Sli
           ).join("")}
         </span>
         <button type="button" class="hud-slice-all" id="hud-slice-all" title="Show every layer again">All</button>
-      </h2>
+      </h3>
       <div class="hud-slice-scroll">
         <div class="hud-slice-list" id="hud-slice-list" role="group" aria-label="Layers to show"></div>
       </div>
-    </aside>
+    </section>
   `;
   const panel = group.querySelector<HTMLElement>("#hud-slices")!;
   const list = group.querySelector<HTMLElement>("#hud-slice-list")!;
   const allButton = group.querySelector<HTMLButtonElement>("#hud-slice-all")!;
-  parent.append(panel);
-  makeCollapsible(panel, panel.querySelector<HTMLElement>(":scope > h2")!, "slices", "layers");
+  parent.prepend(panel);
 
   function syncAxisButtons(): void {
     const axis = state?.axis ?? "y";
@@ -93,7 +99,7 @@ export function mountSlicesPanel(parent: HTMLElement, onChange: () => void): Sli
     indices.forEach((index, position) => {
       const btn = list.children[position] as HTMLButtonElement;
       btn.dataset.index = String(index);
-      btn.title = sliceLabel(current.axis, index);
+      btn.title = `${sliceLabel(current.axis, index)}: click to hide or show, drag for several, Alt+click for only this layer`;
       btn.setAttribute("aria-label", sliceLabel(current.axis, index));
       if (btn.textContent !== String(index)) btn.textContent = String(index);
     });
@@ -128,8 +134,28 @@ export function mountSlicesPanel(parent: HTMLElement, onChange: () => void): Sli
   }
 
   function showAll(): void {
-    if (!state || !hiddenSlices(state).length) return;
+    if (!state) return;
+    memory[state.axis] = [];
+    delete solos[state.axis];
+    if (!hiddenSlices(state).length) return;
     state.layers[state.axis] = state.layers[state.axis].map(() => true);
+    syncSliceButtons();
+    onChange();
+  }
+
+  function soloLayer(index: number): void {
+    if (!state) return;
+    const axis = state.axis;
+    const count = state.layers[axis].length;
+    const solo = solos[axis];
+    if (solo?.index === index) {
+      memory[axis] = solo.before;
+      delete solos[axis];
+    } else {
+      solos[axis] = { index, before: solo?.before ?? rememberSlices(memory, state)[axis] };
+      memory[axis] = soloLayers(index, count);
+    }
+    state.layers[axis] = carriedLayers(memory[axis], count);
     syncSliceButtons();
     onChange();
   }
@@ -147,7 +173,8 @@ export function mountSlicesPanel(parent: HTMLElement, onChange: () => void): Sli
     if (!btn || !state) return;
     const index = Number(btn.dataset.index);
     if (!Number.isInteger(index)) return;
-    applyVisible(index, !isSliceVisible(state, index));
+    if (event.altKey) soloLayer(index);
+    else applyVisible(index, !isSliceVisible(state, index));
   });
 
   // A drag works like selecting text: layers between where it started and the square under the
@@ -173,15 +200,16 @@ export function mountSlicesPanel(parent: HTMLElement, onChange: () => void): Sli
 
   return {
     setVolume(volume) {
-      size = volume;
+      if (state) memory = rememberSlices(memory, state);
       if (!volume || volume.width <= 0 || volume.height <= 0 || volume.length <= 0) {
         state = null;
         panel.hidden = true;
         renderList();
         return;
       }
+      const axis = state?.axis ?? "y";
       const from = panel.hidden ? null : panel.getBoundingClientRect().height;
-      state = createSliceState(volume, state?.axis ?? "y");
+      state = createSliceState(volume, axis, memory);
       panel.hidden = false;
       syncAxisButtons();
       renderList();
@@ -192,7 +220,12 @@ export function mountSlicesPanel(parent: HTMLElement, onChange: () => void): Sli
       if (state) setAxis(nextAxis(state.axis));
     },
     showAll() {
-      if (state && size) showAll();
+      memory = { y: [], x: [], z: [] };
+      solos = {};
+      if (!state) return;
+      for (const axis of SLICE_AXES) state.layers[axis] = state.layers[axis].map(() => true);
+      syncSliceButtons();
+      onChange();
     },
     dispose() {
       stopDrag();

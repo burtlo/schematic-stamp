@@ -85,23 +85,27 @@ test("a stamp opens from the address with its lists and layers", async ({ page }
   await page.goto(`/#/redstone/${andGate.id}`);
   await expect(page.locator("#hud-materials")).toBeVisible();
   await expect(page.locator("#hud-materials-title")).toHaveText(andGate.name);
-  await expect(page.locator("#hud-materials-list li").first()).toBeVisible();
   await expect(page.locator("#status:not([data-busy])")).toHaveText("", { timeout: 20_000 });
-  await expect(page.locator("#hud-slices")).toBeVisible();
+  await expect(page.locator('[data-list="visibility"]')).toHaveClass(/active/);
+  await expect(page.locator("#hud-visibility #hud-slices")).toBeVisible();
+  await expect(page.locator("#hud-visible-list li").first()).toBeVisible();
   await expect(page.locator("#hud-slice-list .hud-slice").first()).toBeVisible();
   expect(errors).toEqual([]);
 });
 
 test("builds multiply counts; ticks persist and clear", async ({ page }) => {
   await page.goto(`/#/redstone/${andGate.id}`);
+  await page.locator('[data-list="shopping"]').click();
   const firstCount = page.locator("#hud-materials-list li .count").first();
   await expect(firstCount).toBeVisible();
   const one = Number((await firstCount.innerText()).replace(/\D/g, ""));
   const tools = page.locator("#hud-list-tools");
-  await expect(tools).toContainText("1 build");
+  const copies = tools.locator(".builds b");
+  await expect(tools).toContainText("How many to build");
+  await expect(copies).toHaveText("1");
 
   await tools.locator('[data-builds="1"]').click();
-  await expect(tools).toContainText("2 builds");
+  await expect(copies).toHaveText("2");
   await expect(firstCount).toHaveText(new RegExp(`^${one * 2}`));
 
   const rows = await page.locator("#hud-materials-list li[data-item]").count();
@@ -110,16 +114,17 @@ test("builds multiply counts; ticks persist and clear", async ({ page }) => {
   await expect(tools).toContainText(`1 of ${rows} gathered`);
 
   await page.reload();
-  await expect(page.locator("#hud-list-tools")).toContainText("2 builds");
+  await page.locator('[data-list="shopping"]').click();
+  await expect(copies).toHaveText("2");
   await expect(page.locator("#hud-materials-list li").first()).toHaveClass(/done/);
 
   await page.locator("#hud-list-tools [data-clear]").click();
   await expect(page.locator("#hud-list-tools")).toContainText(`0 of ${rows} gathered`);
   await page.locator('#hud-list-tools [data-builds="-1"]').click();
-  await expect(page.locator("#hud-list-tools")).toContainText("1 build");
+  await expect(copies).toHaveText("1");
 });
 
-test("settings tab lists blocks to set by hand and ticks them", async ({ page }) => {
+test("block setup tab lists blocks to set by hand and ticks them", async ({ page }) => {
   const withSettings = redstone.find((s) => s.id === "redstone-brewer-chest") ?? andGate;
   await page.goto(`/#/redstone/${withSettings.id}`);
   await expect(page.locator("#status:not([data-busy])")).toHaveText("", { timeout: 20_000 });
@@ -190,14 +195,14 @@ test("hotkeys: / searches, 1 folds stamps, Backspace goes back", async ({ page }
   await expect(page.locator("#hud-home")).toBeDisabled();
 });
 
-type Snapshot = { viewingId: string; volume: [number, number, number] | null; slices: { axis: string; count: number; hidden: number[] } };
+type Snapshot = { viewingId: string; vertices: number; hiddenBlocks: string[]; volume: [number, number, number] | null; slices: { axis: string; count: number; hidden: number[] } };
 const snapshot = (page: Page) =>
   page.evaluate(() => (window as unknown as { __stampDebug: { snapshot(): Snapshot } }).__stampDebug.snapshot());
 
 async function openLoaded(page: Page, path: string): Promise<void> {
   await page.goto(path);
   await expect(page.locator("#status:not([data-busy])")).toHaveText("", { timeout: 20_000 });
-  await expect(page.locator("#hud-slice-list .hud-slice").first()).toBeVisible();
+  await expect(page.locator("#hud-slice-list .hud-slice").first()).toBeVisible({ timeout: 20_000 });
 }
 
 test("layers: numbered squares per axis; click, drag a range, walk it back, All", async ({ page }) => {
@@ -241,6 +246,97 @@ test("layers: numbered squares per axis; click, drag a range, walk it back, All"
   await page.mouse.up();
   expect((await snapshot(page)).slices.hidden).toEqual([0, 1]);
   expect(errors).toEqual([]);
+});
+
+test("visibility: hidden blocks and layers stay hidden in the next stamp, and reset on reload", async ({ page }) => {
+  const errors = watchErrors(page);
+  const next = redstone.find((s) => s.id === "redstone-or-gate") ?? redstone.find((s) => s.id !== andGate.id)!;
+  await openLoaded(page, `/#/redstone/${andGate.id}`);
+  const full = await snapshot(page);
+  const torch = page.locator('#hud-visible-list li[data-block="minecraft:redstone_torch"]');
+  await torch.click();
+  await expect(torch).toHaveClass(/off/);
+  await expect(torch).toHaveAttribute("aria-checked", "false");
+  await page.locator('#hud-slice-list .hud-slice[data-index="1"]').click();
+  // The count updates with the redraw, so both changes are in the mesh once it says 2.
+  await expect(page.locator('[data-list="visibility"] .tab-count')).toHaveText("2 off");
+  const kept = await snapshot(page);
+  expect(kept.vertices).toBeLessThan(full.vertices);
+  expect(kept.hiddenBlocks).toEqual(["minecraft:redstone_torch"]);
+
+  // Another stamp and back: the same things are hidden, and the view is the same.
+  await page.evaluate((id) => (location.hash = `#/redstone/${id}`), next.id);
+  await expect.poll(async () => (await snapshot(page)).viewingId).toBe(next.id);
+  expect((await snapshot(page)).slices.hidden).toContain(1);
+  await page.evaluate((id) => (location.hash = `#/redstone/${id}`), andGate.id);
+  await expect.poll(async () => (await snapshot(page)).viewingId).toBe(andGate.id);
+  expect((await snapshot(page)).vertices).toBe(kept.vertices);
+  await expect(torch).toHaveClass(/off/);
+
+  await page.locator("#world").click({ position: { x: 700, y: 450 } });
+  await page.keyboard.press("0");
+  await expect.poll(async () => (await snapshot(page)).vertices).toBe(full.vertices);
+
+  await torch.click();
+  await expect(torch).toHaveClass(/off/);
+  await page.reload();
+  await expect(torch).toBeVisible({ timeout: 20_000 });
+  await expect(torch).not.toHaveClass(/off/);
+  expect((await snapshot(page)).vertices).toBe(full.vertices);
+  expect(errors).toEqual([]);
+});
+
+test("visibility: Alt+click shows only one block or layer; a blank view offers everything back", async ({ page }) => {
+  await openLoaded(page, `/#/redstone/${andGate.id}`);
+  const full = await snapshot(page);
+  const rows = page.locator("#hud-visible-list li");
+  const n = await rows.count();
+  await rows.first().click({ modifiers: ["Alt"] });
+  await expect(page.locator("#hud-visible-list li.off")).toHaveCount(n - 1);
+  await expect(page.locator("#hud-hidden-elsewhere")).toContainText("Showing only");
+  await rows.first().click({ modifiers: ["Alt"] });
+  await expect(page.locator("#hud-visible-list li.off")).toHaveCount(0);
+
+  // Dragging down the list hides each block crossed.
+  await rows.first().hover();
+  await page.mouse.down();
+  const last = (await rows.nth(n - 1).boundingBox())!;
+  await page.mouse.move(last.x + 40, last.y + last.height / 2, { steps: 20 });
+  await page.mouse.up();
+  await expect(page.locator("#hud-visible-list li.off")).toHaveCount(n);
+  const note = page.locator("#all-hidden");
+  await expect(note).toBeVisible();
+  await note.locator("button").click();
+  await expect(note).toBeHidden();
+  await expect.poll(async () => (await snapshot(page)).vertices).toBe(full.vertices);
+
+  const square = page.locator('#hud-slice-list .hud-slice[data-index="0"]');
+  await square.click({ modifiers: ["Alt"] });
+  await expect.poll(async () => (await snapshot(page)).slices.hidden).toEqual(Array.from({ length: full.volume![1] - 1 }, (_, i) => i + 1));
+  await square.click({ modifiers: ["Alt"] });
+  await expect.poll(async () => (await snapshot(page)).slices.hidden).toEqual([]);
+});
+
+test("visibility: the gallery shows the blocks alone in even columns, hides them too, and is remembered", async ({ page }) => {
+  await openLoaded(page, `/#/redstone/${andGate.id}`);
+  await page.locator('[data-blocks-layout="gallery"]').click();
+  const list = page.locator("#hud-visible-list");
+  await expect(list).toHaveClass(/gallery/);
+  await expect(list.locator(".item-name").first()).toBeHidden();
+  const [grid, a, b] = [(await list.boundingBox())!, (await list.locator("li").nth(0).boundingBox())!, (await list.locator("li").nth(1).boundingBox())!];
+  expect(Math.abs(a.y - b.y)).toBeLessThan(1);
+  expect(Math.abs(a.width - a.height)).toBeLessThan(1);
+  const columns = await list.evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(" ").length);
+  expect(columns).toBeGreaterThan(3);
+  expect(a.width * columns).toBeGreaterThan(grid.width * 0.85);
+
+  await list.locator("li").first().click();
+  await expect(list.locator("li").first()).toHaveClass(/off/);
+  await page.reload();
+  await expect(list).toHaveClass(/gallery/);
+  await expect(list.locator("li").first()).toBeVisible({ timeout: 20_000 });
+  await page.locator('[data-blocks-layout="list"]').click();
+  await expect(list.locator(".item-name").first()).toBeVisible();
 });
 
 test("share: the button in the bottom row picks the stamp on view; Cancel and Esc leave", async ({ page }) => {

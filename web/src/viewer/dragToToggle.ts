@@ -25,12 +25,13 @@ function keyUnderPoint(
 /**
  * Click toggles one item. Pointer-down + drag paints the inverted start
  * value across every item the cursor crosses (character-editor layers).
+ * Alt is left to the caller, for "only this one".
  */
 export function setupDragToToggle(root: HTMLElement, options: DragToToggleOptions): () => void {
   const { itemSelector, getKey, getValue, setValue } = options;
 
   const onPointerDown = (event: PointerEvent) => {
-    if (event.button !== 0) return;
+    if (event.button !== 0 || event.altKey) return;
     const startEl = (event.target as HTMLElement | null)?.closest(itemSelector);
     if (!(startEl instanceof HTMLElement) || !root.contains(startEl)) return;
     const startKey = getKey(startEl);
