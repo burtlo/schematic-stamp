@@ -16,6 +16,8 @@ export type McAssets = {
   atlas: string;
   packName?: string;
   states: Record<string, BakedState>;
+  /** Full solid blocks on offer to build with: [state, name, 1 when ordinary]; absent in older exports. */
+  solids?: [string, string, number][];
 };
 
 export type MeshArrays = {

@@ -119,6 +119,15 @@ def stamp_facts(stamp_dir: Path) -> list[list[str]]:
     return [[str(row[0]), str(row[1])] for row in rows if isinstance(row, list) and len(row) == 2]
 
 
+def made_from(stamp_dir: Path) -> str:
+    """The stamp this one was saved from with other solid blocks, else ""."""
+    try:
+        data = json.loads((stamp_dir / "stamp.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return ""
+    return str(data.get("madeFrom") or "")
+
+
 def stamp_materials(stamp_dir: Path, jar: Path) -> list[dict[str, object]]:
     materials_path = generated(stamp_dir, "materials.json")
     if materials_path.is_file():
@@ -290,6 +299,8 @@ def slim_record(record: dict, details: bool = False) -> dict:
         slim["added"] = record["added"]
     if details and record.get("summary"):
         slim["summary"] = record["summary"]
+    if details and record.get("madeFrom"):
+        slim["madeFrom"] = record["madeFrom"]
     if details and record.get("facts"):
         slim["facts"] = record["facts"]
     return slim
@@ -402,6 +413,7 @@ def stamp_record(guides_dir: Path, category: str, stamp_dir: Path, jar: Path) ->
         "tags": stamp_tags(stamp_dir),
         "summary": stamp_summary(stamp_dir),
         "facts": stamp_facts(stamp_dir),
+        "madeFrom": made_from(stamp_dir),
         "size": f"{width}×{height}×{length}",
         "previews": [preview_href(guides_dir, stamp_dir, index) for index in range(PREVIEW_COUNT)],
         "schem": Path(os.path.relpath(stamp_dir / "schematic.schem", start=guides_dir)).as_posix(),

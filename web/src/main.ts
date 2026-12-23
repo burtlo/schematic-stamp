@@ -2,10 +2,10 @@
  * Category / library HUD over a Three.js world. Picking a stamp loads it in 3D.
  */
 import * as THREE from "three";
-import { hydrateCatalog, mountStampHud, type ListRowHover, type ListView, type Stamp } from "./book/stampBook";
+import { hydrateCatalog, mountStampHud, shownMaterials, type ListRowHover, type ListView, type Stamp } from "./book/stampBook";
 import { blockSettingLabels, contentsLines, settingsSummary, stateSettings, titleCaseId } from "./schem/blockSettings";
 import { itemIdFromState } from "./schem/itemId";
-import { idxXyz } from "./schem/parseSchem";
+import { idxXyz, type SchematicVolume } from "./schem/parseSchem";
 import { pickVoxel } from "./viewer/blockPick";
 import { createBlockGrid } from "./viewer/blockGrid";
 import { createRedstoneLabels } from "./viewer/redstoneLabels";
@@ -25,6 +25,22 @@ import {
 } from "./viewer/schematicMesh";
 import { hiddenSlices, voxelHiddenBySlices } from "./viewer/slices";
 import { blockRows, createBlockFilter, hiddenStates } from "./viewer/visibility";
+import {
+  chooseSwaps,
+  readPreference,
+  solidBlocks,
+  swapCells,
+  swappedRows,
+  swapSources,
+  swapVolume,
+  swapWarning,
+  takesPreference,
+  withRecent,
+  writePreference,
+  type SolidBlock,
+  type SwapChoice,
+  type SwapSource,
+} from "./viewer/solidSwap";
 import { mountSlicesPanel } from "./viewer/slicesPanel";
 import { icon } from "./icons/icons";
 import { installHotkeys, type Hotkey } from "./viewer/hotkeys";
@@ -76,6 +92,14 @@ let sliceRaf = 0;
 const blockFilter = createBlockFilter();
 /** Whether blockFilter hides each palette entry of the open stamp. */
 let hiddenPalette: boolean[] = [];
+/** Every solid block on offer, by id. */
+let solids = new Map<string, SolidBlock>();
+/** The open stamp's swappable blocks as built, and what each is shown as. */
+let sources: SwapSource[] = [];
+let swaps: SwapChoice = {};
+/** Swaps picked in one stamp, kept while the page is open. */
+const ownSwaps = new Map<string, SwapChoice>();
+let preference = readPreference();
 let sliceRebuilds = 0;
 const loadTimings: { id: string; ms: number; fetchMs?: number; parseMs?: number; meshMs?: number }[] = [];
 
@@ -103,6 +127,7 @@ if (import.meta.env.DEV) {
               hidden: hiddenSlices(state),
             }
           : null,
+        swaps,
         hiddenBlocks: loaded ? [...new Set(loaded.volume.palette.filter((_, i) => hiddenPalette[i]).map(itemIdFromState))] : [],
         sliceRebuilds,
         gpu: { geometries: ctx.renderer.info.memory.geometries, textures: ctx.renderer.info.memory.textures },
@@ -152,6 +177,72 @@ function showEverything(): void {
   onBlocksChanged();
 }
 
+/** Work out a stamp's solid blocks and return the build to draw, with any swaps made. */
+function withSwaps(stamp: Stamp, original: SchematicVolume): { sources: SwapSource[]; swaps: SwapChoice; volume: SchematicVolume } {
+  const found = swapSources(original, (id) => (stamp.madeFrom ? solids.has(id) : solids.get(id)?.plain === true));
+  const choice = chooseSwaps(original, found, ownSwaps.get(stamp.id) ?? {}, preference.block, stamp);
+  return { sources: found, swaps: choice, volume: swapVolume(original, swapCells(original, found, choice, solids)) };
+}
+
+/** Tell the right panel what the open stamp is made of now. */
+function showLists(stamp: Stamp): void {
+  if (!loaded) return;
+  const { volume, original } = loaded;
+  const shown = (id: string) => solids.get(swaps[id]) ?? solids.get(id)!;
+  hud?.setSolids(
+    stamp.id,
+    {
+      stampName: stamp.name,
+      sources: sources.map(({ id, cells }) => ({ id, name: solids.get(id)!.name, count: cells.length, shown: shown(id) })),
+      solids: [...solids.values()],
+      recent: preference.recent,
+      warning: sources.map(({ id }) => (shown(id).id === id ? "" : swapWarning(original, shown(id).id))).find(Boolean) ?? "",
+    },
+    swappedRows(sources, swaps, solids),
+  );
+  hud?.setSettings(stamp.id, settingsSummary(volume.blocks, volume.palette, itemName, volume.contents, itemIdFromState), blockRows(volume.blocks, volume.palette, emptyStates()));
+}
+
+/** Draw the open stamp again after its swaps changed. */
+function applySwaps(): void {
+  const stamp = hud?.selected();
+  if (!loaded || !stamp || stamp.id !== viewingId) return;
+  const next = withSwaps(stamp, loaded.original);
+  swaps = next.swaps;
+  loaded.volume = next.volume;
+  showLists(stamp);
+  onBlocksChanged();
+}
+
+/** Show one of the open stamp's solid blocks as another. In place of the main one it becomes the preferred block. */
+function pickSolid(from: string, to: string): void {
+  const stamp = hud?.selected();
+  if (!loaded || !stamp || stamp.id !== viewingId) return;
+  const own = { ...ownSwaps.get(stamp.id) };
+  delete own[from];
+  const carries = from === sources[0]?.id && takesPreference(stamp) && !swapWarning(loaded.original, to);
+  if (carries) preference = { ...preference, block: to === from ? null : to };
+  if (to !== from) {
+    if (!carries) own[from] = to;
+    preference = withRecent(preference, to);
+  }
+  ownSwaps.set(stamp.id, own);
+  writePreference(preference);
+  applySwaps();
+}
+
+/** Show the open stamp as built, and stop putting the preferred block in others. */
+function resetSolids(): void {
+  const stamp = hud?.selected();
+  if (!stamp) return;
+  ownSwaps.delete(stamp.id);
+  if (takesPreference(stamp)) {
+    preference = { ...preference, block: null };
+    writePreference(preference);
+  }
+  applySwaps();
+}
+
 function refreshRedstoneLabels(): void {
   redstoneLabels.set(loaded?.volume ?? null, loaded?.mesh ?? null, hiddenVoxel);
 }
@@ -199,7 +290,8 @@ function setStatus(text: string, delayMs = 0): void {
 
 function itemName(itemId: string): string {
   const full = itemId.includes(":") ? itemId : `minecraft:${itemId}`;
-  const row = hud?.selected()?.materials.find((item) => item.id === full || item.id === itemId);
+  const stamp = hud?.selected();
+  const row = stamp && shownMaterials(stamp).find((item) => item.id === full || item.id === itemId);
   return row ? row.name : titleCaseId(itemId);
 }
 
@@ -321,7 +413,9 @@ async function viewStamp(stamp: Stamp): Promise<void> {
     const initial = assetsReady ?? await blockAssets;
     if (gen !== loadGen) return;
     // The current build and its layers stay up while the next one loads, then swap in one frame.
-    const next = await loadSchematicMesh(stamp.schem, initial.assets, initial.texture);
+    if (!solids.size) solids = new Map(solidBlocks(initial.assets.solids).map((block) => [block.id, block]));
+    let drawn: ReturnType<typeof withSwaps>;
+    const next = await loadSchematicMesh(stamp.schem, initial.assets, initial.texture, (original) => (drawn = withSwaps(stamp, original)).volume);
     if (gen !== loadGen) {
       disposeSchematic(ctx.scene, next);
       return;
@@ -329,13 +423,14 @@ async function viewStamp(stamp: Stamp): Promise<void> {
     disposeSchematic(ctx.scene, loaded);
     clearHover();
     loaded = next;
+    ({ sources, swaps } = drawn!);
     hiddenPalette = hiddenStates(next.volume.palette, blockFilter);
     if (initial !== assetsReady) refreshAppearance();
     viewingId = stamp.id;
     markOutline.set([], null, null, null);
     settingsOutline.set([], null, null, null);
     hud?.showBlockInfo("");
-    hud?.setSettings(stamp.id, settingsSummary(next.volume.blocks, next.volume.palette, itemName, next.volume.contents, itemIdFromState), blockRows(next.volume.blocks, next.volume.palette, emptyStates()));
+    showLists(stamp);
     slices?.setVolume(next.volume);
     // What was hidden for the last stamp stays hidden, from this one's first frame.
     const layers = slices?.state();
@@ -387,6 +482,7 @@ function mountShortcutsAndExtras(): void {
     { group: "Stamps", keys: ["O"], match: ["o"], label: "Browse full screen, a page at a time", run: () => hud?.openBook() },
     { group: "Visibility", keys: ["V"], match: ["v"], label: "Switch layers between Y, X and Z", run: () => slices?.toggleAxis() },
     { group: "Visibility", keys: ["0"], match: ["0"], label: "Show every layer and block again", run: showEverything },
+    { group: "Visibility", keys: ["X"], match: ["x"], label: "Try another solid block in the build", run: () => hud?.toggleSolidPicker() },
     { group: "Panels", keys: ["1"], match: ["1"], label: "Fold or open stamps", run: () => foldPanel(".hud-library") },
     { group: "Panels", keys: ["2"], match: ["2"], label: "Open the Visibility tab: layers and blocks", run: () => hud?.openListView("visibility") },
     { group: "Panels", keys: ["3"], match: ["3"], label: "Fold or open the lists", run: () => foldPanel(".hud-materials") },
@@ -441,6 +537,7 @@ async function main(): Promise<void> {
     onRowHover,
     onListView,
     { filter: blockFilter, onChange: onBlocksChanged },
+    { pick: pickSolid, reset: resetSolids, cells: () => (loaded ? swapCells(loaded.original, sources, swaps, solids) : []) },
   );
   const visibilityTab = hudRoot.querySelector<HTMLElement>("#hud-visibility")!;
   slices = mountSlicesPanel(visibilityTab, scheduleSliceRebuild);

@@ -75,6 +75,12 @@ export async function createCategory(title: string): Promise<string> {
   return String(result.category);
 }
 
+/** Save a stamp as a new one with the given cells changed; returns the new stamp's id. */
+export async function saveSwapped(request: { category: string; id: string; name: string; swaps: { to: string; cells: number[] }[] }): Promise<string> {
+  const result = await post("/import/swap", JSON.stringify(request), true);
+  return String(result.id);
+}
+
 export function mountImport(options: ImportOptions): void {
   const { search, store, known, categories, label, currentCategory } = options;
   const row = document.createElement("div");

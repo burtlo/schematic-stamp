@@ -33,6 +33,7 @@ from item_icons import (
 from mc_block_models import DEFAULT_JAR, MinecraftAssets, load_assets
 from render_ingame_preview import base_name, iter_library_schems, pack_atlas
 from schem_io import CATALOGS, EMPTY_BLOCKS, load_schem
+from solid_blocks import drawn_states, solid_blocks
 from stamp_cache import StampCache
 
 REPO = Path(__file__).resolve().parent.parent
@@ -89,6 +90,8 @@ def export_web_assets(library: Path, out_dir: Path, jar: Path, category: str | N
     print(f"{len(states)} unique blockstates")
     assets = MinecraftAssets(jar, resource_pack)
     try:
+        solids = solid_blocks(assets)
+        states = sorted({*states, *drawn_states(solids)})
         tex_ids: list[str] = []
         for state in states:
             if base_name(state) in EMPTY_BLOCKS:
@@ -104,6 +107,7 @@ def export_web_assets(library: Path, out_dir: Path, jar: Path, category: str | N
         payload = {
             "empty": sorted(EMPTY_BLOCKS),
             "atlas": "atlas.png",
+            "solids": solids,
             "states": baked,
         }
         if pack_name:
