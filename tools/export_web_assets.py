@@ -116,13 +116,16 @@ def export_web_assets(library: Path, out_dir: Path, jar: Path, category: str | N
         )
         print(f"Wrote {out_dir / 'atlas.png'} ({atlas.size[0]}x{atlas.size[1]})")
         print(f"Wrote {out_dir / 'states.json'} ({len(baked)} states)")
-        item_ids = collect_item_ids_from_library(library) or collect_item_ids_from_states(
-            states, set(EMPTY_BLOCKS)
-        )
+        item_ids = collect_icon_ids(library, states)
         export_item_icons(assets, item_ids, out_dir, ingame_dir=DEFAULT_INGAME_ICON_DIR)
         return payload
     finally:
         assets.close()
+
+
+def collect_icon_ids(library: Path, states: list[str]) -> list[str]:
+    """Everything the viewer shows a picture of: shopping-list items, and every block in a build (water is never bought)."""
+    return sorted({*collect_item_ids_from_library(library), *collect_item_ids_from_states(states, set(EMPTY_BLOCKS))})
 
 
 def main() -> None:
@@ -142,9 +145,11 @@ def main() -> None:
     if args.category and args.category not in CATALOGS:
         raise SystemExit(f"Unknown category {args.category}")
     if args.items_only:
-        item_ids = collect_item_ids_from_library(args.library)
+        states_path = args.out / "states.json"
+        states = json.loads(states_path.read_text(encoding="utf-8"))["states"] if states_path.is_file() else {}
+        item_ids = collect_icon_ids(args.library, list(states))
         if not item_ids:
-            raise SystemExit("No materials.json files found in the library")
+            raise SystemExit("No materials.json files found in the library, and no exported states.json")
         assets = load_assets(args.jar)
         try:
             export_item_icons(assets, item_ids, args.out, ingame_dir=args.ingame_icons)
