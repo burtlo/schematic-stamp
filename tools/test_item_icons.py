@@ -9,6 +9,7 @@ from pathlib import Path
 
 from PIL import Image
 
+from export_web_assets import collect_icon_ids
 from item_icons import (
     DEFAULT_GUI_ROTATION,
     adjust_gui_rotation,
@@ -21,6 +22,7 @@ from item_icons import (
     read_gui_rotation,
     render_generated,
     render_gui_icon,
+    render_item_icon,
     unpack_color,
 )
 from mc_block_models import DEFAULT_JAR, MinecraftAssets, missing_texture
@@ -140,6 +142,20 @@ class ItemIconUnitTests(unittest.TestCase):
                 ["minecraft:barrel", "minecraft:oak_planks", "minecraft:packed_mud"],
             )
 
+    def test_blocks_that_are_never_bought_get_an_icon_too(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            folder = Path(raw) / "boats" / "a"
+            folder.mkdir(parents=True)
+            (folder / "materials.json").write_text(
+                json.dumps({"items": [{"id": "minecraft:water_bucket", "count": 1, "name": "Water Bucket"}]}),
+                encoding="utf-8",
+            )
+            states = ["minecraft:air", "minecraft:water[level=0]", "minecraft:water[level=8]", "minecraft:tripwire[powered=false]"]
+            self.assertEqual(
+                collect_icon_ids(Path(raw), states),
+                ["minecraft:string", "minecraft:water", "minecraft:water_bucket"],
+            )
+
     def test_load_ingame_icons_reads_manifest(self) -> None:
         with tempfile.TemporaryDirectory() as raw:
             root = Path(raw)
@@ -164,6 +180,15 @@ class ItemIconJarTests(unittest.TestCase):
     @classmethod
     def tearDownClass(cls) -> None:
         cls.assets.close()
+
+    def test_blocks_without_an_item_do_not_get_the_missing_texture(self) -> None:
+        missing = {(248, 0, 248), (255, 0, 255), missing_texture().convert("RGB").getpixel((0, 0))} - {(0, 0, 0)}
+        for block in ("fire", "soul_fire", "water", "lava"):
+            with self.subTest(block=block):
+                icon = render_item_icon(self.assets, f"minecraft:{block}")
+                colors = {pixel[:3] for pixel in icon.getdata() if pixel[3]}
+                self.assertGreater(len(colors), 3)
+                self.assertFalse(colors & missing)
 
     def test_stairs_use_inventory_gui_angle(self) -> None:
         from item_icons import render_item_icon

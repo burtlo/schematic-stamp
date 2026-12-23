@@ -307,6 +307,10 @@ PLACED_FROM = {
 }
 
 
+# Blocks with no item at all whose shape makes no readable icon: show the texture flat.
+FLAT_ICONS = {"fire": "block/fire_0", "soul_fire": "block/soul_fire_0"}
+
+
 def _item_path(item_id: str) -> str:
     _ns, _, path = item_id.partition(":")
     path = path or item_id.replace("minecraft:", "")
@@ -315,6 +319,8 @@ def _item_path(item_id: str) -> str:
 
 def render_item_icon(assets: MinecraftAssets, item_id: str, size: int = ICON_SIZE) -> Image.Image:
     path = _item_path(item_id)
+    if path in FLAT_ICONS:
+        return render_generated(assets, {"layer0": FLAT_ICONS[path]}, [], size)
     spec = assets._read_json(f"items/{path}.json")  # noqa: SLF001 — jar item definitions
     model_id, tints = extract_item_model(spec or {})
     rotation = adjust_gui_rotation(model_id, read_gui_rotation(assets, model_id)) if model_id else adjust_gui_rotation("", DEFAULT_GUI_ROTATION)
