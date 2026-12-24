@@ -1,7 +1,7 @@
 """
 One entry point for the whole pipeline: `npm run stamp -- <command>` (or `python tools/stamp.py <command>`).
 
-    doctor              check Python packages, Node, the Minecraft jar and the configured paths
+    doctor              check Python packages, Node, the Minecraft jar, the configured paths and whether a build is due
     sources             list import/sources.json and which sources are on disk and imported
     fetch [id ...|--all] download sources that offer their files; say where to get the rest (no ids: just list)
     import [id ...]     turn sources into library stamps (skips ones already imported; --force redoes them)
@@ -29,6 +29,8 @@ REPO = stamp_config.REPO
 TOOLS = REPO / "tools"
 IMPORT = REPO / "import"
 LIBRARY = REPO / "library"
+BUILT = REPO / "build" / "library"
+WEB_PUBLIC = REPO / "web" / "public"
 MANIFEST = IMPORT / "sources.json"
 
 
@@ -69,6 +71,31 @@ def imported(source: dict) -> bool:
     return any((LIBRARY / marker).glob("*/schematic.schem"))
 
 
+def build_due() -> list[str]:
+    """What `stamp build` still has to do, e.g. after a pull brought new stamps or changed how blocks are drawn."""
+    def modified(path: Path) -> float:
+        return path.stat().st_mtime if path.is_file() else 0.0
+
+    schems = list(LIBRARY.glob("*/*/schematic.schem"))
+    if not schems:
+        return []
+    due = []
+    unbuilt = 0
+    for schem in schems:
+        folder = BUILT / schem.parent.relative_to(LIBRARY)
+        fresh = modified(folder / "preview_3.png") >= modified(schem)
+        unbuilt += not (fresh and (folder / "thumb.webp").is_file() and (folder / "materials.json").is_file())
+    if unbuilt:
+        due.append(f"{unbuilt} of {len(schems)} stamps have no up-to-date preview or shopping list")
+    newest = max(modified(path) for schem in schems for path in (schem, schem.with_name("stamp.json")))
+    if modified(WEB_PUBLIC / "catalog.json") < max(newest, modified(TOOLS / "shopping_list.py")):
+        due.append("the viewer's catalog is older than the library or the code that writes it")
+    exporters = [TOOLS / "mc_block_models.py", TOOLS / "export_web_assets.py"]
+    if modified(WEB_PUBLIC / "mc-assets" / "states.json") < max(modified(path) for path in exporters):
+        due.append("the viewer's block models are older than the code that draws them")
+    return due
+
+
 def cmd_doctor(_: argparse.Namespace) -> int:
     problems = 0
 
@@ -92,6 +119,9 @@ def cmd_doctor(_: argparse.Namespace) -> int:
     print("Library")
     stamps = sum(1 for _ in LIBRARY.glob("*/*/schematic.schem"))
     report(stamps > 0, f"{stamps} stamps in library/", "Add sources to import/ and run: npm run stamp -- import")
+    if stamps:
+        due = build_due()
+        report(not due, "; ".join(due) or "Build is up to date", "Run: npm run stamp -- build")
     return 1 if problems else 0
 
 

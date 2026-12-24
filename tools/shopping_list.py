@@ -11,6 +11,7 @@ Writes:
   <repo>/guides/lists.html     printable category index
   <repo>/guides/<category>.html
   <repo>/web/public/catalog.json  stamp data for the 3D viewer
+  build/library/<category>/<id>/materials.json  only where a stamp has none
 
 Usage:
   py -3.13 tools/shopping_list.py
@@ -29,6 +30,7 @@ from stamp_cache import StampCache
 from stamp_origin import stamp_sources
 
 from schem_io import (
+    ROLE_CATALOGS,
     generated,
     library_categories,
     DEFAULT_JAR,
@@ -158,6 +160,19 @@ def stamp_materials(stamp_dir: Path, jar: Path) -> list[dict[str, object]]:
         {"id": row.get("id", ""), "name": row["name"], "count": row["count"]}
         for row in materials_for_schem(schem, jar)
     ]
+
+
+def write_missing_materials(stamp_dir: Path, category: str, jar: Path) -> bool:
+    """Write materials.json for a stamp that came without one (pulled, copied in or from the examples).
+
+    The viewer's shopping list reads the file. An existing one is kept: importers and generators write their own."""
+    path = generated(stamp_dir, "materials.json")
+    if path.is_file():
+        return False
+    rows = materials_for_schem(stamp_dir / "schematic.schem", jar, roles=category in ROLE_CATALOGS)
+    generated(stamp_dir, "materials.json", create=True).write_text(
+        json.dumps({"items": rows}, indent=2) + "\n", encoding="utf-8")
+    return True
 
 
 def stamp_rows(stamp_dir: Path, jar: Path) -> list[tuple[str, int]]:
@@ -434,7 +449,9 @@ def process_category(
         return []
     records: list[dict] = []
     cards: list[dict] = []
+    written = 0
     for stamp_dir in stamps:
+        written += write_missing_materials(stamp_dir, category, jar)
         if cache is None:
             record = stamp_record(guides_dir, category, stamp_dir, jar)
         else:
@@ -454,7 +471,7 @@ def process_category(
             }
         )
     write_category_html(guides_dir / f"{category}.html", category, cards)
-    print(f"{category}: {len(stamps)} stamps")
+    print(f"{category}: {len(stamps)} stamps" + (f", {written} new shopping lists" if written else ""))
     return records
 
 

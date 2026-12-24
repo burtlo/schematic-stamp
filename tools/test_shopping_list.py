@@ -6,12 +6,14 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from shopping_list import (
     preview_href,
     stamp_name,
     stamp_rows,
     web_stamp_record,
+    write_missing_materials,
     write_catalog_js,
     write_lists_html,
 )
@@ -53,6 +55,19 @@ class ShoppingListTests(unittest.TestCase):
                 encoding="utf-8",
             )
             self.assertEqual(stamp_rows(stamp, Path("missing.jar")), [("Oak Planks", 11)])
+
+    def test_missing_materials_are_written_and_existing_ones_kept(self) -> None:
+        rows = [{"id": "minecraft:stone", "count": 3, "name": "Stone", "role": "any"}]
+        with tempfile.TemporaryDirectory() as raw, \
+                mock.patch("shopping_list.materials_for_schem", return_value=rows) as count:
+            stamp = Path(raw)
+            jar = Path("missing.jar")
+            self.assertTrue(write_missing_materials(stamp, "redstone", jar))
+            self.assertEqual(json.loads((stamp / "materials.json").read_text(encoding="utf-8")), {"items": rows})
+            count.assert_called_once_with(stamp / "schematic.schem", jar, roles=True)
+            (stamp / "materials.json").write_text('{"items": []}', encoding="utf-8")
+            self.assertFalse(write_missing_materials(stamp, "redstone", jar))
+            self.assertEqual((stamp / "materials.json").read_text(encoding="utf-8"), '{"items": []}')
 
     def test_lists_html_lists_categories(self) -> None:
         with tempfile.TemporaryDirectory() as raw:
