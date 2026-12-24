@@ -26,12 +26,14 @@ import net.minecraft.world.level.block.BasePressurePlateBlock;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.ButtonBlock;
+import net.minecraft.world.level.block.ChestBlock;
 import net.minecraft.world.level.block.DaylightDetectorBlock;
 import net.minecraft.world.level.block.LeverBlock;
 import net.minecraft.world.level.block.ObserverBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.ChestType;
 
 /** One circuit's tests, compiled to steps and advanced one game tick at a time. */
 public final class CircuitRun {
@@ -156,6 +158,7 @@ public final class CircuitRun {
 		else if (step.has("give")) steps.add(once("give " + step.get("give") + " to " + step.get("at").getAsString(),
 				() -> give(step.get("at").getAsString(), step.get("give").getAsString(), step.has("amount") ? step.get("amount").getAsInt() : 1,
 						step.has("stacks") && step.get("stacks").getAsBoolean())));
+		else if (step.has("clear")) steps.add(once("clear " + step.get("clear"), () -> strings(step.getAsJsonArray("clear")).forEach(this::clear)));
 		else if (step.has("drops")) steps.add(once("drops near " + step.get("drops").getAsString(), () -> drops(step.get("drops").getAsString())));
 		else if (step.has("items")) steps.add(items(step.getAsJsonObject("items"), step.has("ticks") ? step.get("ticks").getAsInt() : 0));
 		else if (step.has("vibrate")) steps.add(once("vibrate " + step.get("vibrate").getAsString() + " at " + step.get("at").getAsString(),
@@ -201,10 +204,37 @@ public final class CircuitRun {
 		}));
 	}
 
-	/** Puts {@code amount} single items into the container at a port, one per empty slot, the way a hopper would. */
+	/**
+	 * The container at a position. A double chest is one container, unless both of its halves are ports: then each
+	 * port means its own half.
+	 */
+	private Container containerAt(BlockPos pos) {
+		BlockState state = level.getBlockState(pos);
+		if (state.getBlock() instanceof ChestBlock chest && !(ports.containsValue(pos) && otherHalfIsPort(state, pos)))
+			return ChestBlock.getContainer(chest, state, level, pos, true);
+		return level.getBlockEntity(pos) instanceof Container container ? container : null;
+	}
+
+	private boolean otherHalfIsPort(BlockState chest, BlockPos pos) {
+		return chest.getValue(BlockStateProperties.CHEST_TYPE) != ChestType.SINGLE && ports.containsValue(pos.relative(ChestBlock.getConnectedDirection(chest)));
+	}
+
+	/** Empties the container at a port. */
+	private void clear(String name) {
+		Container container = containerAt(port(name));
+		if (container == null) {
+			fail("clear: " + name + " is not a container", "container", level.getBlockState(port(name)).toString());
+			return;
+		}
+		container.clearContent();
+		container.setChanged();
+		level.updateNeighbourForOutputSignal(port(name), level.getBlockState(port(name)).getBlock());
+	}
+
 	/** Puts {@code amount} items into empty slots: one per slot, or full stacks when {@code stacks} is set. */
 	private void give(String name, String item, int amount, boolean stacks) {
-		if (!(level.getBlockEntity(port(name)) instanceof Container container)) {
+		Container container = containerAt(port(name));
+		if (container == null) {
 			fail("give: " + name + " is not a container", "container", level.getBlockState(port(name)).toString());
 			return;
 		}
@@ -240,10 +270,32 @@ public final class CircuitRun {
 		fail("drops near " + name + ": " + (found.isEmpty() ? "none" : found), "", found.toString());
 	}
 
-	private int items(String name) {
-		if (!(level.getBlockEntity(port(name)) instanceof Container container)) return -1;
+	/**
+	 * Counts items for a key like {@code C1}, {@code C1:carrot} (only carrots) or {@code T1+T2+T3:stick} (summed over ports);
+	 * {@code *} counts every container in the circuit (each chest half once).
+	 * A double chest counts both halves, unless each half is a port of its own. Returns -1 when a port holds no container.
+	 */
+	private int items(String key) {
+		String[] parts = key.split(":", 2);
+		String only = parts.length > 1 ? (parts[1].contains(":") ? parts[1] : "minecraft:" + parts[1]) : null;
 		int total = 0;
-		for (int slot = 0; slot < container.getContainerSize(); slot++) total += container.getItem(slot).getCount();
+		List<Container> containers = new ArrayList<>();
+		if (parts[0].equals("*")) {
+			for (BlockPos pos : BlockPos.betweenClosed(origin, origin.offset(size[0] - 1, size[1] - 1, size[2] - 1)))
+				if (level.getBlockEntity(pos) instanceof Container container) containers.add(container);
+		} else {
+			for (String name : parts[0].split("\\+")) {
+				Container container = containerAt(port(name));
+				if (container == null) return -1;
+				containers.add(container);
+			}
+		}
+		for (Container container : containers) {
+			for (int slot = 0; slot < container.getContainerSize(); slot++) {
+				ItemStack stack = container.getItem(slot);
+				if (only == null || BuiltInRegistries.ITEM.getKey(stack.getItem()).toString().equals(only)) total += stack.getCount();
+			}
+		}
 		return total;
 	}
 
