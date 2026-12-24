@@ -169,6 +169,25 @@ class McBlockModelTests(unittest.TestCase):
                         for vertex, (_, v) in zip(quad["verts"], quad["uvs"]):
                             self.assertEqual(v == 0, abs(vertex[axis] - front) < 1e-6)
 
+    def test_piston_head_is_a_plate_on_an_arm_that_reaches_into_the_base(self) -> None:
+        for facing, axis, sign in (
+            ("north", 2, -1), ("east", 0, 1), ("south", 2, 1), ("west", 0, -1), ("up", 1, 1), ("down", 1, -1),
+        ):
+            for kind, plate in (("normal", "block/piston_top"), ("sticky", "block/piston_top_sticky")):
+                with self.subTest(facing=facing, kind=kind):
+                    quads = self.assets.bake_quads(f"minecraft:piston_head[facing={facing},short=false,type={kind}]")
+                    reach = [v[axis] for q in quads for v in q["verts"]]
+                    ends = (-0.25, 1.0) if sign > 0 else (0.0, 1.25)
+                    self.assertAlmostEqual(min(reach), ends[0])
+                    self.assertAlmostEqual(max(reach), ends[1])
+                    front = [q for q in quads if q["cull"] == facing]
+                    self.assertEqual([q["tex"].removeprefix("minecraft:") for q in front], [plate])
+
+    def test_mob_heads_are_small_cubes(self) -> None:
+        for block in ("creeper_head", "skeleton_skull"):
+            quads = self.assets.bake_quads(f"minecraft:{block}[rotation=0]")
+            self.assertEqual({c for q in quads for v in q["verts"] for c in v}, {0.25, 0.75})
+
     def test_uvlock_lays_the_texture_the_same_way_whichever_way_the_block_faces(self) -> None:
         for facing in ("north", "east", "south", "west"):
             with self.subTest(facing=facing):
