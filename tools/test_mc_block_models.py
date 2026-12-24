@@ -156,6 +156,43 @@ class McBlockModelTests(unittest.TestCase):
         quads = self.assets.bake_quads("minecraft:oak_stairs[facing=east,half=top,shape=straight,waterlogged=false]")
         self.assertTrue(any(quad["cull"] for quad in quads))
 
+    def test_piston_sides_have_their_wooden_end_at_the_front(self) -> None:
+        for piston in ("piston", "sticky_piston"):
+            for facing, normal in FACE_NORMALS.items():
+                with self.subTest(piston=piston, facing=facing):
+                    quads = self.assets.bake_quads(f"minecraft:{piston}[extended=false,facing={facing}]")
+                    sides = [quad for quad in quads if quad["tex"].endswith("piston_side")]
+                    self.assertEqual(len(sides), 4)
+                    axis = next(i for i, value in enumerate(normal) if value)
+                    front = max(normal[axis], 0)
+                    for quad in sides:
+                        for vertex, (_, v) in zip(quad["verts"], quad["uvs"]):
+                            self.assertEqual(v == 0, abs(vertex[axis] - front) < 1e-6)
+
+    def test_uvlock_lays_the_texture_the_same_way_whichever_way_the_block_faces(self) -> None:
+        for facing in ("north", "east", "south", "west"):
+            with self.subTest(facing=facing):
+                state = f"minecraft:oak_stairs[facing={facing},half=bottom,shape=straight,waterlogged=false]"
+                tops = [quad for quad in self.assets.bake_quads(state) if quad["normal"][1] > 0.9]
+                self.assertTrue(tops)
+                for quad in tops:
+                    for (x, _, z), (u, v) in zip(quad["verts"], quad["uvs"]):
+                        self.assertAlmostEqual(u, x * 16)
+                        self.assertAlmostEqual(v, z * 16)
+
+    def test_a_default_texture_is_mirrored_on_the_faces_the_game_mirrors(self) -> None:
+        elem = {"from": [1, 0, 2], "to": [5, 4, 9], "faces": {side: {"texture": "#t"} for side in FACE_NORMALS}}
+        quads = self.assets._element_quads(elem, {"t": "block/stone"}, 0, 0, False)  # noqa: SLF001
+        spans = {quad["cull"] or quad["face"]: (min(u for u, _ in quad["uvs"]), min(v for _, v in quad["uvs"])) for quad in quads}
+        self.assertEqual(spans, {"up": (1, 2), "down": (1, 7), "north": (11, 12), "south": (1, 12), "west": (2, 12), "east": (7, 12)})
+
+    def test_elements_turn_the_same_way_as_in_the_game(self) -> None:
+        elem = {"from": [8, 0, 8], "to": [8, 16, 0], "faces": {"east": {"texture": "#t"}}}
+        turned = lambda rotation: {tuple(round(n, 3) for n in v[::2]) for quad in self.assets._element_quads(  # noqa: SLF001
+            {**elem, "rotation": rotation}, {"t": "block/stone"}, 0, 0, False) for v in quad["verts"]}
+        self.assertEqual(turned({"axis": "y", "angle": 90}), {(0.5, 0.5), (0.0, 0.5)})
+        self.assertEqual(turned({"x": 0, "y": 90, "z": 0}), {(0.5, 0.5), (0.0, 0.5)})
+
     def test_shulker_boxes_use_block_texture(self) -> None:
         plain = {q["tex"] for q in self.assets.bake_quads("minecraft:shulker_box[facing=up]")}
         purple = {q["tex"] for q in self.assets.bake_quads("minecraft:purple_shulker_box[facing=up]")}
