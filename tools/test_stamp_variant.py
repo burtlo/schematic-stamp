@@ -12,9 +12,10 @@ import numpy as np
 
 from litematic_to_schem import build_schem
 from mc_block_models import MinecraftAssets
+from redstone_lint import lint_stamp
 from schem_io import DEFAULT_JAR, idx_xyz, load_schem
 from solid_blocks import is_swap_target, solid_blocks
-from stamp_variant import make_variant, save_swapped
+from stamp_variant import Layers, make_variant, save_swapped
 
 
 class MakeVariantTests(unittest.TestCase):
@@ -95,6 +96,158 @@ class SaveSwappedTests(unittest.TestCase):
             with self.subTest(swaps=swaps), self.assertRaises(ValueError):
                 save_swapped(self.source, swaps, "No", DEFAULT_JAR)
         self.assertEqual([p.name for p in self.source.parent.iterdir()], ["lamp"])
+
+
+class SaveLayersTests(unittest.TestCase):
+    """A 5×4×3 build with an empty border along x: stone floor, a hopper with a clock, a gap, and a lamp and lever on top."""
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.source = Path(tmp.name) / "redstone" / "tower"
+        self.source.mkdir(parents=True)
+        names = ["minecraft:air", "minecraft:smooth_stone", "minecraft:hopper[enabled=true,facing=down]",
+                 "minecraft:redstone_lamp[lit=false]", "minecraft:lever[face=floor,facing=north,powered=false]", "minecraft:sugar_cane[age=0]"]
+        vol = np.zeros((4, 3, 5), dtype=np.int64)
+        vol[0, :, 1:4] = 1
+        vol[1, 1, 2] = 2
+        vol[1, 1, 3] = 5
+        vol[2, 1, 1] = 1
+        vol[2, 1, 2] = 3
+        vol[3, 1, 1] = 4
+        hopper = nbtlib.Compound({"Id": nbtlib.String("minecraft:hopper"), "Pos": nbtlib.IntArray([2, 1, 1]),
+                                  "Items": nbtlib.List[nbtlib.Compound]([nbtlib.Compound({"id": nbtlib.String("minecraft:clock")})])})
+        root = build_schem(vol, names, nbtlib.List[nbtlib.Compound]([hopper]), data_version=4556, name="Tower", author="Someone", created_by="test")
+        root["Entities"] = nbtlib.List[nbtlib.Compound]([self.frame(2, 1, 2), self.frame(2, 2, 2)])
+        self.root = root
+        root.save(self.source / "schematic.schem", gzipped=True)
+        ports = [self.port("A", "input", "lever", 1, 3, 1, drives="down"), self.port("H", "input", "hopper", 2, 1, 1),
+                 self.port("K", "input", "sugar_cane", 3, 2, 1), self.port("Q", "output", "redstone_lamp", 2, 2, 1)]
+        tests = [{"truth": {"in": ["A"], "out": ["Q"], "rows": ["0:0", "1:1"]}}]
+        circuit = {"library": "own", "ports": ports, "signals": ["A on → Q on"], "tests": tests}
+        self.write("stamp.json", {
+            "id": "tower", "category": "redstone", "name": "Tower", "author": "Someone", "source": "https://example.com",
+            "description": "A tower. Ports: in A (lever); out Q (redstone lamp).", "setup": ["Fill it"], "facts": [["Speed", "Fast"]],
+            "blockNotes": [{"x": 2, "y": 1, "z": 1, "note": "One clock"}, {"x": 2, "y": 2, "z": 2, "note": "On the frame"},
+                           {"x": 1, "y": 0, "z": 0, "note": "Corner"}], "circuit": circuit})
+        self.write("schematic.circuit.json", {"format": "stamp-circuit/1", "name": "Tower", "description": "A tower.", **circuit, "debug": {"watch": ["Q"]}})
+
+    @staticmethod
+    def frame(x: int, y: int, z: int) -> nbtlib.Compound:
+        return nbtlib.Compound({"Id": nbtlib.String("minecraft:item_frame"), "block_pos": nbtlib.IntArray([x, y, z]),
+                                "Pos": nbtlib.List[nbtlib.Double]([x + 0.5, y + 0.5, z + 0.03])})
+
+    @staticmethod
+    def port(name: str, kind: str, block: str, x: int, y: int, z: int, **more) -> dict:
+        return {"name": name, "kind": kind, "x": x, "y": y, "z": z, "block": block, **more}
+
+    def write(self, name: str, data: dict) -> None:
+        (self.source / name).write_text(json.dumps(data), encoding="utf-8")
+
+    def save(self, axis: str, *shown: int, swaps=()) -> Path:
+        return save_swapped(self.source, list(swaps), "Part", DEFAULT_JAR, Layers(axis, list(shown)))
+
+    @staticmethod
+    def blocks(stamp: Path) -> tuple[tuple[int, int, int], dict[tuple[int, int, int], str]]:
+        w, h, l, arr, names = load_schem(stamp / "schematic.schem")
+        cells = {(x, y, z): names[arr[idx_xyz(x, y, z, w, l)]].split("[")[0].removeprefix("minecraft:")
+                 for y in range(h) for z in range(l) for x in range(w)}
+        return (w, h, l), {pos: name for pos, name in cells.items() if name != "air"}
+
+    @staticmethod
+    def read(stamp: Path, name: str) -> dict:
+        return json.loads((stamp / name).read_text(encoding="utf-8"))
+
+    def port_errors(self, stamp: Path) -> list[str]:
+        return [f.line() for f in lint_stamp(stamp) if f.code.startswith(("port", "test"))]
+
+    def test_keeps_only_the_shown_layers_and_moves_everything_with_the_crop(self) -> None:
+        self.assertEqual(self.port_errors(self.source), [])
+        before = {f.name: f.read_bytes() for f in self.source.iterdir()}
+        out = self.save("y", 1, 2)
+        self.assertEqual(out.name, "tower--layers")
+        size, blocks = self.blocks(out)
+        self.assertEqual(size, (3, 2, 2))
+        self.assertEqual(blocks, {(1, 0, 0): "hopper", (2, 0, 0): "sugar_cane", (0, 1, 0): "smooth_stone", (1, 1, 0): "redstone_lamp",
+                                  (1, 0, 1): "item_frame", (1, 1, 1): "item_frame"})
+        root = nbtlib.load(out / "schematic.schem")
+        self.assertEqual([[int(v) for v in e["Pos"]] for e in root["BlockEntities"]], [[1, 0, 0]])
+        self.assertEqual(str(root["BlockEntities"][0]["Items"][0]["id"]), "minecraft:clock")
+        self.assertEqual([[int(v) for v in e["block_pos"]] for e in root["Entities"]], [[1, 0, 1], [1, 1, 1]])
+        self.assertAlmostEqual(float(root["Entities"][0]["Pos"][2]), 1.03)
+        self.assertEqual([int(v) for v in root["Offset"]], [0, 0, 0])
+
+        stamp = self.read(out, "stamp.json")
+        self.assertEqual((stamp["name"], stamp["madeFrom"], stamp["author"], stamp["source"], stamp["setup"]),
+                         ("Part", "tower", "Someone", "https://example.com", ["Fill it"]))
+        self.assertEqual(stamp["description"], "Layers Y 1–2 of Tower. A tower.")
+        self.assertNotIn("facts", stamp)
+        self.assertEqual([(n["note"], n["x"], n["y"], n["z"]) for n in stamp["blockNotes"]], [("One clock", 1, 0, 0), ("On the frame", 1, 1, 1)])
+        for circuit in (stamp["circuit"], self.read(out, "schematic.circuit.json")):
+            self.assertEqual([(p["name"], p["x"], p["y"], p["z"]) for p in circuit["ports"]], [("H", 1, 0, 0), ("K", 2, 1, 0), ("Q", 1, 1, 0)])
+            self.assertEqual((circuit["tests"], circuit["signals"], "debug" in circuit), ([], [], False))
+        self.assertEqual(self.port_errors(out), [])
+        rows = {row["id"]: row["count"] for row in self.read(out, "materials.json")["items"]}
+        self.assertEqual(rows, {"minecraft:hopper": 1, "minecraft:sugar_cane": 1, "minecraft:smooth_stone": 1, "minecraft:redstone_lamp": 1, "minecraft:item_frame": 2})
+        self.assertEqual({f.name: f.read_bytes() for f in self.source.iterdir()}, before)
+
+    def test_a_hidden_gap_stays_as_air_so_the_build_keeps_its_shape(self) -> None:
+        size, blocks = self.blocks(self.save("y", 0, 3))
+        self.assertEqual(size, (3, 4, 3))
+        self.assertEqual({y for _, y, _ in blocks}, {0, 3})
+
+    def test_cuts_along_x_and_z(self) -> None:
+        size, blocks = self.blocks(self.save("x", 0, 1))
+        self.assertEqual((size, set(blocks.values())), ((1, 4, 3), {"smooth_stone", "lever"}))
+        size, blocks = self.blocks(self.save("z", 1))
+        self.assertEqual((size, len(blocks)), ((3, 4, 1), 8))
+
+    def test_a_plant_port_goes_with_the_plant_below_it(self) -> None:
+        out = self.save("y", 2, 3)
+        self.assertEqual([p["name"] for p in self.read(out, "stamp.json")["circuit"]["ports"]], ["A", "Q"])
+        self.assertIsNone(self.read(out, "stamp.json")["circuit"]["ports"][0]["drives"])
+        self.assertEqual(self.port_errors(out), [])
+
+    def test_no_circuit_is_left_when_no_port_is(self) -> None:
+        out = self.save("y", 0)
+        self.assertNotIn("circuit", self.read(out, "stamp.json"))
+        self.assertFalse((out / "schematic.circuit.json").exists())
+
+    def test_hiding_only_empty_layers_keeps_the_tests(self) -> None:
+        out = self.save("x", 1, 2, 3)
+        circuit = self.read(out, "schematic.circuit.json")
+        self.assertEqual((len(circuit["tests"]), circuit["signals"], circuit["ports"][0]["drives"]), (1, ["A on → Q on"], "down"))
+        self.assertEqual(self.read(out, "stamp.json")["facts"], [["Speed", "Fast"]])
+        self.assertEqual(self.port_errors(out), [])
+
+    def test_swaps_and_layers_together(self) -> None:
+        floor = 1  # (1, 0, 0), in a hidden layer
+        out = self.save("y", 2, swaps=[("minecraft:gold_block", [floor]), ("minecraft:gray_concrete", [2 * 15 + 1 * 5 + 1])])
+        self.assertEqual(out.name, "tower--gray-concrete-layers")
+        self.assertEqual(set(self.blocks(out)[1].values()), {"gray_concrete", "redstone_lamp", "item_frame"})
+        self.assertIn(("minecraft:gray_concrete", 1), [(r["id"], r["count"]) for r in self.read(out, "materials.json")["items"]])
+
+    def test_a_copy_of_layers_does_not_count_the_gray_showcase_floor(self) -> None:
+        self.root["Palette"] = nbtlib.Compound({k.replace("smooth_stone", "gray_concrete"): v for k, v in self.root["Palette"].items()})
+        self.root.save(self.source / "schematic.schem", gzipped=True)
+        again = save_swapped(self.save("y", 0, 1, 2), [], "Again", DEFAULT_JAR, Layers("y", [0, 1]))
+        self.assertEqual(again.name, "tower--layers-2")
+        for stamp in (self.source.parent / "tower--layers", again):
+            self.assertNotIn("minecraft:gray_concrete", [r["id"] for r in self.read(stamp, "materials.json")["items"]])
+
+    def test_a_paste_point_and_biomes_follow_the_crop(self) -> None:
+        self.root["Offset"] = nbtlib.IntArray([-2, 0, -1])
+        self.root["BiomeData"] = nbtlib.ByteArray(list(range(15)))
+        self.root.save(self.source / "schematic.schem", gzipped=True)
+        root = nbtlib.load(self.save("y", 3) / "schematic.schem")
+        self.assertEqual([int(v) for v in root["Offset"]], [-1, 3, 0])
+        self.assertEqual([int(v) for v in root["BiomeData"]], [6])
+
+    def test_refuses_all_none_empty_and_unknown_layers(self) -> None:
+        for axis, shown in (("y", [0, 1, 2, 3]), ("y", []), ("x", [0, 4]), ("y", [9]), ("y", [-1]), ("w", [0])):
+            with self.subTest(axis=axis, shown=shown), self.assertRaises(ValueError):
+                self.save(axis, *shown)
+        self.assertEqual([p.name for p in self.source.parent.iterdir()], ["tower"])
 
 
 @unittest.skipUnless(DEFAULT_JAR.is_file(), "Minecraft jar not installed")

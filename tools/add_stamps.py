@@ -3,7 +3,7 @@
     python tools/add_stamps.py [--category NAME] FILE ...     add files (no files: open a file picker)
     python tools/add_stamps.py --batch NAME < upload.zip      add a browser upload; the last line printed is JSON
     python tools/add_stamps.py --new-category "Market stalls"  make an empty category; prints JSON
-    python tools/add_stamps.py --swap < swap.json            save a stamp with other solid blocks; prints JSON
+    python tools/add_stamps.py --swap < swap.json            save a stamp with other solid blocks or only some layers; prints JSON
 """
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ from extract_library import write_stamp_files
 from litematic_to_schem import DEFAULT_JAR, convert, save_stamp
 from schem_io import load_schem
 from stamp_lock import exclusive
-from stamp_variant import save_swapped
+from stamp_variant import Layers, save_swapped
 
 ROOT = Path(__file__).resolve().parents[1]
 LIB = ROOT / "library"
@@ -152,7 +152,8 @@ def import_paths(paths: list[str], category: str) -> dict:
 
 
 def save_swap(request: dict) -> dict:
-    """Save a stamp as a new one with some of its solid blocks swapped (the viewer's "Save as new stamp")."""
+    """Save a stamp as a new one with some of its solid blocks swapped, only some of its layers, or both (the viewer's
+    "Save as new" buttons)."""
     category = check_category(str(request.get("category", "")))
     source = str(request.get("id", ""))
     if not re.fullmatch(r"[A-Za-z0-9_.-]+", source) or not (LIB / category / source / "schematic.schem").is_file():
@@ -161,7 +162,9 @@ def save_swap(request: dict) -> dict:
     if not name or len(name) > 120:
         raise ValueError("Give the new stamp a name of up to 120 letters.")
     swaps = [(str(row["to"]), [int(cell) for cell in row["cells"]]) for row in request.get("swaps") or []]
-    dest = save_swapped(LIB / category / source, swaps, name, DEFAULT_JAR)
+    cut = request.get("layers")
+    layers = Layers(str(cut["axis"]), [int(layer) for layer in cut["shown"]]) if cut else None
+    dest = save_swapped(LIB / category / source, swaps, name, DEFAULT_JAR, layers)
     print("Building the new stamp...", flush=True)
     # Every block a swap can use is already in the web assets (tools/solid_blocks.py).
     build(category, [dest], web_assets=False)

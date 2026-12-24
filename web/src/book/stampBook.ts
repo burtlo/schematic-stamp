@@ -1,4 +1,4 @@
-import { createCategory, mountImport, reopenAt, saveSwapped } from "./importStamps";
+import { createCategory, mountImport, reopenAt, saveSwapped, type KeptLayers } from "./importStamps";
 import { ITEM_ICON_DISPLAY, loadItemAtlas, loadItemSheet, paintItemIcon, type ItemAtlas } from "./itemIcons";
 import { createThumbLoader } from "./thumbLoader";
 import { makeCollapsible } from "../viewer/collapsible";
@@ -101,7 +101,7 @@ export type Stamp = {
   added?: number;
   /** Short [label, text] rows from stamp.json, like a clock's speed, lag and noise. */
   facts?: [string, string][];
-  /** The stamp this was saved from with other solid blocks. */
+  /** The stamp this was saved from, with other solid blocks or only some of its layers. */
   madeFrom?: string;
   /** Solid blocks shown as another block right now. */
   swapped?: SwappedRow[];
@@ -259,6 +259,8 @@ export type StampHudHandle = {
   setSettings: (stampId: string, rows: SettingsRow[], blockKinds: BlockRow[]) => void;
   /** Fill the "Solid block" line for the open stamp, and follow its swaps in the lists; null hides it. */
   setSolids: (stampId: string, info: SolidInfo | null, swapped: SwappedRow[]) => void;
+  /** Save a stamp as a new one with the swaps shown, whole or only some layers, and open it. */
+  saveAsNew: (stampId: string, name: string, layers?: KeptLayers) => Promise<void>;
   /** Open or close the solid block picker. */
   toggleSolidPicker: () => void;
   /** Redraw what is shown and hidden; `layers` is how many layers of the open stamp are hidden. */
@@ -1511,13 +1513,15 @@ export function mountStampHud(
     onPick: (from, to) => solids.pick(from, to),
     onReset: () => solids.reset(),
     from: () => ({ visibility: "Visibility", shopping: "Shopping list", settings: "Block setup" })[currentListView()],
-    async onSave(name) {
-      const stamp = catalog.stamps.find((item) => item.id === shownId);
-      if (!stamp) return;
-      const id = await saveSwapped({ category: stamp.category, id: stamp.id, name, swaps: solids.cells() });
-      reopenAt(STORE, stamp.category, id);
-    },
+    onSave: (name) => saveAsNew(shownId, name),
+    saveNote: () => (hiddenLayers ? "This saves every layer, hidden ones too. To leave them out, use Save shown layers as new, under Layers." : ""),
   });
+  async function saveAsNew(stampId: string, name: string, layers?: KeptLayers): Promise<void> {
+    const stamp = byId.get(stampId);
+    if (!stamp) return;
+    const id = await saveSwapped({ category: stamp.category, id: stamp.id, name, swaps: solids.cells(), layers });
+    reopenAt(STORE, stamp.category, id);
+  }
   /** What the picker shows for the open stamp, kept to draw again once the block pictures arrive. */
   let solidInfo: SolidInfo | null = null;
   let solidFor = "";
@@ -1893,6 +1897,7 @@ export function mountStampHud(
       solidFor = stampId;
       solidPicker.update(info);
     },
+    saveAsNew,
     toggleSolidPicker: () => solidPicker.toggle(),
     highlightMaterial(itemId, settingLabels = []) {
       const next = itemId || "";

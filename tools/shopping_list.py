@@ -122,7 +122,7 @@ def stamp_facts(stamp_dir: Path) -> list[list[str]]:
 
 
 def made_from(stamp_dir: Path) -> str:
-    """The stamp this one was saved from with other solid blocks, else ""."""
+    """The stamp this one was saved from in the viewer (other solid blocks, or only some layers), else ""."""
     try:
         data = json.loads((stamp_dir / "stamp.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):

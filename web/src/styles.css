@@ -1861,7 +1861,7 @@ kbd {
 .solid-slot > .hud-solid { flex: 1 1 100%; min-width: 0; margin: 0.1rem 0 0.2rem; }
 .hud-solid [hidden], .hud-solid[hidden], .hud-solid.parked, .hud-materials li.solid-slot:empty { display: none; }
 .solid-bar { display: flex; flex-wrap: wrap; align-items: stretch; gap: 0.35rem; }
-.hud-solid button, .solid-screen button {
+.hud-solid button, .solid-screen button, .hud-layer-save button {
   font: inherit;
   color: var(--text);
   background: rgba(var(--fg-rgb), 0.06);
@@ -1869,7 +1869,7 @@ kbd {
   border-radius: 8px;
   cursor: pointer;
 }
-.hud-solid button:hover, .hud-solid button:focus-visible, .solid-screen button:hover, .solid-screen button:focus-visible { border-color: var(--gold); }
+.hud-solid button:hover, .hud-solid button:focus-visible, .hud-layer-save button:hover, .hud-layer-save button:focus-visible, .solid-screen button:hover, .solid-screen button:focus-visible { border-color: var(--gold); }
 .solid-current { flex: 1 1 100%; min-width: 0; display: flex; align-items: center; gap: 0.5rem; padding: 0.2rem 0.5rem 0.2rem 0.25rem; text-align: left; }
 .solid-current .item-icon, .solid-shown .item-icon { flex: 0 0 30px; width: 30px !important; height: 30px !important; min-width: 30px; min-height: 30px; }
 .solid-text { display: grid; min-width: 0; line-height: 1.2; }
@@ -1881,7 +1881,7 @@ kbd {
 .solid-act { flex: 1 1 0; padding: 0.25rem 0.55rem; font-size: 0.78rem !important; }
 .solid-warning { margin: 0; color: #ffb347; }
 :root[data-theme="bright"] .solid-warning { color: #8a4b00; }
-.solid-search, .solid-save input {
+.solid-search, .save-form input {
   width: 100%;
   box-sizing: border-box;
   font: inherit;
@@ -1891,14 +1891,19 @@ kbd {
   border-radius: 8px;
   padding: 0.4rem 0.6rem;
 }
-.solid-save { display: grid; gap: 0.4rem; }
-.solid-save label { font-size: 0.8rem; color: var(--muted); }
-.solid-save p { margin: 0; }
-.solid-save p:empty { display: none; }
-.solid-save.busy .solid-save-actions { opacity: 0.5; pointer-events: none; }
-.solid-save-actions { display: flex; gap: 0.35rem; justify-content: flex-end; }
-.solid-save-actions button { padding: 0.3rem 0.9rem; }
-.solid-save-actions .primary { border-color: var(--gold); color: var(--gold); }
+/* Naming the new stamp takes room; let the layer squares keep some. */
+.hud-slices:has(.save-form:not([hidden])) { max-height: 65%; }
+.hud-layer-save { flex: 0 0 auto; display: grid; gap: 0.4rem; margin-top: 0.5rem; }
+.hud-layer-save > p { margin: 0; }
+.hud-layer-save > p:empty, .hud-layer-save[hidden], .hud-layer-save [hidden] { display: none; }
+.save-form { display: grid; gap: 0.4rem; }
+.save-form label { font-size: 0.8rem; color: var(--muted); }
+.save-form p { margin: 0; }
+.save-form p:empty { display: none; }
+.save-form.busy .save-form-actions { opacity: 0.5; pointer-events: none; }
+.save-form-actions { display: flex; gap: 0.35rem; justify-content: flex-end; }
+.save-form-actions button { padding: 0.3rem 0.9rem; }
+.save-form-actions .primary { border-color: var(--gold); color: var(--gold); }
 /* The lists and the block picker are two screens side by side; picking slides one step to the right. */
 .hud-stage {
   --slide: 0.32s cubic-bezier(0.32, 0.72, 0, 1);

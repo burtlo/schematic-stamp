@@ -5,6 +5,7 @@ import * as THREE from "three";
 import { hydrateCatalog, mountStampHud, shownMaterials, type ListRowHover, type ListView, type Stamp } from "./book/stampBook";
 import { blockSettingLabels, contentsLines, settingsSummary, stateSettings, titleCaseId } from "./schem/blockSettings";
 import { itemIdFromState } from "./schem/itemId";
+import { baseName } from "./schem/meshBuild";
 import { idxXyz, type SchematicVolume } from "./schem/parseSchem";
 import { pickVoxel } from "./viewer/blockPick";
 import { createRulers } from "./viewer/rulers";
@@ -23,7 +24,7 @@ import {
   schematicFocus,
   type LoadedSchematic,
 } from "./viewer/schematicMesh";
-import { hiddenSlices, voxelHiddenBySlices } from "./viewer/slices";
+import { hiddenSlices, layerRanges, layersHoldBlocks, layersToSave, voxelHiddenBySlices } from "./viewer/slices";
 import { blockRows, createBlockFilter, hiddenStates } from "./viewer/visibility";
 import {
   chooseSwaps,
@@ -41,7 +42,7 @@ import {
   type SwapChoice,
   type SwapSource,
 } from "./viewer/solidSwap";
-import { mountSlicesPanel } from "./viewer/slicesPanel";
+import { mountSlicesPanel, type LayerSave } from "./viewer/slicesPanel";
 import { icon } from "./icons/icons";
 import { installHotkeys, type Hotkey } from "./viewer/hotkeys";
 import { closeOpenDialog, mountAbout, mountHotkeyHelp } from "./viewer/overlays";
@@ -167,7 +168,36 @@ world.after(allHiddenNote);
 function syncVisibility(): void {
   const state = slices?.state();
   hud?.syncVisibility(state ? hiddenSlices(state).length : 0);
+  slices?.offerSave(layerSave());
   allHiddenNote.hidden = !loaded || !loaded.mesh.positions.length || loaded.display.geometry.getAttribute("position").count > 0;
+}
+
+/** What saving the layers shown would make, or null when no layer is hidden. */
+function layerSave(): LayerSave | null {
+  const state = slices?.state();
+  const layers = state && layersToSave(state);
+  const stamp = hud?.selected();
+  if (!loaded || !state || !layers || !stamp || stamp.id !== viewingId) return null;
+  const empty = emptyStates();
+  if (!layersHoldBlocks(state, loaded.volume, (block) => empty.has(block) || empty.has(baseName(block)))) {
+    return { problem: "The layers shown have no blocks in them, so there is nothing to save." };
+  }
+  const blocks = [...new Set(sources.flatMap(({ id }) => (swaps[id] && swaps[id] !== id ? solids.get(swaps[id])?.name ?? [] : [])))];
+  const label = `layers ${layers.axis.toUpperCase()} ${layerRanges(layers.shown)}`;
+  const note = [
+    "Saves only the layers shown. Hidden layers between them stay empty.",
+    blocks.length ? `Keeps ${blocks.join(", ")} as the solid block.` : "",
+    hiddenPalette.includes(true) ? "Kinds of block hidden below are still saved." : "",
+  ];
+  return { name: `${stamp.name} (${[...blocks, label].join(", ")})`, note: note.filter(Boolean).join(" ") };
+}
+
+/** Save the layers shown, with any swaps, as a new stamp and open it. */
+async function saveLayers(name: string): Promise<void> {
+  const state = slices?.state();
+  const layers = state && layersToSave(state);
+  if (!layers || hud?.selected()?.id !== viewingId) throw new Error("Wait for the stamp to open, then save again.");
+  await hud.saveAsNew(viewingId, name, layers);
 }
 
 function onBlocksChanged(): void {
@@ -534,7 +564,7 @@ async function main(): Promise<void> {
     { pick: pickSolid, reset: resetSolids, cells: () => (loaded ? swapCells(loaded.original, sources, swaps, solids) : []) },
   );
   const visibilityTab = hudRoot.querySelector<HTMLElement>("#hud-visibility")!;
-  slices = mountSlicesPanel(visibilityTab, scheduleSliceRebuild);
+  slices = mountSlicesPanel(visibilityTab, scheduleSliceRebuild, saveLayers);
   mountShortcutsAndExtras();
   ctx.renderer.domElement.addEventListener("pointermove", onPointerMove);
   document.addEventListener("pointermove", (event) => {

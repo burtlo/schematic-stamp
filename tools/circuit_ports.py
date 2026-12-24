@@ -279,7 +279,7 @@ def hand(stamp: dict, folder: Path):
 
 for stamp_path in sorted(LIB.glob("*/stamp.json")):
     stamp = json.loads(stamp_path.read_text(encoding="utf-8"))
-    if "circuit" not in stamp.get("tags", []):
+    if "circuit" not in stamp.get("tags", []) or stamp.get("madeFrom"):  # a copy saved in the viewer keeps its own
         continue
     stamp.setdefault("id", stamp_path.parent.name)
     folder = stamp_path.parent
