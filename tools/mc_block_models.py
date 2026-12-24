@@ -798,6 +798,8 @@ class MinecraftAssets:
             uv = [float(v) for v in uv]
             uv_rot = int(face.get("rotation", 0))
             uv_corners = _uv_corners(uv, uv_rot)
+            if uvlock and (rot_x or rot_y):
+                uv_corners = _lock_uvs(uv_corners, face_name, rot_x, rot_y)
             corners = FACE_CORNERS[face_name]
             verts = []
             for sx, sy, sz in corners:
@@ -809,9 +811,9 @@ class MinecraftAssets:
                 px, py, pz = _rotate_model((px, py, pz), rot_x, rot_y)
                 verts.append((px / 16.0, py / 16.0, pz / 16.0))
             nx, ny, nz = FACE_NORMALS[face_name]
-            nx, ny, nz = _rotate_normal((nx, ny, nz), rot_x, rot_y)
             if rotation:
-                nx, ny, nz = _rotate_normal_elem((nx, ny, nz), rotation)
+                nx, ny, nz = _turn_element((nx, ny, nz), rotation)
+            nx, ny, nz = _rotate_normal((nx, ny, nz), rot_x, rot_y)
             shade_key = _shade_from_normal((nx, ny, nz))
             shade = FACE_SHADE[shade_key]
             # Cull against the world neighbour on the rotated side of the model.
@@ -873,48 +875,54 @@ def _apply_from_spec(spec: dict) -> dict:
 
 
 def _default_uv(face: str, fr: list[float], to: list[float]) -> list[float]:
-    if face in ("up", "down"):
+    if face == "up":
         return [fr[0], fr[2], to[0], to[2]]
-    if face in ("north", "south"):
-        return [fr[0], 16.0 - to[1], to[0], 16.0 - fr[1]]
-    return [fr[2], 16.0 - to[1], to[2], 16.0 - fr[1]]
+    if face == "down":
+        return [fr[0], 16.0 - to[2], to[0], 16.0 - fr[2]]
+    left, right = {
+        "north": (16.0 - to[0], 16.0 - fr[0]),
+        "south": (fr[0], to[0]),
+        "west": (fr[2], to[2]),
+        "east": (16.0 - to[2], 16.0 - fr[2]),
+    }[face]
+    return [left, 16.0 - to[1], right, 16.0 - fr[1]]
 
 
 def _uv_corners(uv: list[float], rotation: int) -> list[tuple[float, float]]:
+    """Texture corners in FACE_CORNERS order, the texture turned clockwise by `rotation` degrees."""
     u1, v1, u2, v2 = uv
     corners = [(u1, v2), (u2, v2), (u2, v1), (u1, v1)]
     steps = (rotation // 90) % 4
     if steps:
-        corners = corners[-steps:] + corners[:-steps]
+        corners = corners[steps:] + corners[:steps]
     return corners
 
 
-def _rotate_element(p: tuple[float, float, float], rotation: dict) -> tuple[float, float, float]:
-    origin = rotation.get("origin", [8, 8, 8])
-    axis = str(rotation.get("axis", "y"))
-    angle = float(rotation.get("angle", 0))
-    ox, oy, oz = float(origin[0]), float(origin[1]), float(origin[2])
-    x, y, z = p[0] - ox, p[1] - oy, p[2] - oz
-    rad = math.radians(angle)
-    c, s = math.cos(rad), math.sin(rad)
-    if axis == "x":
-        y, z = y * c - z * s, y * s + z * c
-    elif axis == "y":
-        x, z = x * c - z * s, x * s + z * c
+def _turn_element(p: tuple[float, float, float], rotation: dict) -> tuple[float, float, float]:
+    """Turn a point about (0, 0, 0) by an element's rotation: one axis and angle, or x, y and z angles in that order."""
+    x, y, z = p
+    if "axis" in rotation:
+        angles = {str(rotation["axis"]): float(rotation.get("angle", 0))}
     else:
-        x, y = x * c - y * s, x * s + y * c
-    if rotation.get("rescale"):
-        scale = 1.0 / max(abs(c), 0.0001)
+        angles = {axis: float(rotation.get(axis, 0)) for axis in "xyz"}
+    for axis, angle in angles.items():
+        c, s = math.cos(math.radians(angle)), math.sin(math.radians(angle))
         if axis == "x":
-            y *= scale
-            z *= scale
+            y, z = y * c - z * s, y * s + z * c
         elif axis == "y":
-            x *= scale
-            z *= scale
+            x, z = x * c + z * s, z * c - x * s
         else:
-            x *= scale
-            y *= scale
-    return x + ox, y + oy, z + oz
+            x, y = x * c - y * s, x * s + y * c
+    return x, y, z
+
+
+def _rotate_element(p: tuple[float, float, float], rotation: dict) -> tuple[float, float, float]:
+    origin = [float(v) for v in rotation.get("origin", [8, 8, 8])]
+    turned = list(_turn_element((p[0] - origin[0], p[1] - origin[1], p[2] - origin[2]), rotation))
+    if rotation.get("rescale") and "axis" in rotation:
+        scale = 1.0 / max(abs(math.cos(math.radians(float(rotation.get("angle", 0))))), 0.0001)
+        turned = [v if axis == rotation["axis"] else v * scale for axis, v in zip("xyz", turned)]
+    return turned[0] + origin[0], turned[1] + origin[1], turned[2] + origin[2]
 
 
 def _rotate_model(
@@ -947,19 +955,24 @@ def _rotate_normal(
     return x, y, z
 
 
-def _rotate_normal_elem(n: tuple[float, float, float], rotation: dict) -> tuple[float, float, float]:
-    axis = str(rotation.get("axis", "y"))
-    angle = float(rotation.get("angle", 0))
-    rad = math.radians(angle)
-    c, s = math.cos(rad), math.sin(rad)
-    x, y, z = n
-    if axis == "x":
-        y, z = y * c - z * s, y * s + z * c
-    elif axis == "y":
-        x, z = x * c - z * s, x * s + z * c
-    else:
-        x, y = x * c - y * s, x * s + y * c
-    return x, y, z
+def _lock_uvs(
+    corners: list[tuple[float, float]], face: str, rot_x: int, rot_y: int
+) -> list[tuple[float, float]]:
+    """uvlock: turn the texture back within its face, so it lies as if the model had not been turned."""
+    def axes(name: str) -> tuple[tuple[int, ...], tuple[int, ...]]:
+        """The directions the texture's u and v run along a face."""
+        first, second, _, fourth = FACE_CORNERS[name]
+        return tuple(b - a for a, b in zip(first, second)), tuple(a - b for a, b in zip(first, fourth))
+
+    u_axis, v_axis = (_rotate_normal(axis, rot_x, rot_y) for axis in axes(face))
+    lands_on = _shade_from_normal(_rotate_normal(FACE_NORMALS[face], rot_x, rot_y))
+    u_world, v_world = axes(lands_on)
+    dot = lambda a, b: round(sum(i * j for i, j in zip(a, b)))
+    return [
+        (8 + (u - 8) * dot(u_axis, u_world) + (v - 8) * dot(v_axis, u_world),
+         8 + (u - 8) * dot(u_axis, v_world) + (v - 8) * dot(v_axis, v_world))
+        for u, v in corners
+    ]
 
 
 def _shade_from_normal(n: tuple[float, float, float]) -> str:

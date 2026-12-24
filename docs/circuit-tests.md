@@ -85,7 +85,7 @@ How the bench drives and reads them:
 | `{"window": {"ticks": 80, "toggles": {"H1": [2, 2], "H2": [0, 0]}}}` | Several outputs over one window. |
 | `{"seen": {"QA": 1, "QB": 0}, "ticks": 60}` | Within 60 ticks QA comes on at least once and QB never does. |
 | `{"give": "minecraft:glass_bottle", "at": "D", "amount": 3}` | Put items into a container port. |
-| `{"items": {"OUT": [3, 3]}, "ticks": 400}` | Within 400 ticks the container holds 3 items. |
+| `{"items": {"OUT": [3, 3]}, "ticks": 400}` | Within 400 ticks the container holds 3 items. A double chest counts as one, unless each half is a port of its own. |
 | `{"vibrate": "container_open", "at": "N"}` | A vibration at a port (step, container_open/close, block_activate/deactivate, block_change, block_place). |
 | `{"drops": "D"}` | Report loose items and container contents near a port (a debugging aid; it always fails, to show the list). |
 | `{"note": "..."}` | A comment; does nothing. |

@@ -557,4 +557,13 @@ function refreshAppearance(): void {
   applySliceMask(loaded, assetsReady.assets, hiddenVoxel);
 }
 
+/** Draw with block models exported since the page opened; the ones already loaded stay if the new ones can't be read. */
+async function reloadBlockModels(): Promise<void> {
+  const before = assetsReady ?? (await blockAssets);
+  assetsReady = await loadMcAssets();
+  refreshAppearance();
+  before.texture.dispose();
+}
+import.meta.hot?.on("stamp:block-models", () => void reloadBlockModels().catch(console.warn));
+
 void main();

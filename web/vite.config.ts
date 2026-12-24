@@ -58,6 +58,25 @@ function serveLibrary(): Plugin {
   };
 }
 
+/** Tell open pages when the block models are exported again, so they redraw without a reload. */
+function announceBlockModels(): Plugin {
+  return {
+    name: "announce-block-models",
+    configureServer(server) {
+      const states = path.resolve(root, "public", "mc-assets", "states.json");
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const onWrite = (file: string) => {
+        if (path.resolve(file) !== states) return;
+        clearTimeout(timer);
+        timer = setTimeout(() => server.ws.send({ type: "custom", event: "stamp:block-models" }), 1000);
+      };
+      server.watcher.add(states);
+      server.watcher.on("change", onWrite);
+      server.watcher.on("add", onWrite);
+    },
+  };
+}
+
 export default defineConfig({
   root,
   publicDir: "public",
@@ -65,5 +84,5 @@ export default defineConfig({
     port: 5174,
     fs: { allow: [root, repo] },
   },
-  plugins: [serveLibrary(), importStamps(repo)],
+  plugins: [serveLibrary(), announceBlockModels(), importStamps(repo)],
 });
