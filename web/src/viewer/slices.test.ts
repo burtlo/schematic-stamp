@@ -6,6 +6,9 @@ import {
   dragRange,
   hiddenSlices,
   isSliceVisible,
+  layerRanges,
+  layersHoldBlocks,
+  layersToSave,
   nextAxis,
   rememberSlices,
   setSliceVisible,
@@ -86,6 +89,33 @@ describe("slices", () => {
     const state = createSliceState(size(1, 1, 1));
     assert.equal(setSliceVisible(state, 4, false), false);
     assert.equal(setSliceVisible(state, 0, true), false);
+  });
+});
+
+describe("saving the layers shown", () => {
+  it("sends the shown layers of the active axis, and nothing when none are hidden", () => {
+    const state = createSliceState(size(2, 4, 3));
+    assert.equal(layersToSave(state), null);
+    setSliceVisible(state, 1, false);
+    assert.deepEqual(layersToSave(state), { axis: "y", shown: [0, 2, 3] });
+    state.axis = "x";
+    assert.equal(layersToSave(state), null, "layers hidden on another axis are shown");
+  });
+
+  it("names layers in runs", () => {
+    assert.equal(layerRanges([0, 1, 2, 5, 7, 8]), "0–2, 5, 7–8");
+    assert.equal(layerRanges([]), "");
+  });
+
+  it("knows when the layers shown are empty", () => {
+    // 2×2×1 with one stone at x 1, y 0.
+    const volume = { width: 2, height: 2, length: 1, blocks: new Uint16Array([0, 1, 0, 0]), palette: ["minecraft:air", "minecraft:stone"] };
+    const holds = (axis: "x" | "y", hidden: number) => {
+      const state = createSliceState(size(2, 2, 1), axis);
+      setSliceVisible(state, hidden, false);
+      return layersHoldBlocks(state, volume, (block) => block === "minecraft:air");
+    };
+    assert.deepEqual([holds("y", 0), holds("y", 1), holds("x", 0), holds("x", 1)], [false, true, true, false]);
   });
 });
 

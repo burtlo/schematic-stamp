@@ -75,8 +75,17 @@ export async function createCategory(title: string): Promise<string> {
   return String(result.category);
 }
 
-/** Save a stamp as a new one with the given cells changed; returns the new stamp's id. */
-export async function saveSwapped(request: { category: string; id: string; name: string; swaps: { to: string; cells: number[] }[] }): Promise<string> {
+/** The layers to keep along one axis, numbered as in the stamp they come from. */
+export type KeptLayers = { axis: "x" | "y" | "z"; shown: number[] };
+
+/** Save a stamp as a new one with the given cells changed, only the given layers, or both; returns the new stamp's id. */
+export async function saveSwapped(request: {
+  category: string;
+  id: string;
+  name: string;
+  swaps: { to: string; cells: number[] }[];
+  layers?: KeptLayers;
+}): Promise<string> {
   const result = await post("/import/swap", JSON.stringify(request), true);
   return String(result.id);
 }

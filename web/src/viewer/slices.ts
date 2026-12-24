@@ -1,3 +1,5 @@
+import type { SchematicVolume } from "../schem/parseSchem";
+
 /** Which way the build is cut into layers: by height (Y), east to west (X) or front to back (Z). */
 export type SliceAxis = "y" | "x" | "z";
 
@@ -89,4 +91,34 @@ export function dragRange(start: readonly boolean[], from: number, to: number, v
 export function voxelHiddenBySlices(state: SliceState, x: number, y: number, z: number): boolean {
   const index = state.axis === "y" ? y : state.axis === "x" ? x : z;
   return state.layers[state.axis][index] === false;
+}
+
+/** The layers of the current axis that are shown, as sent to save them; null when none are hidden. */
+export function layersToSave(state: SliceState): { axis: SliceAxis; shown: number[] } | null {
+  if (!hiddenSlices(state).length) return null;
+  return { axis: state.axis, shown: sliceIndices(state).filter((index) => isSliceVisible(state, index)) };
+}
+
+/** Layer numbers with runs joined: [0, 1, 2, 5] is "0–2, 5". */
+export function layerRanges(layers: number[]): string {
+  const runs: [number, number][] = [];
+  for (const layer of layers) {
+    const last = runs[runs.length - 1];
+    if (last && layer === last[1] + 1) last[1] = layer;
+    else runs.push([layer, layer]);
+  }
+  return runs.map(([from, to]) => (from === to ? `${from}` : `${from}–${to}`)).join(", ");
+}
+
+/** Whether the layers shown hold any block, whatever kinds of block are hidden. */
+export function layersHoldBlocks(state: SliceState, volume: SchematicVolume, isEmpty: (blockState: string) => boolean): boolean {
+  const { width, height, length, blocks, palette } = volume;
+  const empty = palette.map(isEmpty);
+  let cell = 0;
+  for (let y = 0; y < height; y++) {
+    for (let z = 0; z < length; z++) {
+      for (let x = 0; x < width; x++) if (!empty[blocks[cell++]] && !voxelHiddenBySlices(state, x, y, z)) return true;
+    }
+  }
+  return false;
 }

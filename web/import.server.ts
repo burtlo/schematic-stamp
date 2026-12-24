@@ -71,7 +71,7 @@ function whereInbox(repo: string): Promise<string> {
  * Imports for the dev viewer, matching tools/open_viewer.py:
  * - GET /import/info?category=NAME gives the inbox folder for that category (and makes it);
  * - POST /import/NAME adds an upload to a category; POST /import/category makes a new one;
- *   POST /import/swap saves a stamp with other solid blocks as a new stamp;
+ *   POST /import/swap saves a stamp with other solid blocks, or only some of its layers, as a new stamp;
  * - tools/watch_stamps.py runs alongside, importing whatever is dropped in the inbox;
  * - open pages hear "stamp:catalog" whenever web/public/catalog.json changes.
  */

@@ -17,7 +17,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import shutil
+from collections.abc import Callable
 from pathlib import Path
 
 import nbtlib
@@ -25,7 +27,16 @@ import numpy as np
 
 from extract_library import DEFAULT_DEST
 from litematic_to_schem import build_schem, save_stamp
-from schem_io import DEFAULT_JAR, ROLE_CATALOGS, decode_blockdata, generated, is_plain_solid, materials_for_schem, parse_state
+from schem_io import (
+    DEFAULT_JAR,
+    EMPTY_BLOCKS,
+    ROLE_CATALOGS,
+    decode_blockdata,
+    generated,
+    is_plain_solid,
+    materials_for_schem,
+    parse_state,
+)
 from solid_blocks import EXTRA_SOLIDS, is_swap_target
 from world_to_schem import encode_varints
 
@@ -112,29 +123,215 @@ def swap_cells(src: nbtlib.File, swaps: list[tuple[str, list[int]]], also_solid:
             index[state] = max(names) + 1
             names[index[state]] = state
         cells[where] = index[state]
+    write_cells(src, cells, names)
+
+
+def write_cells(src: nbtlib.File, cells: np.ndarray, names: dict[int, str]) -> None:
+    """Store the cells as the schematic's blocks, with a palette of only the states they use."""
     used, local = np.unique(cells, return_inverse=True)
     src["PaletteMax"] = nbtlib.Int(len(used))
     src["Palette"] = nbtlib.Compound({names[int(old)]: nbtlib.Int(new) for new, old in enumerate(used)})
     src["BlockData"] = nbtlib.ByteArray(np.frombuffer(encode_varints(local.reshape(-1).astype(np.int64)), dtype=np.int8).copy())
 
 
+Pos = tuple[int, int, int]
+AXES = ("x", "y", "z")
+
+
+class Layers:
+    """The layers to keep along one axis, numbered as in the viewer: 0 is the lowest, west or north one."""
+
+    def __init__(self, axis: str, shown: list[int]):
+        if axis not in AXES:
+            raise ValueError(f"Unknown layer direction: {axis}")
+        self.axis = AXES.index(axis)
+        self.shown = frozenset(shown)
+
+    def keeps(self, pos: Pos) -> bool:
+        return pos[self.axis] in self.shown
+
+    def label(self) -> str:
+        """For example "Y 0–3, 7"."""
+        runs: list[list[int]] = []
+        for layer in sorted(self.shown):
+            if runs and layer == runs[-1][1] + 1:
+                runs[-1][1] = layer
+            else:
+                runs.append([layer, layer])
+        return f"{AXES[self.axis].upper()} " + ", ".join(str(a) if a == b else f"{a}–{b}" for a, b in runs)
+
+
+def entity_cell(entity: nbtlib.Compound) -> Pos:
+    x, y, z = (math.floor(float(v)) for v in entity["Pos"])
+    return x, y, z
+
+
+def keep_layers(src: nbtlib.File, layers: Layers, marked: list[Pos]) -> tuple[Callable[[Pos], Pos | None], bool]:
+    """Cut a schematic down to some of its layers. Hidden layers between shown ones become air, so the build keeps
+    its shape; the empty space around what is left is cropped, but never a marked cell (a port or a note).
+
+    Returns where a marked cell is in the new schematic (None when it is gone), and whether any block was lost.
+    """
+    width, height, length = size = int(src["Width"]), int(src["Height"]), int(src["Length"])
+    count = size[layers.axis]
+    if not layers.shown or not all(0 <= layer < count for layer in layers.shown):
+        raise ValueError("Those layers are not in this build.")
+    if len(layers.shown) == count:
+        raise ValueError("Hide some layers first: every layer is shown.")
+    names = {int(v): str(k) for k, v in src["Palette"].items()}
+    vol = np.asarray(decode_blockdata(bytes(src["BlockData"]), width, height, length), dtype=np.int64).reshape(height, length, width)
+    hidden = np.ones_like(vol, dtype=bool)
+    across: list = [slice(None)] * 3
+    across[{0: 2, 1: 0, 2: 1}[layers.axis]] = sorted(layers.shown)
+    hidden[tuple(across)] = False
+
+    def cell_in(entity: nbtlib.Compound) -> Pos:
+        """The cell an entity counts as in; one hanging just outside the box belongs to the edge."""
+        x, y, z = (min(max(c, 0), n - 1) for c, n in zip(entity_cell(entity), size))
+        return x, y, z
+
+    def kept(entity: nbtlib.Compound) -> bool:
+        return layers.keeps(cell_in(entity))
+
+    block_entities, entities = list(src.get("BlockEntities", [])), list(src.get("Entities", []))
+    filled = np.isin(vol, [i for i, name in names.items() if parse_state(name)[0] not in EMPTY_BLOCKS])
+    lost = bool((filled & hidden).any()) or not all(map(kept, block_entities + entities))
+    inside = [cell_in(entity) for entity in filter(kept, entities)]
+
+    def stands(pos: Pos) -> bool:
+        """Whether a marked cell still means something: an empty one (where a plant will grow) needs the block below."""
+        x, y, z = pos
+        if not layers.keeps(pos) or not all(0 <= c < n for c, n in zip(pos, size)):
+            return False
+        return bool(filled[y, z, x]) or pos in inside or y == 0 or layers.keeps((x, y - 1, z))
+
+    marked = [pos for pos in marked if stands(pos)]
+    filled &= ~hidden
+    if not filled.any() and not inside:
+        raise ValueError("The layers shown have no blocks in them.")
+    air = next((i for i, name in names.items() if name == "minecraft:air"), max(names) + 1)
+    names[air] = "minecraft:air"
+    vol[hidden] = air
+
+    ys, zs, xs = np.nonzero(filled)
+    spots = np.concatenate([np.stack([xs, ys, zs], axis=1), np.array(inside + marked, dtype=np.int64).reshape(-1, 3)])
+    low, high = [int(v) for v in spots.min(axis=0)], [int(v) for v in spots.max(axis=0)]
+    box = [slice(a, b + 1) for a, b in zip(low, high)]
+
+    def moved(pos: Pos) -> Pos | None:
+        if not layers.keeps(pos) or not all(a <= v <= b for v, a, b in zip(pos, low, high)):
+            return None
+        return pos[0] - low[0], pos[1] - low[1], pos[2] - low[2]
+
+    write_cells(src, vol[box[1], box[2], box[0]].reshape(-1), names)
+    for key, a, b in zip(("Width", "Height", "Length"), low, high):
+        src[key] = nbtlib.Short(b - a + 1)
+    if "BiomeData" in src:
+        biomes = np.asarray(decode_blockdata(bytes(src["BiomeData"]), width, 1, length), dtype=np.int64).reshape(length, width)
+        packed = encode_varints(biomes[box[2], box[0]].reshape(-1))
+        src["BiomeData"] = nbtlib.ByteArray(np.frombuffer(packed, dtype=np.int8).copy())
+    # A paste point away from the corner stays where it was in the build; one at the corner stays at the corner.
+    if any(int(v) for v in src.get("Offset", [])):
+        src["Offset"] = nbtlib.IntArray([int(v) + a for v, a in zip(src["Offset"], low)])
+    meta, keys = src.get("Metadata", {}), ("WEOffsetX", "WEOffsetY", "WEOffsetZ")
+    if any(int(meta.get(key, 0)) for key in keys):
+        for key, a in zip(keys, low):
+            meta[key] = nbtlib.Int(int(meta.get(key, 0)) + a)
+
+    if "BlockEntities" in src:
+        stay = [(entry, moved(entity_cell(entry))) for entry in block_entities]
+        for entry, pos in stay:
+            if pos:
+                entry["Pos"] = nbtlib.IntArray(pos)
+        src["BlockEntities"] = nbtlib.List[nbtlib.Compound]([entry for entry, pos in stay if pos])
+    if "Entities" in src:
+        entities = [entity for entity in entities if kept(entity)]
+        for entity in entities:
+            for data in (entity, entity.get("Data", {})):
+                # Frames also name their cell. One far from Pos is a leftover world position, not a place in the build.
+                at = [int(v) for v in data.get("block_pos", [])]
+                if at and all(abs(v - c) <= 1 for v, c in zip(at, entity_cell(entity))):
+                    data["block_pos"] = nbtlib.IntArray([v - a for v, a in zip(at, low)])
+            entity["Pos"] = nbtlib.List[nbtlib.Double]([float(v) - a for v, a in zip(entity["Pos"], low)])
+        src["Entities"] = nbtlib.List[nbtlib.Compound](entities)
+    alive = frozenset(marked)
+    return lambda pos: moved(pos) if pos in alive else None, lost
+
+
+def spot(item: dict) -> Pos:
+    return int(item["x"]), int(item["y"]), int(item["z"])
+
+
+def move_spots(items: list[dict], moved: Callable[[Pos], Pos | None]) -> list[dict]:
+    """Ports or notes at their new positions, without those whose block is gone."""
+    placed = [(item, moved(spot(item))) for item in items]
+    return [{**item, "x": pos[0], "y": pos[1], "z": pos[2]} for item, pos in placed if pos]
+
+
+def cut_circuit(circuit: dict, moved: Callable[[Pos], Pos | None], lost: bool) -> dict | None:
+    """A circuit's ports in the cut-down build. Once blocks are gone it no longer behaves as described, so its tests
+    and signals go too; None when no port is left."""
+    ports = move_spots(circuit.get("ports") or [], moved)
+    if not lost:
+        return {**circuit, "ports": ports}
+    if not ports:
+        return None
+    # "drives" names the part beside a switch that a wire should power, and that part may be gone.
+    out = {**circuit, "ports": [{**port, "drives": None} if "drives" in port else port for port in ports], "tests": [], "signals": []}
+    out.pop("debug", None)
+    return out
+
+
+def cut_description(text: str, layers: Layers, name: str) -> str:
+    """Says which part this is. The list of ports and signals at a circuit's end described the whole build."""
+    return f"Layers {layers.label()} of {name}. {text.split(' Ports:', 1)[0]}".strip()
+
+
 # Names a voice command finds a stamp by; the copy must not answer to the original's.
 VOICE_KEYS = ("nickname", "variant", "family_size")
 
 
-def save_swapped(source: Path, swaps: list[tuple[str, list[int]]], name: str, jar: Path) -> Path:
-    """Save a stamp beside its source with some solid blocks swapped; returns the new folder.
+def save_swapped(source: Path, swaps: list[tuple[str, list[int]]], name: str, jar: Path, layers: Layers | None = None) -> Path:
+    """Save a stamp beside its source with some solid blocks swapped, some layers left out, or both; returns the new
+    folder. Cells and layers are numbered as in the source.
 
-    Item frames, contents, circuit tests, setup notes and the credit all carry over.
+    Item frames, contents, notes, setup and the credit all carry over for the blocks that remain. Circuit tests do too,
+    unless layers with blocks in them were left out.
     """
     info = json.loads((source / "stamp.json").read_text(encoding="utf-8"))
+    circuit_file = source / "schematic.circuit.json"
+    circuit = json.loads(circuit_file.read_text(encoding="utf-8")) if circuit_file.is_file() else None
     root = nbtlib.load(source / "schematic.schem")
-    swap_cells(root, swaps, EXTRA_SOLIDS if info.get("madeFrom") else frozenset())
+    if layers:
+        width, length = int(root["Width"]), int(root["Length"])
+        swaps = [(state, [cell for cell in cells
+                          if layers.keeps((cell % width, cell // (width * length), cell // width % length))]) for state, cells in swaps]
+        swaps = [(state, cells) for state, cells in swaps if cells]
+    if swaps or not layers:
+        swap_cells(root, swaps, EXTRA_SOLIDS if info.get("madeFrom") else frozenset())
+    if layers:
+        old_name = str(info.get("name") or info["id"])
+        circuits = [c for c in (info.get("circuit"), circuit) if isinstance(c, dict)]
+        notes = [*(info.get("blockNotes") or []), *(port for c in circuits for port in c.get("ports") or [])]
+        moved, lost = keep_layers(root, layers, [spot(note) for note in notes])
+        if info.get("blockNotes"):
+            info["blockNotes"] = move_spots(info["blockNotes"], moved)
+        if isinstance(info.get("circuit"), dict):
+            info["circuit"] = cut_circuit(info["circuit"], moved, lost)
+            if info["circuit"] is None:
+                del info["circuit"]
+        if circuit is not None:
+            circuit = cut_circuit(circuit, moved, lost)
+        if lost:
+            info.pop("facts", None)
+            for data in (info, circuit):
+                if data:
+                    data["description"] = cut_description(str(data.get("description") or ""), layers, old_name)
     if "Name" in root.get("Metadata", {}):
         root["Metadata"]["Name"] = nbtlib.String(name)
     first = str(info.get("madeFrom") or info["id"])
     blocks = list(dict.fromkeys(parse_state(state)[0].removeprefix("minecraft:").replace("_", "-") for state, _ in swaps))
-    base = f"{first}--{'-'.join(blocks[:2])}"
+    base = f"{first}--{'-'.join([*blocks[:2], *(['layers'] if layers else [])])}"
     number, stamp_id = 1, base
     while (source.parent / stamp_id).exists():
         number += 1
@@ -143,23 +340,33 @@ def save_swapped(source: Path, swaps: list[tuple[str, list[int]]], name: str, ja
     out_dir.mkdir()
     try:
         root.save(out_dir / "schematic.schem", gzipped=True)
-        circuit = source / "schematic.circuit.json"
-        if circuit.is_file():
-            data = json.loads(circuit.read_text(encoding="utf-8"))
-            data["name"] = name
-            (out_dir / circuit.name).write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        if circuit is not None:
+            circuit["name"] = name
+            (out_dir / circuit_file.name).write_text(json.dumps(circuit, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         stamp = {**{k: v for k, v in info.items() if k not in VOICE_KEYS}, "id": stamp_id, "name": name, "madeFrom": first}
         (out_dir / "stamp.json").write_text(json.dumps(stamp, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         category = str(info.get("category") or source.parent.name)
         rows = materials_for_schem(out_dir / "schematic.schem", jar, roles=category in ROLE_CATALOGS,
                                    also_solid=frozenset(parse_state(state)[0] for state, _ in swaps)
-                                   | (EXTRA_SOLIDS | {"minecraft:gray_concrete"} if info.get("madeFrom") else frozenset()))
+                                   | (swapped_before(source) if info.get("madeFrom") else frozenset()))
         generated(out_dir, "materials.json", create=True).write_text(
             json.dumps({"items": rows}, indent=2) + "\n", encoding="utf-8")
     except BaseException:
         shutil.rmtree(out_dir, ignore_errors=True)
         raise
     return out_dir
+
+
+def swapped_before(source: Path) -> frozenset[str]:
+    """Blocks a saved copy may hold as building blocks. Gray concrete is one only if the copy's own list counts it:
+    a copy of some layers can still have the original's gray showcase floor, which nobody has to gather."""
+    gray = "minecraft:gray_concrete"
+    listed = generated(source, "materials.json")
+    if listed.is_file():
+        data = json.loads(listed.read_text(encoding="utf-8"))
+        if all(row.get("id") != gray for row in (data.get("items", []) if isinstance(data, dict) else data)):
+            return EXTRA_SOLIDS
+    return EXTRA_SOLIDS | {gray}
 
 
 def main() -> None:
