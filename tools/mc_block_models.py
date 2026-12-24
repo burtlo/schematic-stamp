@@ -525,16 +525,8 @@ class MinecraftAssets:
         if bed_color is not None:
             return self._cube_quads((0.0, 0.0, 0.0), (16.0, 9.0, 16.0), f"block/{bed_color}_wool")
 
-        skull_names = {
-            "minecraft:wither_skeleton_skull",
-            "minecraft:skeleton_skull",
-            "minecraft:zombie_head",
-            "minecraft:player_head",
-            "minecraft:creeper_head",
-            "minecraft:dragon_head",
-            "minecraft:piglin_head",
-        }
-        if base in skull_names or base.endswith("_head") or base.endswith("_skull"):
+        # A piston head has a block model of its own; mob heads and skulls do not.
+        if base.endswith(("_head", "_skull")) and base != "minecraft:piston_head":
             return self._cube_quads((4.0, 4.0, 4.0), (12.0, 12.0, 12.0), "block/bone_block_side")
 
         return None
