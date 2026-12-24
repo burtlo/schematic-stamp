@@ -17,7 +17,7 @@ Copy `stamp.config.example.json` to `stamp.config.json` and set:
 - `gameProfile` (optional): the game folder holding `mods/` and `schematics/`. Used to install the mod and read item icons the mod dumps in game.
 - `sources` (optional): paths for sources kept outside `import/`.
 
-`npm run stamp -- doctor` checks all of this.
+`npm run stamp -- doctor` checks all of this, and says when a build is due (after a pull, for example).
 
 ## 2. Fetch: `npm run stamp -- fetch`
 
@@ -45,7 +45,7 @@ These rewrite their stamps. Run them after changing a generator, not routinely.
 |---|---|---|---|
 | previews | `render_ingame_preview.py --library --only-stale` | `build/library/.../preview_0..3.png` (four views, in-game look) | stamps whose schematic is newer than its previews |
 | thumbnails | `make_thumbs.py` | `build/library/.../thumb.webp` (128 px) | thumbnails older than their preview |
-| catalog | `shopping_list.py --all` | `web/public/catalog.json`, `guides/` | stamps whose files changed (`stamp_cache.py`) |
+| catalog | `shopping_list.py --all` | `web/public/catalog.json`, `guides/`, and `materials.json` for stamps that have none | stamps whose files changed (`stamp_cache.py`) |
 | web assets | `export_web_assets.py` | `web/public/mc-assets/` (block atlas, item icons) | everything (fast) |
 
 `--category redstone` limits previews and thumbnails to one category; `--only catalog` runs one step; `--force` redraws everything. Rendering the whole library from scratch takes hours; after that, builds only touch what changed.

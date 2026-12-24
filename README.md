@@ -29,6 +29,19 @@ npm run stamp -- build          # previews, thumbnails, catalog, web assets
 npm run dev                     # http://localhost:5174
 ```
 
+### After pulling an update
+
+```
+git pull
+npm install --prefix web        # only does something when the packages changed
+npm run stamp -- build          # new stamps, shopping lists, catalog and block models
+npm run dev                     # restart it if it was running
+```
+
+Previews, shopping lists, the catalog and the block models are made on your machine and are not in Git, so a pull alone
+does not update them. `npm run stamp -- doctor` says when a build is due. If an update changes how blocks are drawn, add
+`--force` to the build once to redraw the previews too (slow for a large library).
+
 `import/README.md` explains how to add a source and which formats are supported (Sponge `.schem`, Litematica, MCEdit `.schematic`, structure `.nbt`, showcase worlds, Cubiq exports, hand-drawn layouts). `docs/pipeline.md` describes every step, what it reads and writes, and what it redoes.
 
 ## Layout

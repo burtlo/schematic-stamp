@@ -54,6 +54,47 @@ class ResourcePackLookupTests(unittest.TestCase):
         self.assertEqual(self.lookup({"resourcePack": "/packs/mine.zip"}), Path("/packs/mine.zip"))
 
 
+class BuildDueTests(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        for name, folder in {"LIBRARY": "library", "BUILT": "built", "WEB_PUBLIC": "public", "TOOLS": "tools"}.items():
+            patch = mock.patch.object(stamp, name, self.root / folder)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def write(self, path: str, when: int) -> None:
+        file = self.root / path
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_bytes(b"")
+        os.utime(file, (when, when))
+
+    def test_empty_library_needs_no_build(self) -> None:
+        self.assertEqual(stamp.build_due(), [])
+
+    def test_says_what_a_pull_left_to_build(self) -> None:
+        for name in ("shopping_list.py", "mc_block_models.py", "export_web_assets.py"):
+            self.write(f"tools/{name}", 10)
+        for name in ("schematic.schem", "stamp.json"):
+            self.write(f"library/redstone/a/{name}", 10)
+        for name in ("preview_3.png", "thumb.webp", "materials.json"):
+            self.write(f"built/redstone/a/{name}", 20)
+        self.write("public/catalog.json", 20)
+        self.write("public/mc-assets/states.json", 20)
+        self.assertEqual(stamp.build_due(), [])
+
+        self.write("tools/mc_block_models.py", 30)
+        self.assertEqual(len(stamp.build_due()), 1)
+        self.assertIn("block models", stamp.build_due()[0])
+
+        self.write("library/redstone/b/schematic.schem", 30)
+        due = stamp.build_due()
+        self.assertEqual(len(due), 3)
+        self.assertIn("1 of 2 stamps", due[0])
+        self.assertIn("catalog", due[1])
+
+
 class SourceTests(unittest.TestCase):
     def test_manifest_entries_are_complete(self) -> None:
         formats = {"schem-folders", "world", "litematic", "legacy-schematic", "structure-nbt", "cubiq", "layout", "voice-pack"}
