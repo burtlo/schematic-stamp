@@ -433,7 +433,7 @@ async function viewStamp(stamp: Stamp): Promise<void> {
     showSettingsOutline();
     ctx.scene.add(next.group);
     refreshRedstoneLabels();
-    rulers.set({ width: next.volume.width, length: next.volume.length, center: next.mesh.center });
+    rulers.set({ ...next.volume, center: next.mesh.center, min: next.mesh.min });
     const focus = schematicFocus(next.mesh);
     if (framed) camera.setSubject(focus.center, focus.extent);
     else camera.setFit(focus.center, focus.extent);

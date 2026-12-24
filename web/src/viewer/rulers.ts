@@ -1,7 +1,8 @@
 /**
  * Rulers on the ground around the build, one block outside its size: a tick for every block edge, longer
  * ones every 5 and 10, and numbers that match the layer numbers and block positions. They run along all
- * four sides, so two are in view from any angle.
+ * four sides, so two are in view from any angle. A height ruler stands at whichever corner is at the
+ * build's left edge as seen by the viewer, so it is never in front of the build.
  */
 import * as THREE from "three";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
@@ -18,11 +19,13 @@ const TICK = { minor: 0.3, five: 0.55, ten: 0.85 };
 
 export type RulerMark = { at: number; tick: keyof typeof TICK; label: string };
 
-/** Ticks along a side of `size` blocks: 0 to size, numbered as densely as stays readable, the size always. */
-export function rulerMarks(size: number): RulerMark[] {
-  const step = size <= 10 ? 1 : size <= 60 ? 5 : size <= 120 ? 10 : 25;
+/** Ticks along a side of `size` blocks: 0 to size, numbered as densely as stays readable at `scale`, the size always. */
+export function rulerMarks(size: number, scale = 0.55): RulerMark[] {
+  const room = scale * 1.2;
+  const sparse = size <= 10 ? 1 : size <= 60 ? 5 : size <= 120 ? 10 : 25;
+  const step = [1, 5, 10, 25].find((every) => every >= Math.max(sparse, room)) ?? 25;
   return Array.from({ length: size + 1 }, (_, at) => {
-    const crowded = at !== size && size - at < step / 2;
+    const crowded = at !== size && size - at < Math.max(step / 2, room);
     return {
       at,
       tick: at === size || at % 10 === 0 ? "ten" : at % 5 === 0 ? "five" : "minor",
@@ -32,8 +35,8 @@ export function rulerMarks(size: number): RulerMark[] {
 }
 
 /** How much larger ticks and numbers are drawn, so they stay readable when a big build is seen from afar. */
-export function rulerScale(width: number, length: number): number {
-  return Math.min(3, Math.max(0.55, Math.max(width, length) / 24));
+export function rulerScale(...sizes: number[]): number {
+  return Math.min(3, Math.max(0.55, Math.max(...sizes) / 24));
 }
 
 export type RulerLayout = {
@@ -51,7 +54,7 @@ export function rulerLayout(width: number, length: number): RulerLayout {
     const line = (list: number[], a: [number, number], b: [number, number]) => list.push(...a, ...b);
     const beyond = edge + outward * scale * (TICK.ten + 0.65);
     line(out.thick, place(0, edge), place(size, edge));
-    for (const { at, tick, label } of rulerMarks(size)) {
+    for (const { at, tick, label } of rulerMarks(size, scale)) {
       line(tick === "minor" ? out.thin : out.thick, place(at, edge), place(at, edge + outward * scale * TICK[tick]));
       if (label) {
         const [x, z] = place(at, beyond);
@@ -69,9 +72,44 @@ export function rulerLayout(width: number, length: number): RulerLayout {
   return out;
 }
 
+/** The height ruler, drawn upright: x runs to the side the ticks point to, y up from the build's floor. */
+export function heightLayout(height: number, scale: number): { thin: number[]; thick: number[]; labels: { text: string; x: number; y: number }[] } {
+  const thin: number[] = [];
+  const thick = [0, 0, 0, height];
+  const labels: { text: string; x: number; y: number }[] = [];
+  for (const { at, tick, label } of rulerMarks(height, scale)) {
+    (tick === "minor" ? thin : thick).push(0, at, -scale * TICK[tick], at);
+    // The floor's 0 would run into the numbers on the ground.
+    if (label && at) labels.push({ text: label, x: -scale * (TICK.ten + 0.75), y: at });
+  }
+  labels.push({ text: "Y", x: 0, y: height + scale * 0.9 });
+  return { thin, thick, labels };
+}
+
+/** The corner furthest to the left in view: `across` and `ahead` say how far right and how far in front each is. */
+export function leftmostCorner(corners: { across: number; ahead: number }[]): number {
+  let best = -1;
+  let least = Infinity;
+  corners.forEach(({ across, ahead }, i) => {
+    if (ahead <= 0 || across / ahead >= least) return;
+    least = across / ahead;
+    best = i;
+  });
+  return best;
+}
+
+export type RulerBuild = {
+  width: number;
+  height: number;
+  length: number;
+  /** Where the build is drawn: its middle, and its lowest point, in schematic blocks. */
+  center: [number, number, number];
+  min: [number, number, number];
+};
+
 export type Rulers = {
-  /** Lay rulers round a build; `center` is where its middle is, in schematic blocks. Null takes them away. */
-  set(build: { width: number; length: number; center: [number, number, number] } | null): void;
+  /** Lay rulers round a build; null takes them away. */
+  set(build: RulerBuild | null): void;
   setEnabled(on: boolean): void;
   enabled(): boolean;
   setTheme(theme: Theme): void;
@@ -88,6 +126,9 @@ export function createRulers(scene: THREE.Scene, renderer: THREE.WebGLRenderer, 
   const texts = new Map<string, THREE.MeshBasicMaterial>();
   const plane = new THREE.PlaneGeometry(2, 1);
   let color = COLOR[theme];
+  /** The height ruler, and the corners it can stand at. */
+  const post = new THREE.Group();
+  let corners: THREE.Vector3[] = [];
 
   const syncResolution = () => {
     for (const material of [thin, thick]) material.resolution.set(renderer.domElement.clientWidth, renderer.domElement.clientHeight);
@@ -125,20 +166,46 @@ export function createRulers(scene: THREE.Scene, renderer: THREE.WebGLRenderer, 
     this.updateMatrixWorld();
   }
 
+  function addLines(to: THREE.Group, points: number[], material: LineMaterial): void {
+    if (!points.length) return;
+    const lines = new LineSegments2(new LineSegmentsGeometry().setPositions(points), material);
+    lines.frustumCulled = false;
+    to.add(lines);
+  }
+
+  const seen = new THREE.Vector3();
+  /** Before each frame: stand the height ruler at the build's left edge, turned to the viewer. */
+  scene.onBeforeRender = (_renderer, _scene, camera) => {
+    if (!group.visible || !corners.length) return;
+    const at = leftmostCorner(
+      corners.map((corner) => {
+        seen.copy(corner).applyMatrix4(camera.matrixWorldInverse);
+        return { across: seen.x, ahead: -seen.z };
+      }),
+    );
+    post.visible = at >= 0;
+    if (at < 0) return;
+    camera.getWorldDirection(look);
+    post.position.copy(corners[at]);
+    post.rotation.y = Math.atan2(-look.x, -look.z);
+    post.updateMatrixWorld();
+  };
+
   return {
     set(build) {
-      for (const child of group.children) if (child instanceof LineSegments2) child.geometry.dispose();
+      group.traverse((child) => {
+        if (child instanceof LineSegments2) child.geometry.dispose();
+      });
       group.clear();
+      post.clear();
+      corners = [];
       if (!build) return;
-      const { width, length, center } = build;
+      const { width, height, length, center, min } = build;
       const layout = rulerLayout(width, length);
       for (const [flat, material] of [[layout.thin, thin], [layout.thick, thick]] as const) {
-        if (!flat.length) continue;
         const points: number[] = [];
         for (let i = 0; i < flat.length; i += 2) points.push(flat[i] - center[0], LIFT, flat[i + 1] - center[2]);
-        const lines = new LineSegments2(new LineSegmentsGeometry().setPositions(points), material);
-        lines.frustumCulled = false;
-        group.add(lines);
+        addLines(group, points, material);
       }
       const scale = rulerScale(width, length);
       for (const { text, x, z } of layout.labels) {
@@ -149,6 +216,23 @@ export function createRulers(scene: THREE.Scene, renderer: THREE.WebGLRenderer, 
         label.onBeforeRender = faceViewer;
         group.add(label);
       }
+      const tall = rulerScale(width, height, length);
+      const upright = heightLayout(height, tall);
+      for (const [flat, material] of [[upright.thin, thin], [upright.thick, thick]] as const) {
+        const points: number[] = [];
+        for (let i = 0; i < flat.length; i += 2) points.push(flat[i], flat[i + 1], 0);
+        addLines(post, points, material);
+      }
+      for (const { text, x, y } of upright.labels) {
+        const label = new THREE.Mesh(plane, textMaterial(text));
+        label.position.set(x, y, 0);
+        label.scale.setScalar(tall);
+        post.add(label);
+      }
+      corners = [-RULER_GAP, width + RULER_GAP].flatMap((x) =>
+        [-RULER_GAP, length + RULER_GAP].map((z) => new THREE.Vector3(x - center[0], -min[1], z - center[2])),
+      );
+      group.add(post);
     },
     setEnabled(on) {
       group.visible = on;
