@@ -5,6 +5,7 @@
 import { baseName, type McAssets } from "../schem/meshBuild";
 import { parseState, toItemId } from "../schem/itemId";
 import type { SchematicVolume } from "../schem/parseSchem";
+import { textureCells, type TextureChoice } from "./texture";
 
 /** A block on offer. */
 export type SwapBlock = {
@@ -48,6 +49,8 @@ export type SwapSource = {
   held: number[];
   /** How many of `cells` touch redstone, which the shopping list counts apart. */
   power: number;
+  /** Those cells. */
+  powered: number[];
   /** A solid block the build would work the same without. */
   solid: boolean;
   /** Each of its blocks fills two spaces, so only its own family can replace it. */
@@ -121,7 +124,7 @@ export function swapSources(volume: SchematicVolume, isSolid: (id: string) => bo
   const solid = bases.map((id) => isSolid(id) && !(quiet && WOOL.test(id)));
   const redstone = bases.map((id) => REDSTONE_PART.test(id));
   const piston = bases.map((id) => PISTON_PART.test(id));
-  const kinds = palette.map((state, i): SwapSource => ({ id: toItemId(bases[i]), cells: [], held: [], power: 0, solid: solid[i], twoCells: fillsTwo(state) }));
+  const kinds = palette.map((state, i): SwapSource => ({ id: toItemId(bases[i]), cells: [], held: [], power: 0, powered: [], solid: solid[i], twoCells: fillsTwo(state) }));
   const found = new Map<string, SwapSource>();
   for (let cell = 0; cell < blocks.length; cell++) {
     const kind = blocks[cell];
@@ -146,7 +149,7 @@ export function swapSources(volume: SchematicVolume, isSolid: (id: string) => bo
     if (around.some((other) => piston[other])) source.held.push(cell);
     else {
       source.cells.push(cell);
-      if (around.some((other) => redstone[other])) source.power++;
+      if (around.some((other) => redstone[other])) source.power = source.powered.push(cell);
     }
   }
   return [...found.values()].sort((a, b) => b.cells.length + b.held.length - (a.cells.length + a.held.length));
@@ -186,8 +189,9 @@ export function swapWarnings(volume: SchematicVolume, source: SwapSource, swap: 
 }
 
 /** Whether some swap could change how a circuit works, so saving leaves its tests out (as in tools/swap_blocks.py). */
-export function changesCircuit(sources: SwapSource[], choice: SwapChoice, catalog: SwapCatalog): boolean {
-  return sources.some((source) => {
+export function changesCircuit(sources: SwapSource[], choice: SwapChoice, catalog: SwapCatalog, textures: TextureChoice = {}): boolean {
+  const mixed = sources.some((source) => textures[source.id]?.mix.some(({ id }) => changesCircuit([source], { [source.id]: { to: id } }, catalog)));
+  return mixed || sources.some((source) => {
     const target = catalog.blocks.get(choice[source.id]?.to);
     if (!target || target.id === source.id) return false;
     if (choice[source.id].held && source.held.length) return true;
@@ -221,35 +225,58 @@ function placedState(block: SwapBlock, state: string, catalog: SwapCatalog, join
 
 export type SwappedCells = { to: string; cells: number[] };
 
-/** The changed cells grouped by their new state, as drawn and as saved. */
-export function swapCells(volume: SchematicVolume, sources: SwapSource[], choice: SwapChoice, catalog: SwapCatalog): SwappedCells[] {
-  const { width, height, length, blocks, palette } = volume;
-  const byState = new Map<string, number[]>();
+/** The cells of one kind that change, by the block they change to: its swap, with its texture's blocks mixed in. */
+function targets(volume: SchematicVolume, source: SwapSource, choice: SwapChoice, textures: TextureChoice, catalog: SwapCatalog): { block: SwapBlock; cells: number[] }[] {
+  const swap = choice[source.id];
+  const texture = textures[source.id];
+  const cells = swap?.held ? [...source.cells, ...source.held] : source.cells;
+  const base = catalog.blocks.get(swap?.to);
+  const which = texture?.mix.length ? textureCells(cells, volume.width, volume.length, texture) : null;
+  if (!which) return base && base.id !== source.id ? [{ block: base, cells }] : [];
+  const byBlock = new Map<SwapBlock, number[]>();
+  cells.forEach((cell, i) => {
+    const block = which[i] ? catalog.blocks.get(texture.mix[which[i] - 1].id) ?? base : base;
+    if (!block || block.id === source.id) return;
+    const own = byBlock.get(block);
+    if (own) own.push(cell);
+    else byBlock.set(block, [cell]);
+  });
+  return [...byBlock].map(([block, own]) => ({ block, cells: own }));
+}
+
+/** The states to place for `block` in these cells of one kind. */
+function placeBlock(volume: SchematicVolume, source: SwapSource, block: SwapBlock, cells: number[], catalog: SwapCatalog, byState: Map<string, number[]>): void {
+  const { width, length, blocks, palette } = volume;
+  const joins = JOINS.test(shapeOf(block.family));
+  const ids = palette.map((state) => toItemId(baseName(state)) === source.id);
   const full = palette.map((state) => shapeOf(catalog.familyOf.get(baseName(state))) === "solid");
-  for (const source of sources) {
-    const block = catalog.blocks.get(choice[source.id]?.to);
-    if (!block || block.id === source.id) continue;
-    const ids = palette.map((state) => toItemId(baseName(state)) === source.id);
-    const known = new Map<string, string>();
-    for (const cell of [...source.cells, ...(choice[source.id].held ? source.held : [])]) {
-      const joined = (side: keyof typeof SIDES): boolean => {
-        const [dx, , dz] = SIDES[side];
-        const x = (cell % width) + dx;
-        const z = (Math.floor(cell / width) % length) + dz;
-        if (x < 0 || z < 0 || x >= width || z >= length) return false;
-        const other = blocks[cell + dx + dz * width];
-        return ids[other] || full[other];
-      };
-      const sides = JOINS.test(shapeOf(block.family)) ? Object.keys(SIDES).map((side) => joined(side as keyof typeof SIDES)).join() : "";
-      const key = `${blocks[cell]}|${sides}`;
-      let to = known.get(key);
-      if (to === undefined) known.set(key, (to = placedState(block, palette[blocks[cell]], catalog, joined)));
-      const cells = byState.get(to) ?? [];
-      cells.push(cell);
-      byState.set(to, cells);
-    }
+  const known = new Map<string, string>();
+  for (const cell of cells) {
+    const joined = (side: keyof typeof SIDES): boolean => {
+      const [dx, , dz] = SIDES[side];
+      const x = (cell % width) + dx;
+      const z = (Math.floor(cell / width) % length) + dz;
+      if (x < 0 || z < 0 || x >= width || z >= length) return false;
+      const other = blocks[cell + dx + dz * width];
+      return ids[other] || full[other];
+    };
+    const sides = joins ? Object.keys(SIDES).map((side) => joined(side as keyof typeof SIDES)).join() : "";
+    const key = `${blocks[cell]}|${sides}`;
+    let to = known.get(key);
+    if (to === undefined) known.set(key, (to = placedState(block, palette[blocks[cell]], catalog, joined)));
+    const placed = byState.get(to);
+    if (placed) placed.push(cell);
+    else byState.set(to, [cell]);
   }
-  return height ? [...byState].map(([to, cells]) => ({ to, cells })) : [];
+}
+
+/** The changed cells grouped by their new state, as drawn and as saved. */
+export function swapCells(volume: SchematicVolume, sources: SwapSource[], choice: SwapChoice, catalog: SwapCatalog, textures: TextureChoice = {}): SwappedCells[] {
+  const byState = new Map<string, number[]>();
+  for (const source of sources) {
+    for (const { block, cells } of targets(volume, source, choice, textures, catalog)) placeBlock(volume, source, block, cells, catalog, byState);
+  }
+  return [...byState].map(([to, cells]) => ({ to, cells }));
 }
 
 /** A copy of the build with the swaps made; the same object when there are none. */
@@ -277,25 +304,25 @@ export function itemsFor(state: string): number {
   return Math.max(1, Number(props.candles ?? props.pickles ?? props.flower_amount ?? props.segment_amount ?? 1));
 }
 
-export function swappedRows(volume: SchematicVolume, sources: SwapSource[], choice: SwapChoice, catalog: SwapCatalog): SwappedRow[] {
+export function swappedRows(volume: SchematicVolume, sources: SwapSource[], choice: SwapChoice, catalog: SwapCatalog, textures: TextureChoice = {}): SwappedRow[] {
   return sources.flatMap((source) => {
-    const block = catalog.blocks.get(choice[source.id]?.to);
-    if (!block || block.id === source.id) return [];
-    const swaps = swapCells(volume, [source], choice, catalog);
-    let take = 0;
-    let give = 0;
-    for (const { to, cells } of swaps) {
-      give += cells.length * itemsFor(to);
-      for (const cell of cells) take += itemsFor(volume.palette[volume.blocks[cell]]);
-    }
-    const held = choice[source.id].held ? source.held.length : 0;
-    const power = source.solid ? source.power : 0;
-    const any = source.solid ? source.cells.length - source.power : 0;
-    // Solid blocks count once each; for the rest there is a single row of exact blocks.
-    const moves = source.solid
-      ? { power: { take: power, give: power }, any: { take: any, give: any }, "": { take: held, give: held } }
-      : { power: { take: 0, give: 0 }, any: { take: 0, give: 0 }, "": { take, give } };
-    return [{ from: source.id, to: block.id, toName: block.name, solid: block.solid, moves }];
+    const powered = new Set(source.powered);
+    const held = new Set(source.held);
+    return targets(volume, source, choice, textures, catalog).map(({ block, cells }): SwappedRow => {
+      const row = { from: source.id, to: block.id, toName: block.name, solid: block.solid };
+      if (source.solid) {
+        // Solid blocks count once each, by what they are there for.
+        const same = (count: number) => ({ take: count, give: count });
+        const power = cells.filter((cell) => powered.has(cell)).length;
+        const exact = cells.filter((cell) => held.has(cell)).length;
+        return { ...row, moves: { power: same(power), any: same(cells.length - power - exact), "": same(exact) } };
+      }
+      const byState = new Map<string, number[]>();
+      placeBlock(volume, source, block, cells, catalog, byState);
+      const take = cells.reduce((sum, cell) => sum + itemsFor(volume.palette[volume.blocks[cell]]), 0);
+      const give = [...byState].reduce((sum, [to, own]) => sum + own.length * itemsFor(to), 0);
+      return { ...row, moves: { power: { take: 0, give: 0 }, any: { take: 0, give: 0 }, "": { take, give } } };
+    });
   });
 }
 

@@ -49,6 +49,7 @@ import {
   type SwapChoice,
   type SwapSource,
 } from "./viewer/blockSwap";
+import { mixable, palettesFor, type Texture, type TextureChoice } from "./viewer/texture";
 import { mountSlicesPanel } from "./viewer/slicesPanel";
 import { icon } from "./icons/icons";
 import { installHotkeys, type Hotkey } from "./viewer/hotkeys";
@@ -112,6 +113,10 @@ let sources: SwapSource[] = [];
 let swaps: SwapChoice = {};
 /** Swaps picked in one stamp, kept while the page is open. */
 const ownSwaps = new Map<string, SwapChoice>();
+/** Textures made in one stamp, kept while the page is open. */
+const ownTextures = new Map<string, TextureChoice>();
+let textures: TextureChoice = {};
+let textureRaf = 0;
 let preference = readPreference();
 let swapRun = 0;
 let sliceRebuilds = 0;
@@ -142,6 +147,7 @@ if (import.meta.env.DEV) {
             }
           : null,
         swaps: Object.fromEntries(Object.entries(swaps).map(([from, swap]) => [from, swap.to])),
+        textures,
         rulers: rulers.enabled(),
         hiddenBlocks: loaded ? [...new Set(loaded.volume.palette.filter((_, i) => hiddenPalette[i]).map(itemIdFromState))] : [],
         sliceRebuilds,
@@ -193,7 +199,8 @@ function stampChanges(): StampChanges | null {
     stampId: stamp.id,
     stampName: stamp.name,
     swappedTo: sources.flatMap(({ id }) => (swaps[id] && swaps[id].to !== id ? swapBlocks.blocks.get(swaps[id].to)?.name ?? [] : [])),
-    testsLost: stamp.category === "redstone" && changesCircuit(sources, swaps, swapBlocks),
+    textured: sources.flatMap(({ id }) => (textures[id] ? swapBlocks.blocks.get(id)?.name ?? titleCaseId(id) : [])),
+    testsLost: stamp.category === "redstone" && changesCircuit(sources, swaps, swapBlocks, textures),
     layers: layers && `${layers.axis.toUpperCase()} ${layerRanges(layers.shown)}`,
     layersHoldBlocks: !layers || layersHoldBlocks(state, loaded.volume, (block) => empty.has(block) || empty.has(baseName(block))),
     kindsHidden: hiddenPalette.includes(true),
@@ -225,13 +232,14 @@ function showEverything(): void {
 }
 
 /** Work out a stamp's blocks and return the build to draw, with any swaps made and their models read. */
-async function withSwaps(stamp: Stamp, original: SchematicVolume, assets: McAssets): Promise<{ sources: SwapSource[]; swaps: SwapChoice; volume: SchematicVolume }> {
+async function withSwaps(stamp: Stamp, original: SchematicVolume, assets: McAssets): Promise<{ sources: SwapSource[]; swaps: SwapChoice; textures: TextureChoice; volume: SchematicVolume }> {
   const solid = (id: string) => (stamp.madeFrom ? swapBlocks.blocks.get(id)?.solid : swapBlocks.blocks.get(id)?.plain) === true;
   const found = swapSources(original, solid, new Set(assets.empty));
   const choice = chooseSwaps(original, found, ownSwaps.get(stamp.id) ?? {}, preference.block, stamp);
-  const volume = swapVolume(original, swapCells(original, found, choice, swapBlocks), swapBlocks);
+  const mixed = ownTextures.get(stamp.id) ?? {};
+  const volume = swapVolume(original, swapCells(original, found, choice, swapBlocks, mixed), swapBlocks);
   await loadModels(assets, volume.palette);
-  return { sources: found, swaps: choice, volume };
+  return { sources: found, swaps: choice, textures: mixed, volume };
 }
 
 /** Tell the right panel what the open stamp is made of now. */
@@ -266,8 +274,28 @@ function showLists(stamp: Stamp): void {
       recent: preference.recent,
       complete: swapBlocks.complete,
     },
-    swappedRows(original, sources, swaps, swapBlocks),
+    swappedRows(original, sources, swaps, swapBlocks, textures),
   );
+  hud?.setDesign({
+    stampId: stamp.id,
+    blockName: (id) => swapBlocks.blocks.get(id)?.name ?? titleCaseId(id),
+    mixable: (id) => mixable(swapBlocks, id),
+    items: sources.flatMap((source) => {
+      const { id, cells, held } = source;
+      const swap = swaps[id] ?? { to: id };
+      if (!cells.length || mixable(swapBlocks, id).length < 2) return [];
+      const texture = textures[id] ?? null;
+      return {
+        id,
+        shown: { id: swap.to, name: swapBlocks.blocks.get(swap.to)?.name ?? titleCaseId(id) },
+        count: cells.length + (swap.held ? held.length : 0),
+        held: swap.held ? 0 : held.length,
+        texture,
+        palettes: palettesFor(swapBlocks, id, swap.to),
+        warnings: [...new Set(texture?.mix.flatMap((other) => swapWarnings(original, source, { to: other.id }, swapBlocks).map((text) => text.replace(/^This (block )?/, `${swapBlocks.blocks.get(other.id)?.name}: this $1`))) ?? [])],
+      };
+    }),
+  });
   hud?.setSettings(stamp.id, settingsSummary(volume.blocks, volume.palette, itemName, volume.contents, itemIdFromState), blockRows(volume.blocks, volume.palette, emptyStates()));
 }
 
@@ -279,7 +307,7 @@ async function applySwaps(): Promise<void> {
   const run = ++swapRun;
   const next = await withSwaps(stamp, target.original, assetsReady.assets);
   if (run !== swapRun || loaded !== target) return;
-  ({ sources, swaps } = next);
+  ({ sources, swaps, textures } = next);
   target.volume = next.volume;
   showLists(stamp);
   onBlocksChanged();
@@ -312,11 +340,24 @@ function holdSwap(from: string, held: boolean): void {
   void applySwaps();
 }
 
+/** Mix other blocks into one of the open stamp's own, or stop. Drawn once a frame, so sliders stay quick. */
+function setTexture(from: string, texture: Texture | null): void {
+  const stamp = hud?.selected();
+  if (!stamp || stamp.id !== viewingId) return;
+  const { [from]: _, ...rest } = ownTextures.get(stamp.id) ?? {};
+  ownTextures.set(stamp.id, texture ? { ...rest, [from]: texture } : rest);
+  textureRaf ||= requestAnimationFrame(() => {
+    textureRaf = 0;
+    void applySwaps();
+  });
+}
+
 /** Show the open stamp as built, and stop putting the preferred block in others. */
 function resetSwaps(): void {
   const stamp = hud?.selected();
   if (!stamp) return;
   ownSwaps.delete(stamp.id);
+  ownTextures.delete(stamp.id);
   if (takesPreference(stamp)) {
     preference = { ...preference, block: null };
     writePreference(preference);
@@ -500,6 +541,10 @@ function onViewClick(event: PointerEvent, button: "main" | "second"): void {
   holdBlock(next);
   if (hit) showBlock(hit);
   else clearHover();
+  if (next && listView === "design" && loaded) {
+    const { original } = loaded;
+    hud?.designBlock(itemIdFromState(original.palette[original.blocks[idxXyz(next.x, next.y, next.z, original.width, original.length)]]));
+  }
 }
 
 function letGo(): void {
@@ -528,7 +573,7 @@ async function viewStamp(stamp: Stamp): Promise<void> {
     holdBlock(null);
     clearHover();
     loaded = next;
-    ({ sources, swaps } = drawn!);
+    ({ sources, swaps, textures } = drawn!);
     hiddenPalette = hiddenStates(next.volume.palette, blockFilter);
     if (initial !== assetsReady) refreshAppearance();
     viewingId = stamp.id;
@@ -594,7 +639,8 @@ function mountShortcutsAndExtras(): void {
     { group: "Panels", keys: ["2"], match: ["2"], label: "Open the Visibility tab: layers and blocks", run: () => hud?.openListView("visibility") },
     { group: "Panels", keys: ["3"], match: ["3"], label: "Fold or open the lists", run: () => foldPanel(".hud-materials") },
     { group: "Panels", keys: ["4"], match: ["4"], label: "Fold or open block info", run: () => foldPanel(".hud-info") },
-    { group: "Panels", keys: ["L"], match: ["l"], label: "Next tab: visibility, list, block setup", run: () => hud?.toggleListView() },
+    { group: "Panels", keys: ["5"], match: ["5"], label: "Open the Design tab: mix blocks in a pattern", run: () => hud?.openListView("design") },
+    { group: "Panels", keys: ["L"], match: ["l"], label: "Next tab: visibility, list, block setup, design", run: () => hud?.toggleListView() },
     { group: "Look", keys: ["T"], match: ["t"], label: "Switch light / dark mode", run: toggleTheme },
     { group: "Look", keys: ["?"], match: ["?"], label: "Show these shortcuts", run: () => help.toggle() },
     { group: "Look", keys: ["I"], match: ["i"], label: "About & credits", run: () => about.toggle() },
@@ -644,7 +690,7 @@ async function main(): Promise<void> {
     onRowHover,
     onListView,
     { filter: blockFilter, onChange: onBlocksChanged },
-    { pick: pickSwap, held: holdSwap, cells: () => (loaded ? swapCells(loaded.original, sources, swaps, swapBlocks) : []) },
+    { pick: pickSwap, held: holdSwap, texture: setTexture, cells: () => (loaded ? swapCells(loaded.original, sources, swaps, swapBlocks, textures) : []) },
     { onSave: saveShown, onUndo: undoChanges },
   );
   const visibilityTab = hudRoot.querySelector<HTMLElement>("#hud-visibility")!;

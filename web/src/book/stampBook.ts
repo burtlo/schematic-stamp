@@ -27,6 +27,8 @@ import { mountBookView, type BookView } from "./bookView";
 import { mountSaveAs, type SaveAsOptions } from "./saveAs";
 import type { StampChanges } from "./saveOffer";
 import { mountSwapPicker, rowSources, type SwapInfo } from "./swapPicker";
+import { mountDesignPanel, type DesignInfo } from "./designPanel";
+import type { Texture } from "../viewer/texture";
 import { swapMaterials, type SwappedCells, type SwappedRow } from "../viewer/blockSwap";
 
 /** How strictly a block must match: absent means exactly this block. */
@@ -38,6 +40,11 @@ const BLOCK_INFO_HINT = `<p class="meta">Hover a block in the view, or a row in 
 
 /** At the top of each list of blocks. */
 const swapButton = `<button type="button" class="swap-mode" data-swap-mode aria-pressed="false" title="Swap blocks for others (X)">${icon("swap", 15)}<span>Swap</span></button>`;
+/** Switches every list of blocks between rows and pictures. */
+const layoutButtons = `<span class="hud-slice-axis" role="group" aria-label="Show blocks as">
+  <button type="button" class="hud-slice-axis-btn" data-blocks-layout="list" title="List with names and counts">${icon("list", 15)}</button>
+  <button type="button" class="hud-slice-axis-btn" data-blocks-layout="gallery" title="Gallery: just the blocks">${icon("grid", 15)}</button>
+</span>`;
 const swapHint = `<p class="meta swap-hint">Click ${icon("swap", 14)} on a block to show another in its place.</p>`;
 
 /** What a row says when any solid block can stand in for it, as in redstone stamps. */
@@ -224,8 +231,8 @@ export function stackText(count: number, size: number): string {
   return `${stacks} stack${stacks === 1 ? "" : "s"}${rest ? ` + ${rest}` : ""}`;
 }
 
-export type ListView = "visibility" | "shopping" | "settings";
-const LIST_VIEWS: ListView[] = ["visibility", "shopping", "settings"];
+export type ListView = "visibility" | "shopping" | "settings" | "design";
+const LIST_VIEWS: ListView[] = ["visibility", "shopping", "settings", "design"];
 
 /** Which kinds of block the 3D view shows, and what to call after changing it. */
 export type BlockVisibility = { filter: BlockFilter; onChange: () => void };
@@ -234,6 +241,8 @@ export type BlockVisibility = { filter: BlockFilter; onChange: () => void };
 export type BlockSwapping = {
   pick: (from: string, to: string) => void;
   held: (from: string, held: boolean) => void;
+  /** Mix other blocks into one of the stamp's own, or stop with null. */
+  texture: (from: string, texture: Texture | null) => void;
   cells: () => SwappedCells[];
 };
 
@@ -270,6 +279,10 @@ export type StampHudHandle = {
   setSettings: (stampId: string, rows: SettingsRow[], blockKinds: BlockRow[]) => void;
   /** Say which of the open stamp's blocks can be swapped, and follow its swaps in the lists. */
   setSwaps: (stampId: string, info: SwapInfo | null, swapped: SwappedRow[]) => void;
+  /** Say which of the open stamp's blocks can be textured, and how they are. */
+  setDesign: (info: DesignInfo | null) => void;
+  /** Work on one of the stamp's own blocks in the Design tab. */
+  designBlock: (id: string) => void;
   /** Save a stamp as a new one with the swaps shown, whole or only some layers, and open it. */
   saveAsNew: (stampId: string, name: string, layers?: KeptLayers) => Promise<void>;
   /** Say how the open stamp differs from its file, to offer saving it as a new one; null takes the offer away. */
@@ -478,7 +491,7 @@ export function mountStampHud(
   onRowHover: (row: ListRowHover | null) => void = () => {},
   onListView: (view: ListView) => void = () => {},
   { filter, onChange }: BlockVisibility = { filter: createBlockFilter(), onChange: () => {} },
-  swapping: BlockSwapping = { pick: () => {}, held: () => {}, cells: () => [] },
+  swapping: BlockSwapping = { pick: () => {}, held: () => {}, texture: () => {}, cells: () => [] },
   saving: SaveAsOptions = { onSave: async () => {}, onUndo: () => {} },
 ): StampHudHandle {
   let itemAtlas: ItemAtlas | null = null;
@@ -955,7 +968,7 @@ export function mountStampHud(
   }
 
   function setBlocksLayout(layout: string): void {
-    root.querySelector("#hud-visible-list")!.classList.toggle("gallery", layout === "gallery");
+    root.querySelectorAll("#hud-visible-list, #hud-design-blocks").forEach((list) => list.classList.toggle("gallery", layout === "gallery"));
     root.querySelectorAll<HTMLButtonElement>("[data-blocks-layout]").forEach((btn) => {
       const on = btn.dataset.blocksLayout === layout;
       btn.classList.toggle("active", on);
@@ -1046,7 +1059,7 @@ export function mountStampHud(
   function renderListTools(stamp: Stamp): void {
     const tools = root.querySelector("#hud-list-tools") as HTMLElement;
     const view = currentListView();
-    tools.hidden = view === "visibility";
+    tools.hidden = view === "visibility" || view === "design";
     if (tools.hidden) return;
     const keys = view === "shopping"
       ? listRows(stamp).map((row) => `m:${row.id}`)
@@ -1107,12 +1120,13 @@ export function mountStampHud(
     (root.querySelector("#hud-materials-list") as HTMLElement).hidden = view !== "shopping";
     (root.querySelector("#hud-list-head") as HTMLElement).hidden = view !== "shopping";
     (root.querySelector("#hud-settings-list") as HTMLElement).hidden = view !== "settings";
+    (root.querySelector("#hud-design") as HTMLElement).hidden = view !== "design";
   }
 
   function setListView(view: ListView): void {
     swapPicker.close();
     listView = view;
-    if (swapMode && view === "settings") setSwapMode(false);
+    if (swapMode && (view === "settings" || view === "design")) setSwapMode(false);
     applyListView();
     const stamp = selectedStamp();
     if (stamp) renderListTools(stamp);
@@ -1121,9 +1135,10 @@ export function mountStampHud(
 
   /** Mark the rows of the block shown; `reveal` scrolls to them, only when it changes, so redrawing never moves the list. */
   function applyMaterialHover(reveal = false): void {
-    root.querySelectorAll("#hud-visible-list li.hovered, #hud-materials-list li.hovered, #hud-settings-list li.hovered").forEach((row) => row.classList.remove("hovered"));
+    root.querySelectorAll("#hud-visible-list li.hovered, #hud-design-blocks li.hovered, #hud-materials-list li.hovered, #hud-settings-list li.hovered").forEach((row) => row.classList.remove("hovered"));
     const marks = [
       hoveredItemId && root.querySelector<HTMLElement>(`#hud-visible-list li[data-block="${CSS.escape(hoveredItemId)}"]`),
+      hoveredItemId && root.querySelector<HTMLElement>(`#hud-design-blocks li[data-shown="${CSS.escape(hoveredItemId)}"]`),
       hoveredItemId && root.querySelector<HTMLElement>(`#hud-materials-list li[data-item="${CSS.escape(hoveredItemId)}"]`),
       ...hoveredSettings.map((label) => root.querySelector<HTMLElement>(`#hud-settings-list li[data-setting="${CSS.escape(label)}"]`)),
     ];
@@ -1558,16 +1573,14 @@ export function mountStampHud(
         <button type="button" role="tab" data-list="visibility">Visibility<span class="tab-off" hidden></span></button>
         <button type="button" role="tab" data-list="shopping" title="Everything to gather before you build (L switches tabs)">List</button>
         <button type="button" role="tab" data-list="settings" hidden>Block setup</button>
+        <button type="button" role="tab" data-list="design" title="Mix other blocks into one, in a pattern (L switches tabs)">Design</button>
       </div>
       <div class="list-tools" id="hud-list-tools"></div>
       <div class="hud-visibility" id="hud-visibility">
         <section class="hud-blocks" aria-label="Blocks">
           <h3><span class="hud-slices-title">Blocks</span>
             ${swapButton}
-            <span class="hud-slice-axis" role="group" aria-label="Show blocks as">
-              <button type="button" class="hud-slice-axis-btn" data-blocks-layout="list" title="List with names and counts">${icon("list", 15)}</button>
-              <button type="button" class="hud-slice-axis-btn" data-blocks-layout="gallery" title="Gallery: just the blocks">${icon("grid", 15)}</button>
-            </span>
+            ${layoutButtons}
             <button type="button" class="hud-slice-all" id="hud-blocks-all" title="Show every kind of block again">All</button>
           </h3>
           ${swapHint}
@@ -1581,6 +1594,7 @@ export function mountStampHud(
       </div>
       <ol id="hud-materials-list" hidden></ol>
       <ol id="hud-settings-list" hidden></ol>
+      <div class="hud-design" id="hud-design" hidden></div>
       </div>
       <section class="swap-screen" id="hud-swap-screen" aria-label="Choose a block"></section>
       </div>
@@ -1597,8 +1611,15 @@ export function mountStampHud(
     iconHtml: (id) => itemSpriteHtml(itemAtlas, id),
     onPick: (from, to) => swapping.pick(from, to),
     onHeld: (from, held) => swapping.held(from, held),
-    from: () => ({ visibility: "Visibility", shopping: "List", settings: "Block setup" })[currentListView()],
+    from: () => ({ visibility: "Visibility", shopping: "List", settings: "Block setup", design: "Design" })[currentListView()],
   });
+  const designPanel = mountDesignPanel(root.querySelector("#hud-design")!, {
+    iconHtml: (id) => itemSpriteHtml(itemAtlas, id),
+    layoutButtons,
+    onTexture: (id, texture) => swapping.texture(id, texture),
+  });
+  /** Kept to draw again once the block pictures arrive. */
+  let designInfo: DesignInfo | null = null;
   const setChanges = mountSaveAs(root.querySelector("#hud-save")!, root.querySelector("#hud-save-new")!, saving);
   async function saveAsNew(stampId: string, name: string, layers?: KeptLayers): Promise<void> {
     const stamp = byId.get(stampId);
@@ -1731,9 +1752,9 @@ export function mountStampHud(
     onRowHover(row);
   };
   listsPanel.addEventListener("pointerover", (event) => {
-    const li = (event.target as HTMLElement).closest<HTMLElement>("li[data-item], li[data-block], li[data-setting]");
+    const li = (event.target as HTMLElement).closest<HTMLElement>("li[data-item], li[data-block], li[data-shown], li[data-setting]");
     if (!li) return emitRow(null);
-    const itemId = li.dataset.item ?? li.dataset.block;
+    const itemId = li.dataset.item ?? li.dataset.block ?? li.dataset.shown;
     if (itemId) emitRow({ kind: "material", itemId });
     else emitRow({ kind: "setting", label: li.dataset.setting! });
   });
@@ -1896,6 +1917,7 @@ export function mountStampHud(
     itemSheet = sheet;
     renderMaterials();
     swapPicker.update(swapInfo);
+    designPanel.update(designInfo);
   });
 
   if (state.blocks.length) needBlocks();
@@ -1990,6 +2012,11 @@ export function mountStampHud(
       swapInfo = info;
       swapPicker.update(info);
     },
+    setDesign(info) {
+      designInfo = info;
+      designPanel.update(info);
+    },
+    designBlock: designPanel.choose,
     saveAsNew,
     setChanges,
     toggleSwapMode: () => setSwapMode(!swapMode),

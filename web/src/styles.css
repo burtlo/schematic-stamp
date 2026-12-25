@@ -328,27 +328,27 @@ body {
   color: var(--gold);
 }
 #hud-hidden-elsewhere { margin-bottom: 0.25rem; }
-#hud-visible-list { user-select: none; }
-#hud-visible-list li { gap: 0.6rem; margin: 0.1rem 0; padding: 0.2rem 0.4rem 0.2rem 0.25rem; cursor: pointer; }
-#hud-visible-list li:hover { background: rgba(var(--fg-rgb), 0.07); }
-#hud-visible-list li.hovered { background: rgba(var(--accent-rgb), 0.2); }
-#hud-visible-list .item-icon { flex-basis: 32px; width: 32px !important; height: 32px !important; min-width: 32px; min-height: 32px; }
-#hud-visible-list .item-name, #hud-visible-list .count { font-size: 15px; }
+:is(#hud-visible-list, #hud-design-blocks) { user-select: none; }
+:is(#hud-visible-list, #hud-design-blocks) li { gap: 0.6rem; margin: 0.1rem 0; padding: 0.2rem 0.4rem 0.2rem 0.25rem; cursor: pointer; }
+:is(#hud-visible-list, #hud-design-blocks) li:hover { background: rgba(var(--fg-rgb), 0.07); }
+:is(#hud-visible-list, #hud-design-blocks) li.hovered { background: rgba(var(--accent-rgb), 0.2); }
+:is(#hud-visible-list, #hud-design-blocks) .item-icon { flex-basis: 32px; width: 32px !important; height: 32px !important; min-width: 32px; min-height: 32px; }
+:is(#hud-visible-list, #hud-design-blocks) .item-name, :is(#hud-visible-list, #hud-design-blocks) .count { font-size: 15px; }
 #hud-visible-list .eye { display: flex; margin-left: auto; color: var(--gold); }
 #hud-visible-list li:not(.off) .eye svg:last-child,
 #hud-visible-list li.off .eye svg:first-child { display: none; }
 #hud-visible-list li.off .eye { color: var(--muted); }
 #hud-visible-list li.off > :not(.eye) { opacity: 0.45; }
-.hud-blocks .hud-slice-axis-btn { display: grid; place-items: center; }
+.hud-blocks .hud-slice-axis-btn, .hud-design .hud-slice-axis-btn { display: grid; place-items: center; }
 /* Gallery: only the blocks, in as many even columns as the panel fits; hidden ones carry a crossed-out eye. */
-#hud-visible-list.gallery {
+:is(#hud-visible-list, #hud-design-blocks).gallery {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(3.4rem, 1fr));
   align-content: start;
   gap: 0.35rem;
   padding: 2px;
 }
-#hud-visible-list.gallery li {
+:is(#hud-visible-list, #hud-design-blocks).gallery li {
   position: relative;
   margin: 0;
   padding: 0.2rem;
@@ -357,11 +357,11 @@ body {
   border-radius: 8px;
   background: var(--icon-bg);
 }
-#hud-visible-list.gallery li:hover, #hud-visible-list.gallery li.hovered { border-color: var(--gold); }
+:is(#hud-visible-list, #hud-design-blocks).gallery li:hover, :is(#hud-visible-list, #hud-design-blocks).gallery li.hovered { border-color: var(--gold); }
 #hud-visible-list.gallery li.off { border-style: dashed; background: transparent; }
-#hud-visible-list.gallery .item-icon { width: 100% !important; height: 100% !important; max-width: none; max-height: none; min-width: 0; min-height: 0; flex: 1; background-color: transparent; }
+:is(#hud-visible-list, #hud-design-blocks).gallery .item-icon { width: 100% !important; height: 100% !important; max-width: none; max-height: none; min-width: 0; min-height: 0; flex: 1; background-color: transparent; }
 #hud-visible-list.gallery li.off .item-icon { opacity: 0.25; }
-#hud-visible-list.gallery .count, #hud-visible-list.gallery .item-name, #hud-visible-list.gallery li:not(.off) .eye { display: none; }
+:is(#hud-visible-list, #hud-design-blocks).gallery :is(.count, .item-name), #hud-visible-list.gallery li:not(.off) .eye { display: none; }
 #hud-visible-list.gallery li.off .eye { position: absolute; inset: 0; align-items: center; justify-content: center; margin: 0; color: var(--text); }
 .hud-slices-title { margin-right: auto; }
 /* Y / X / Z: a small segmented switch beside the heading. */
@@ -1936,7 +1936,7 @@ kbd {
 .swap-held { display: flex; align-items: center; gap: 0.4rem; font-size: 0.85rem; cursor: pointer; }
 .swap-held input { margin: 0; accent-color: var(--gold); }
 .item-sprite { image-rendering: pixelated; background-repeat: no-repeat; background-image: url("/mc-assets/items.png"); }
-.swap-search, .save-form input {
+.swap-search, .design-search, .save-form input {
   width: 100%;
   box-sizing: border-box;
   font: inherit;
@@ -1964,19 +1964,19 @@ button.save-as { padding: 0.15rem 0.6rem; font-size: 0.8rem; white-space: nowrap
 .save-form-actions button { padding: 0.3rem 0.9rem; }
 .save-form-actions .primary { border-color: var(--gold); color: var(--gold); }
 /* Lists on the right: the scroll bar has a strip of its own in the panel's margin, so it never covers a button. */
-.hud-slice-scroll, .hud-materials ol, .swap-results {
+.hud-slice-scroll, .hud-materials ol, .swap-results, .design-scroll {
   margin-right: -0.75rem;
   padding-right: 0.15rem;
   scrollbar-gutter: stable;
 }
-.hud-slice-scroll::-webkit-scrollbar, .hud-materials ol::-webkit-scrollbar, .swap-results::-webkit-scrollbar { width: 0.6rem; }
-.hud-slice-scroll::-webkit-scrollbar-thumb, .hud-materials ol::-webkit-scrollbar-thumb, .swap-results::-webkit-scrollbar-thumb {
+.hud-slice-scroll::-webkit-scrollbar, .hud-materials ol::-webkit-scrollbar, .swap-results::-webkit-scrollbar, .design-scroll::-webkit-scrollbar { width: 0.6rem; }
+.hud-slice-scroll::-webkit-scrollbar-thumb, .hud-materials ol::-webkit-scrollbar-thumb, .swap-results::-webkit-scrollbar-thumb, .design-scroll::-webkit-scrollbar-thumb {
   border: 2px solid transparent;
   border-radius: 1rem;
   background: rgba(var(--fg-rgb), 0.35) content-box;
 }
-.hud-slice-scroll::-webkit-scrollbar-thumb:hover, .hud-materials ol::-webkit-scrollbar-thumb:hover, .swap-results::-webkit-scrollbar-thumb:hover { background-color: rgba(var(--fg-rgb), 0.55); }
-@supports not selector(::-webkit-scrollbar) { .hud-slice-scroll, .hud-materials ol, .swap-results { scrollbar-width: thin; } }
+.hud-slice-scroll::-webkit-scrollbar-thumb:hover, .hud-materials ol::-webkit-scrollbar-thumb:hover, .swap-results::-webkit-scrollbar-thumb:hover, .design-scroll::-webkit-scrollbar-thumb:hover { background-color: rgba(var(--fg-rgb), 0.55); }
+@supports not selector(::-webkit-scrollbar) { .hud-slice-scroll, .hud-materials ol, .swap-results, .design-scroll { scrollbar-width: thin; } }
 
 /* The lists and the block picker are two screens side by side; picking slides one step to the right. */
 .hud-stage {
@@ -2013,3 +2013,47 @@ button.save-as { padding: 0.15rem 0.6rem; font-size: 0.8rem; white-space: nowrap
 .swap-tile .item-icon { width: 40px !important; height: 40px !important; min-width: 40px; min-height: 40px; flex: 0 0 40px; background-color: transparent; }
 .swap-every { width: 100%; margin: 0.5rem 0; padding: 0.4rem; }
 .swap-tile > span:last-child { font-size: 0.68rem; line-height: 1.15; text-align: center; overflow-wrap: anywhere; }
+
+/* Design tab: a block, the palette mixed into it, and the pattern that places it. */
+.hud-design { flex: 1 1 auto; display: flex; min-height: 0; }
+.hud-design[hidden], .hud-design [hidden] { display: none; }
+.design-scroll { flex: 1 1 auto; min-width: 0; overflow-y: auto; display: grid; gap: 0.8rem; align-content: start; padding-bottom: 0.5rem; }
+.hud-design h3 { display: flex; align-items: center; justify-content: space-between; margin: 0.2rem 0 0.4rem; min-height: 1.7rem; font-size: 0.85rem; letter-spacing: 0.05em; text-transform: uppercase; color: var(--gold); }
+.hud-design .meta { margin: 0.3rem 0 0; }
+.hud-design button:where(:not(.hud-slice-axis-btn)) {
+  font: inherit;
+  color: var(--text);
+  background: rgba(var(--fg-rgb), 0.06);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  cursor: pointer;
+}
+.hud-design button:where(:not(.hud-slice-axis-btn)):hover, .hud-design button:where(:not(.hud-slice-axis-btn)):focus-visible { border-color: var(--gold); }
+.hud-design button:where(:not(.hud-slice-axis-btn))[aria-pressed="true"] { border-color: var(--gold); background: rgba(var(--accent-rgb), 0.18); }
+.hud-design button .item-icon, .design-row .item-icon { background-color: transparent; }
+/* The same rows and gallery as Visibility, a few at a time so the palettes stay in reach. */
+#hud-design-blocks { max-height: 13.5rem; margin-right: 0; padding-right: 0.3rem; }
+#hud-design-blocks li.picked { background: rgba(var(--accent-rgb), 0.18); box-shadow: inset 0 0 0 1px var(--gold); }
+#hud-design-blocks li:focus-visible { outline: 2px solid var(--gold); outline-offset: -2px; }
+.design-mark { margin-left: auto; font-size: 0.75rem; color: var(--gold); }
+#hud-design-blocks.gallery .design-mark { position: absolute; top: 4px; right: 4px; width: 8px; height: 8px; border-radius: 50%; background: var(--gold); overflow: hidden; text-indent: 1rem; }
+.design-icons .item-icon, .design-row .item-icon { width: 24px !important; height: 24px !important; min-width: 24px; min-height: 24px; flex: 0 0 24px; }
+.design-palettes { display: grid; grid-template-columns: repeat(auto-fill, minmax(7.2rem, 1fr)); gap: 0.35rem; }
+.design-palettes button { display: grid; justify-items: center; gap: 0.1rem; padding: 0.3rem 0.2rem; font-size: 0.75rem; }
+.design-icons { display: flex; }
+.design-mix { display: grid; gap: 0.15rem; margin-top: 0.6rem; }
+.design-row { display: grid; grid-template-columns: 24px minmax(0, 1fr) 2.6rem 1.6rem; align-items: center; gap: 0.5rem; }
+.design-row label { display: grid; font-size: 0.78rem; line-height: 1.2; }
+.design-row b { font-size: 0.8rem; text-align: right; color: var(--gold); }
+.design-row button { width: 1.6rem; height: 1.6rem; padding: 0; line-height: 1; }
+.hud-design input[type="range"] { width: 100%; margin: 0; accent-color: var(--accent); }
+.design-add, .design-remove { width: 100%; margin-top: 0.5rem !important; padding: 0.35rem; font-size: 0.82rem !important; }
+.hud-design .design-more { padding: 0.3rem 0; border: none; background: none; font-size: 0.78rem; color: var(--gold); }
+.design-find { margin-top: 0.4rem; }
+.design-find .swap-grid { max-height: 12rem; overflow-y: auto; margin-top: 0.4rem; }
+.hud-design .design-shuffle { padding: 0.15rem 0.7rem; font-size: 0.78rem; font-weight: 500; letter-spacing: 0; text-transform: none; }
+.design-patterns { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0.3rem; margin-bottom: 0.5rem; }
+.design-patterns button { display: grid; justify-items: center; gap: 0.2rem; padding: 0.3rem 0.1rem; font-size: 0.68rem; line-height: 1.1; }
+.design-patterns canvas { width: 45px; height: 45px; max-width: 90%; border-radius: 4px; image-rendering: pixelated; }
+.design-slider { display: grid; grid-template-columns: 6rem 1fr; align-items: center; gap: 0.5rem; min-height: 1.7rem; font-size: 0.82rem; }
+.design-slider:has(input:disabled) { opacity: 0.45; }

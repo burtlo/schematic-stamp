@@ -27,5 +27,6 @@ Why things are the way they are. Gathered from the private repository's history 
 
 - **The stamp grid is virtual:** categories hold up to ~12k stamps, and keeping every tile in the DOM stalled the browser (its accessibility tree rebuilds for every node). Only rows near the viewport render.
 - **Layout:** the left column chooses (Stamps panel with push navigation into a category, then Layers); the right column describes the open stamp (Visibility / List / Block setup, then Block info). Search covers all stamps at the top level and only the open category inside one.
+- **A texture ranks its noise instead of cutting it at fixed values.** Noise bunches around its middle, so fixed cuts would give far more of some blocks than the sliders say. Sorting the values and dealing them out by share makes 20% mean 20% in every pattern. The noise depends only on a block's place and the seed, so what is saved is what was shown.
 - **Saving only the layers shown keeps gaps and crops the outside.** Hidden layers between shown ones become air, so what is left stays in place relative to the rest. Only layers are left out, not hidden kinds of block, which are hidden to look inside. Once blocks are gone the circuit tests go too: nothing short of the bench can say what part of a circuit does.
 - **Arrow keys belong to the stamp grid,** so camera keys are WASD/QE.

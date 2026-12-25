@@ -23,7 +23,7 @@ function watchErrors(page: Page): string[] {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("console", (m) => {
-    if (m.type() === "error" && !/WebSocket|favicon/.test(m.text())) errors.push(m.text());
+    if (m.type() === "error" && !/WebSocket|favicon/.test(`${m.text()} ${m.location().url}`)) errors.push(m.text());
   });
   return errors;
 }
@@ -486,7 +486,7 @@ test("visibility: Alt+click shows only one block or layer; a blank view offers e
 
 test("visibility: the gallery shows the blocks alone in even columns, hides them too, and is remembered", async ({ page }) => {
   await openLoaded(page, `/#/redstone/${andGate.id}`);
-  await page.locator('[data-blocks-layout="gallery"]').click();
+  await page.locator('#hud-visibility [data-blocks-layout="gallery"]').click();
   const list = page.locator("#hud-visible-list");
   await expect(list).toHaveClass(/gallery/);
   await expect(list.locator(".item-name").first()).toBeHidden();
@@ -502,7 +502,7 @@ test("visibility: the gallery shows the blocks alone in even columns, hides them
   await page.reload();
   await expect(list).toHaveClass(/gallery/);
   await expect(list.locator("li").first()).toBeVisible({ timeout: 20_000 });
-  await page.locator('[data-blocks-layout="list"]').click();
+  await page.locator('#hud-visibility [data-blocks-layout="list"]').click();
   await expect(list.locator(".item-name").first()).toBeVisible();
 });
 
@@ -602,6 +602,69 @@ test("swap mode: swap a block from either list, carry it to the next stamp, save
   await expect(cyan).toHaveCount(0);
   expect(await swaps()).toEqual([]);
   expect(errors).toEqual([]);
+});
+
+test("design: mix a palette into a block, change its pattern, save it, take it off", async ({ page }) => {
+  const errors = watchErrors(page);
+  await openLoaded(page, `/#/redstone/${andGate.id}`);
+  const made = () => page.evaluate(() => (window as unknown as { __stampDebug: { snapshot(): { textures: Record<string, { pattern: string; seed: number; mix: { id: string }[] }> } } }).__stampDebug.snapshot().textures);
+  const kinds = () => page.locator("#hud-materials-list li[data-item]").count();
+  const before = await kinds();
+
+  await page.locator('[data-list="design"]').click();
+  await expect(page.locator(".design-pattern")).toBeHidden();
+  // The blocks are listed as in Visibility: even rows, or the gallery, whichever was chosen there.
+  const rows = page.locator("#hud-design-blocks li");
+  const heights = await rows.evaluateAll((all) => all.map((row) => Math.round(row.getBoundingClientRect().height)));
+  expect(new Set(heights).size).toBe(1);
+  await page.locator('#hud-design [data-blocks-layout="gallery"]').click();
+  await expect(page.locator("#hud-visible-list")).toHaveClass(/gallery/);
+  await expect(rows.first().locator(".item-name")).toBeHidden();
+  await page.locator('#hud-design [data-blocks-layout="list"]').click();
+  await expect(rows.first()).toHaveAttribute("aria-checked", "true");
+  if ((await rows.count()) > 1) {
+    await rows.nth(1).press("Enter");
+    await expect(rows.nth(1)).toHaveAttribute("aria-checked", "true");
+    await rows.first().click();
+  }
+  const palette = page.locator("[data-palette]").first();
+  await palette.click();
+  await expect(palette).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("#hud-save")).toContainText("textured");
+  await expect.poll(kinds).toBeGreaterThan(before);
+
+  const [from] = Object.keys(await made());
+  await page.locator('[data-pattern="veins"]').click();
+  await page.locator(".design-shuffle").click();
+  await expect.poll(async () => (await made())[from]).toMatchObject({ pattern: "veins", seed: 2 });
+  const first = page.locator(".design-row b").first();
+  await page.locator('[data-weight="0"]').fill("0");
+  await expect(first).toHaveText("0%");
+  const mixed = (await made())[from].mix.length;
+  await page.locator(".design-add").click();
+  await page.locator(".design-find input").fill("cy con");
+  await page.locator(".design-find input").press("Enter");
+  await expect(page.locator(".design-mix")).toContainText("Cyan Concrete");
+  await page.locator(".design-add").click();
+  await page.locator('[data-drop="1"]').click();
+  await expect.poll(async () => (await made())[from].mix.length).toBe(mixed);
+
+  // Saving is answered here, so the test leaves the library alone.
+  let sent: { swaps: { to: string; cells: number[] }[] } | null = null;
+  await page.route("**/import/swap", (route) => {
+    sent = route.request().postDataJSON();
+    return route.fulfill({ status: 400, json: { error: "Not in a test." } });
+  });
+  await page.locator("#hud-save-new").click();
+  await expect(page.locator("#hud-save-name")).toHaveValue(/ \(textured .+\)$/);
+  await page.locator(".save-form button[type=submit]").click();
+  await expect(page.locator(".save-form [role=status]")).toHaveText("Not in a test.");
+  expect(sent!.swaps.map((swap) => swap.to)).toContain("minecraft:cyan_concrete");
+
+  await page.locator(".design-remove").click();
+  await expect(page.locator("#hud-save")).toBeHidden();
+  await expect.poll(kinds).toBe(before);
+  expect(errors.filter((text) => !text.startsWith("Failed to load resource"))).toEqual([]);
 });
 
 test("layers: save the ones shown as a new stamp, with the block being tried", async ({ page }) => {
