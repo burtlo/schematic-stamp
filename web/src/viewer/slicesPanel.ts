@@ -1,6 +1,5 @@
 import { animateResize } from "./panelMotion";
 import { setupDragToToggle } from "./dragToToggle";
-import { createSaveForm } from "../book/saveForm";
 import {
   carriedLayers,
   dragRange,
@@ -21,12 +20,7 @@ import {
 
 type Size = { width: number; height: number; length: number };
 
-/** What saving the layers shown would make: a suggested name and what to know first, or why it can't be done. */
-export type LayerSave = { name: string; note: string } | { problem: string };
-
 export type SlicesPanelHandle = {
-  /** Offer to save the layers shown as a new stamp; null (nothing hidden) puts the offer away. */
-  offerSave: (save: LayerSave | null) => void;
   setVolume: (volume: Size | null) => void;
   state: () => SliceState | null;
   /** Switch to the next axis: Y, X, Z. */
@@ -46,10 +40,9 @@ const AXIS_TITLES: Record<SliceAxis, string> = {
  * Layers as a grid of numbered squares, one per layer of the chosen axis. Click a square to hide
  * or show that layer, drag across squares to paint them all the same way, or Alt+click to show
  * only that layer (again to go back), as in the character editor. What is hidden stays
- * hidden when another stamp opens, until the page closes. While some are hidden, the ones shown can be
- * saved as a stamp of their own; `onSave` rejects with a message to show.
+ * hidden when another stamp opens, until the page closes.
  */
-export function mountSlicesPanel(parent: HTMLElement, onChange: () => void, onSave: (name: string) => Promise<void>): SlicesPanelHandle {
+export function mountSlicesPanel(parent: HTMLElement, onChange: () => void): SlicesPanelHandle {
   let state: SliceState | null = null;
   let memory: SliceMemory = { y: [], x: [], z: [] };
   /** A layer shown alone by Alt+click, per axis, and the layers to go back to. */
@@ -70,25 +63,11 @@ export function mountSlicesPanel(parent: HTMLElement, onChange: () => void, onSa
       <div class="hud-slice-scroll">
         <div class="hud-slice-list" id="hud-slice-list" role="group" aria-label="Layers to show"></div>
       </div>
-      <div class="hud-layer-save" hidden>
-        <button type="button" class="solid-act" id="hud-layer-save" title="Keep only the layers shown, as a stamp of its own">Save shown layers as new</button>
-        <p class="meta" role="status"></p>
-      </div>
     </section>
   `;
   const panel = group.querySelector<HTMLElement>("#hud-slices")!;
   const list = group.querySelector<HTMLElement>("#hud-slice-list")!;
   const allButton = group.querySelector<HTMLButtonElement>("#hud-slice-all")!;
-  const saveRow = group.querySelector<HTMLElement>(".hud-layer-save")!;
-  const saveButton = saveRow.querySelector("button")!;
-  const saveProblem = saveRow.querySelector("p")!;
-  const saveForm = createSaveForm("hud-layer-name", onSave);
-  let save: LayerSave | null = null;
-  saveRow.append(saveForm.form);
-  saveButton.addEventListener("click", () => {
-    if (!saveForm.form.hidden || !save || "problem" in save) saveForm.close();
-    else saveForm.open(save.name, save.note);
-  });
   parent.prepend(panel);
 
   function syncAxisButtons(): void {
@@ -220,17 +199,7 @@ export function mountSlicesPanel(parent: HTMLElement, onChange: () => void, onSa
   });
 
   return {
-    offerSave(next) {
-      save = next;
-      saveRow.hidden = !next;
-      const problem = next && "problem" in next ? next.problem : "";
-      saveProblem.textContent = problem;
-      saveButton.hidden = Boolean(problem);
-      if (!next || "problem" in next) saveForm.close();
-      else saveForm.suggest(next.name, next.note);
-    },
     setVolume(volume) {
-      saveForm.close();
       if (state) memory = rememberSlices(memory, state);
       if (!volume || volume.width <= 0 || volume.height <= 0 || volume.length <= 0) {
         state = null;

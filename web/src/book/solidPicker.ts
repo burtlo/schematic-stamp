@@ -1,6 +1,5 @@
 import { icon } from "../icons/icons";
 import { searchSolids, type SolidBlock } from "../viewer/solidSwap";
-import { createSaveForm } from "./saveForm";
 
 /** What the open stamp's solid blocks are and are shown as. */
 export type SolidInfo = {
@@ -19,10 +18,6 @@ export type SolidPickerOptions = {
   onReset: () => void;
   /** The name of the list the picker opened from, for its back button. */
   from: () => string;
-  /** Saves what is shown as a new stamp; rejects with a message to show. */
-  onSave: (name: string) => Promise<void>;
-  /** Anything to know before saving, shown under the name. */
-  saveNote: () => string;
 };
 
 export type SolidPicker = { update: (info: SolidInfo | null) => void; toggle: () => void; close: () => void };
@@ -38,12 +33,9 @@ export function mountSolidPicker(root: HTMLElement, screen: HTMLElement, panel: 
     <div class="solid-bar">
       <button type="button" class="solid-current" title="Try another solid block in this build (X)"></button>
       <button type="button" class="solid-act" data-solid="reset" title="Show the blocks this was built with">As built</button>
-      <button type="button" class="solid-act" data-solid="save" title="Keep this version as a stamp of its own">Save as new</button>
     </div>
     <p class="meta solid-warning" role="status" hidden></p>
 `;
-  const save = createSaveForm("hud-solid-name", options.onSave);
-  root.append(save.form);
   screen.innerHTML = `
       <div class="solid-head">
         <button type="button" class="solid-back" data-solid="back" title="Back (Esc)">${icon("chevronLeft", 16)}<span></span></button>
@@ -52,7 +44,6 @@ export function mountSolidPicker(root: HTMLElement, screen: HTMLElement, panel: 
       <div class="solid-now">
         <span class="solid-shown"></span>
         <button type="button" class="solid-act" data-solid="reset" title="Show the blocks this was built with">As built</button>
-        <button type="button" class="solid-act" data-solid="save" title="Keep this version as a stamp of its own">Save as new</button>
       </div>
       <p class="meta solid-warning" role="status" hidden></p>
       <div class="solid-from" role="group" aria-label="Block to replace"></div>
@@ -105,8 +96,7 @@ export function mountSolidPicker(root: HTMLElement, screen: HTMLElement, panel: 
     const line = `${options.iconHtml(head.shown.id)}<span class="solid-text"><small>${changed.length ? `Instead of ${esc(head.name)}` : "Solid block"}</small><b>${esc(head.shown.name)}${more}</b></span>`;
     current.innerHTML = `${line}<span class="caret" aria-hidden="true">${icon("chevronRight", 16)}</span>`;
     $(".solid-shown").innerHTML = line;
-    both('[data-solid="reset"], [data-solid="save"]').forEach((btn) => (btn.hidden = !changed.length));
-    if (!changed.length) save.close();
+    both('[data-solid="reset"]').forEach((btn) => (btn.hidden = !changed.length));
     for (const warning of both(".solid-warning")) {
       warning.textContent = info.warning;
       warning.hidden = !info.warning;
@@ -123,7 +113,6 @@ export function mountSolidPicker(root: HTMLElement, screen: HTMLElement, panel: 
   function open(): void {
     if (root.hidden) return;
     if (panel.classList.contains("collapsed")) panel.querySelector<HTMLButtonElement>(".panel-fold")?.click();
-    save.close();
     isOpen = true;
     $(".solid-back span").textContent = options.from();
     panel.classList.add("picking");
@@ -143,12 +132,6 @@ export function mountSolidPicker(root: HTMLElement, screen: HTMLElement, panel: 
   }
 
   const toggle = () => (isOpen ? close() : open());
-
-  function openSave(): void {
-    close();
-    if (!save.form.hidden || !info) save.close();
-    else save.open(`${info.stampName} (${[...new Set(swapped().map((item) => item.shown.name))].join(", ")})`, options.saveNote());
-  }
 
   current.addEventListener("click", open);
   search.addEventListener("input", () => {
@@ -170,13 +153,11 @@ export function mountSolidPicker(root: HTMLElement, screen: HTMLElement, panel: 
       search.focus({ preventScroll: true });
     } else if (act === "back") close();
     else if (act === "reset") options.onReset();
-    else if (act === "save") openSave();
   };
   const onKey = (event: KeyboardEvent) => {
-    if (event.key === "Escape" && (isOpen || !save.form.hidden)) {
+    if (event.key === "Escape" && isOpen) {
       event.stopPropagation();
-      if (isOpen) close();
-      else save.close();
+      close();
     }
     if (event.key === "Enter" && event.target === search && search.value.trim()) {
       event.preventDefault();
@@ -190,10 +171,7 @@ export function mountSolidPicker(root: HTMLElement, screen: HTMLElement, panel: 
   }
   return {
     update(next) {
-      if (next?.stampName !== info?.stampName) {
-        source = "";
-        save.close();
-      }
+      if (next?.stampName !== info?.stampName) source = "";
       info = next;
       render();
     },

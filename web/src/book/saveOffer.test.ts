@@ -1,0 +1,45 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { changesText, hasChanges, layerChoice, saveNote, saveProblem, suggestedName, type StampChanges } from "./saveOffer";
+
+const asBuilt: StampChanges = { stampId: "gate", stampName: "Gate", swappedTo: [], layers: null, layersHoldBlocks: true, kindsHidden: false };
+const swapped = { ...asBuilt, swappedTo: ["Cyan Concrete"] };
+const cut = { ...asBuilt, layers: "Y 1–3" };
+const both = { ...swapped, layers: "Y 1–3" };
+
+describe("saving changes as a new stamp", () => {
+  it("offers nothing for a stamp shown as built, whatever kinds of block are hidden", () => {
+    assert.equal(hasChanges(asBuilt), false);
+    assert.equal(hasChanges({ ...asBuilt, kindsHidden: true }), false);
+    assert.deepEqual([swapped, cut, both].map(hasChanges), [true, true, true]);
+  });
+
+  it("says what changed", () => {
+    assert.equal(changesText(swapped), "1 kind of block swapped");
+    assert.equal(changesText({ ...both, swappedTo: ["Quartz", "Quartz"] }), "2 kinds of block swapped · layers Y 1–3 shown");
+    assert.equal(changesText(cut), "Layers Y 1–3 shown");
+  });
+
+  it("asks about hidden layers only when both answers make a different stamp", () => {
+    assert.deepEqual([swapped, cut, both].map(layerChoice), ["keep", "cut", "ask"]);
+    assert.equal(layerChoice({ ...both, layersHoldBlocks: false }), "keep");
+  });
+
+  it("names the copy after its blocks once each, and its layers when they are cut", () => {
+    assert.equal(suggestedName({ ...both, swappedTo: ["Quartz", "Quartz"] }, true), "Gate (Quartz, layers Y 1–3)");
+    assert.equal(suggestedName(both, false), "Gate (Cyan Concrete)");
+  });
+
+  it("explains empty layers: nothing to save alone, every layer with a swap", () => {
+    assert.match(saveProblem({ ...cut, layersHoldBlocks: false }), /nothing to save/);
+    assert.equal(saveProblem({ ...both, layersHoldBlocks: false }), "");
+    assert.match(saveNote({ ...both, layersHoldBlocks: false }, false), /so every layer is saved/);
+  });
+
+  it("says what is left out and what is not", () => {
+    assert.equal(saveNote(swapped, false), "");
+    assert.match(saveNote(both, true), /only the layers shown/);
+    assert.match(saveNote(both, false), /every layer, hidden ones too/);
+    assert.match(saveNote({ ...swapped, kindsHidden: true }, false), /still saved/);
+  });
+});
