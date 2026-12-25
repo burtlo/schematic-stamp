@@ -90,7 +90,7 @@ def build_due() -> list[str]:
     newest = max(modified(path) for schem in schems for path in (schem, schem.with_name("stamp.json")))
     if modified(WEB_PUBLIC / "catalog.json") < max(newest, modified(TOOLS / "shopping_list.py")):
         due.append("the viewer's catalog is older than the library or the code that writes it")
-    exporters = [TOOLS / "mc_block_models.py", TOOLS / "export_web_assets.py"]
+    exporters = [TOOLS / "mc_block_models.py", TOOLS / "export_web_assets.py", TOOLS / "swap_blocks.py"]
     if modified(WEB_PUBLIC / "mc-assets" / "states.json") < max(modified(path) for path in exporters):
         due.append("the viewer's block models are older than the code that draws them")
     return due

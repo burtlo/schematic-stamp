@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { changesText, hasChanges, layerChoice, saveNote, saveProblem, suggestedName, type StampChanges } from "./saveOffer";
 
-const asBuilt: StampChanges = { stampId: "gate", stampName: "Gate", swappedTo: [], layers: null, layersHoldBlocks: true, kindsHidden: false };
+const asBuilt: StampChanges = { stampId: "gate", stampName: "Gate", swappedTo: [], layers: null, layersHoldBlocks: true, kindsHidden: false, testsLost: false };
 const swapped = { ...asBuilt, swappedTo: ["Cyan Concrete"] };
 const cut = { ...asBuilt, layers: "Y 1–3" };
 const both = { ...swapped, layers: "Y 1–3" };
@@ -41,5 +41,6 @@ describe("saving changes as a new stamp", () => {
     assert.match(saveNote(both, true), /only the layers shown/);
     assert.match(saveNote(both, false), /every layer, hidden ones too/);
     assert.match(saveNote({ ...swapped, kindsHidden: true }, false), /still saved/);
+    assert.match(saveNote({ ...swapped, testsLost: true }, false), /tests are left out/);
   });
 });

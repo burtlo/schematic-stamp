@@ -30,14 +30,16 @@ from litematic_to_schem import build_schem, save_stamp
 from schem_io import (
     DEFAULT_JAR,
     EMPTY_BLOCKS,
+    PISTON_PARTS,
     ROLE_CATALOGS,
     decode_blockdata,
     generated,
-    is_plain_solid,
     materials_for_schem,
     parse_state,
 )
+from mc_block_models import MinecraftAssets
 from solid_blocks import EXTRA_SOLIDS, is_swap_target
+from swap_blocks import SwapBlocks, stays_working, swap_blocks
 from world_to_schem import encode_varints
 
 
@@ -101,29 +103,70 @@ def make_variant(
     )
 
 
-def swap_cells(src: nbtlib.File, swaps: list[tuple[str, list[int]]], also_solid: frozenset[str] = frozenset()) -> None:
+def beside_pistons(vol: np.ndarray, names: dict[int, str]) -> np.ndarray:
+    """Which cells of a (y, z, x) volume touch a piston."""
+    piston = np.isin(vol, [i for i, name in names.items() if parse_state(name)[0] in PISTON_PARTS])
+    beside = np.zeros_like(piston)
+    for axis in range(3):
+        ahead, behind = [slice(None)] * 3, [slice(None)] * 3
+        ahead[axis], behind[axis] = slice(1, None), slice(None, -1)
+        beside[tuple(ahead)] |= piston[tuple(behind)]
+        beside[tuple(behind)] |= piston[tuple(ahead)]
+    return beside
+
+
+def swap_cells(src: nbtlib.File, swaps: list[tuple[str, list[int]]], blocks: SwapBlocks) -> bool:
     """Put each new state in the listed cells (index x + z*width + y*width*length), leaving all else as it is.
 
-    Only plain solid blocks (or also_solid ones) may be replaced, so nothing with contents or a function is lost.
+    A block swapped for one of its own kind keeps what it holds; any other loses it. Returns whether a circuit is
+    sure to work as before.
     """
     width, height, length = int(src["Width"]), int(src["Height"]), int(src["Length"])
     cells = np.asarray(decode_blockdata(bytes(src["BlockData"]), width, height, length), dtype=np.int64)
     names = {int(v): str(k) for k, v in src["Palette"].items()}
     index = {name: i for i, name in names.items()}
-    solid = {i for i, name in names.items() if is_plain_solid(parse_state(name)[0]) or parse_state(name)[0] in also_solid}
     if not any(where for _, where in swaps):
         raise ValueError("Nothing to swap.")
     before = cells.copy()
+    piston = beside_pistons(before.reshape(height, length, width), names).reshape(-1)
+    works = True
+    changed: dict[int, tuple[str, str]] = {}
     for state, where in swaps:
-        if not is_swap_target(state):
-            raise ValueError(f"{state} is not a solid block to build with.")
-        if any(not 0 <= cell < len(cells) or int(before[cell]) not in solid for cell in where):
-            raise ValueError("Only the build's solid blocks can be swapped.")
+        if any(not 0 <= cell < len(cells) for cell in where):
+            raise ValueError("Those blocks are not in this build.")
+        for kind, beside in {(int(before[cell]), bool(piston[cell])) for cell in where}:
+            blocks.check(state, names[kind])
+            works = works and stays_working(blocks, names[kind], state, beside)
+        changed.update((cell, (names[int(before[cell])], state)) for cell in where)
         if state not in index:
             index[state] = max(names) + 1
             names[index[state]] = state
         cells[where] = index[state]
     write_cells(src, cells, names)
+
+    if "BlockEntities" in src:
+        stay = nbtlib.List[nbtlib.Compound]()
+        for entity in src["BlockEntities"]:
+            x, y, z = entity_cell(entity)
+            old, new = changed.get(x + z * width + y * width * length, ("", ""))
+            if old and not blocks.same_family(parse_state(old)[0], parse_state(new)[0]):
+                continue
+            if str(entity.get("Id")) in OWN_ENTITY and new:
+                # These few keep their contents under the block's own name; the rest of a family share one.
+                entity["Id"] = nbtlib.String(entity_id(parse_state(new)[0], str(entity["Id"])))
+            stay.append(entity)
+        src["BlockEntities"] = stay
+    return works
+
+
+OWN_ENTITY = frozenset(f"minecraft:{name}" for name in ("chest", "trapped_chest", "furnace", "blast_furnace", "smoker", "dropper", "dispenser"))
+
+
+def entity_id(base: str, old: str) -> str:
+    """The block entity a block of one of the OWN_ENTITY families has; copper chests share the plain chest's."""
+    if base in OWN_ENTITY:
+        return base
+    return "minecraft:chest" if base.endswith("_chest") else old
 
 
 def write_cells(src: nbtlib.File, cells: np.ndarray, names: dict[int, str]) -> None:
@@ -282,6 +325,23 @@ def cut_circuit(circuit: dict, moved: Callable[[Pos], Pos | None], lost: bool) -
     return out
 
 
+def untested(circuit: dict) -> dict:
+    """A circuit whose blocks changed in a way that may stop it working: its ports stay, what was said of it goes."""
+    out = {**circuit, "tests": [], "signals": []}
+    out.pop("debug", None)
+    return out
+
+
+def known_blocks(jar: Path) -> SwapBlocks:
+    if not jar.is_file():
+        raise ValueError("Swapping blocks needs the Minecraft client jar: run npm run stamp -- doctor.")
+    assets = MinecraftAssets(jar)
+    try:
+        return swap_blocks(assets)
+    finally:
+        assets.close()
+
+
 def cut_description(text: str, layers: Layers, name: str) -> str:
     """Says which part this is. The list of ports and signals at a circuit's end described the whole build."""
     return f"Layers {layers.label()} of {name}. {text.split(' Ports:', 1)[0]}".strip()
@@ -292,12 +352,13 @@ VOICE_KEYS = ("nickname", "variant", "family_size")
 
 
 def save_swapped(source: Path, swaps: list[tuple[str, list[int]]], name: str, jar: Path, layers: Layers | None = None) -> Path:
-    """Save a stamp beside its source with some solid blocks swapped, some layers left out, or both; returns the new
+    """Save a stamp beside its source with some blocks swapped, some layers left out, or both; returns the new
     folder. Cells and layers are numbered as in the source.
 
     Item frames, contents, notes, setup and the credit all carry over for the blocks that remain. Circuit tests do too,
-    unless layers with blocks in them were left out.
+    unless layers with blocks in them were left out or a swap could change how the circuit works.
     """
+    works = True
     info = json.loads((source / "stamp.json").read_text(encoding="utf-8"))
     circuit_file = source / "schematic.circuit.json"
     circuit = json.loads(circuit_file.read_text(encoding="utf-8")) if circuit_file.is_file() else None
@@ -308,7 +369,13 @@ def save_swapped(source: Path, swaps: list[tuple[str, list[int]]], name: str, ja
                           if layers.keeps((cell % width, cell // (width * length), cell // width % length))]) for state, cells in swaps]
         swaps = [(state, cells) for state, cells in swaps if cells]
     if swaps or not layers:
-        swap_cells(root, swaps, EXTRA_SOLIDS if info.get("madeFrom") else frozenset())
+        works = swap_cells(root, swaps, known_blocks(jar))
+        if not works:
+            if isinstance(info.get("circuit"), dict):
+                info["circuit"] = untested(info["circuit"])
+            if circuit is not None:
+                circuit = untested(circuit)
+            info.pop("facts", None)
     if layers:
         old_name = str(info.get("name") or info["id"])
         circuits = [c for c in (info.get("circuit"), circuit) if isinstance(c, dict)]
@@ -347,7 +414,7 @@ def save_swapped(source: Path, swaps: list[tuple[str, list[int]]], name: str, ja
         (out_dir / "stamp.json").write_text(json.dumps(stamp, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         category = str(info.get("category") or source.parent.name)
         rows = materials_for_schem(out_dir / "schematic.schem", jar, roles=category in ROLE_CATALOGS,
-                                   also_solid=frozenset(parse_state(state)[0] for state, _ in swaps)
+                                   also_solid=frozenset(parse_state(state)[0] for state, _ in swaps if is_swap_target(state))
                                    | (swapped_before(source) if info.get("madeFrom") else frozenset()))
         generated(out_dir, "materials.json", create=True).write_text(
             json.dumps({"items": rows}, indent=2) + "\n", encoding="utf-8")

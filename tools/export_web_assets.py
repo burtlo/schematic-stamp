@@ -7,6 +7,7 @@ The 3D stamp viewer loads this once, then meshes any schematic.schem on demand.
 Writes:
   <out>/atlas.png
   <out>/states.json
+  <out>/blocks/NAME.json   every state of one block, read when it is swapped in
   <out>/items.png
   <out>/items.json
 
@@ -35,6 +36,7 @@ from render_ingame_preview import base_name, iter_library_schems, pack_atlas
 from schem_io import CATALOGS, EMPTY_BLOCKS, load_schem
 from solid_blocks import drawn_states, solid_blocks
 from stamp_cache import StampCache
+from swap_blocks import LOOKS_ONLY, SwapBlocks, drawn_combinations, state_text, swap_blocks, wall_form
 
 REPO = Path(__file__).resolve().parent.parent
 DEFAULT_LIBRARY = REPO / "library"
@@ -83,6 +85,49 @@ def export_state(
     return {"opaque": assets.is_opaque(state), "quads": quads_out}
 
 
+def swap_catalog(swaps: SwapBlocks) -> dict:
+    """What the viewer needs to offer every block and work out the state it is placed in."""
+    walls = {base: wall for _, base, _ in swaps.offered if (wall := wall_form(base)) and wall in swaps.family_of}
+    return {
+        "blocks": [[item, base, name, swaps.family_of[base]] for item, base, name in swaps.offered],
+        "walls": {base: [wall, swaps.family_of[wall]] for base, wall in walls.items()},
+        "families": {key: {"props": family.props, "usual": family.usual} for key, family in swaps.families.items()},
+        "looks": sorted(LOOKS_ONLY),
+    }
+
+
+def share_quads(baked: dict[str, dict]) -> dict:
+    """A block's states with each face stored once: a wall's 324 states are made of the same few."""
+    index: dict[str, int] = {}
+    quads: list[dict] = []
+    states = {}
+    for state, model in baked.items():
+        used = []
+        for quad in model["quads"]:
+            key = json.dumps(quad, sort_keys=True)
+            if key not in index:
+                index[key] = len(quads)
+                quads.append(quad)
+            used.append(index[key])
+        states[state] = {"opaque": model["opaque"], "quads": used}
+    return {"quads": quads, "states": states}
+
+
+def write_block_models(folder: Path, every: dict[str, list[str]], assets: MinecraftAssets, uv_map: dict) -> None:
+    """One file per block with all its states, so a page reads only the blocks it swaps in."""
+    folder.mkdir(parents=True, exist_ok=True)
+    names = set()
+    for base, states in every.items():
+        name = f"{base.removeprefix('minecraft:')}.json"
+        names.add(name)
+        baked = {state: export_state(state, assets, uv_map) for state in states}
+        (folder / name).write_text(json.dumps(share_quads(baked), separators=(",", ":")), encoding="utf-8")
+    for old in folder.glob("*.json"):
+        if old.name not in names:
+            old.unlink()
+    print(f"Wrote {folder} ({len(names)} blocks)")
+
+
 def export_web_assets(library: Path, out_dir: Path, jar: Path, category: str | None,
                       resource_pack: Path | None = None, *, pack_name: str | None = None) -> dict:
     print("Collecting blockstates from library schematics...")
@@ -92,8 +137,10 @@ def export_web_assets(library: Path, out_dir: Path, jar: Path, category: str | N
     try:
         solids = solid_blocks(assets)
         states = sorted({*states, *drawn_states(solids)})
+        swaps = swap_blocks(assets)
+        every = {base: [state_text(base, props) for props in drawn_combinations(swaps.families[family])] for base, family in swaps.family_of.items()}
         tex_ids: list[str] = []
-        for state in states:
+        for state in [*states, *(state for drawn in every.values() for state in drawn)]:
             if base_name(state) in EMPTY_BLOCKS:
                 continue
             for quad in assets.bake_quads(state):
@@ -108,6 +155,7 @@ def export_web_assets(library: Path, out_dir: Path, jar: Path, category: str | N
             "empty": sorted(EMPTY_BLOCKS),
             "atlas": "atlas.png",
             "solids": solids,
+            **swap_catalog(swaps),
             "states": baked,
         }
         if pack_name:
@@ -118,9 +166,10 @@ def export_web_assets(library: Path, out_dir: Path, jar: Path, category: str | N
             json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
             encoding="utf-8",
         )
+        write_block_models(out_dir / "blocks", every, assets, uv_map)
         print(f"Wrote {out_dir / 'atlas.png'} ({atlas.size[0]}x{atlas.size[1]})")
         print(f"Wrote {out_dir / 'states.json'} ({len(baked)} states)")
-        item_ids = collect_icon_ids(library, states)
+        item_ids = sorted({*collect_icon_ids(library, states), *(item for item, _, _ in swaps.offered)})
         export_item_icons(assets, item_ids, out_dir, ingame_dir=DEFAULT_INGAME_ICON_DIR)
         return payload
     finally:
@@ -150,8 +199,8 @@ def main() -> None:
         raise SystemExit(f"Unknown category {args.category}")
     if args.items_only:
         states_path = args.out / "states.json"
-        states = json.loads(states_path.read_text(encoding="utf-8"))["states"] if states_path.is_file() else {}
-        item_ids = collect_icon_ids(args.library, list(states))
+        written = json.loads(states_path.read_text(encoding="utf-8")) if states_path.is_file() else {"states": {}}
+        item_ids = sorted({*collect_icon_ids(args.library, list(written["states"])), *(row[0] for row in written.get("blocks", []))})
         if not item_ids:
             raise SystemExit("No materials.json files found in the library, and no exported states.json")
         assets = load_assets(args.jar)

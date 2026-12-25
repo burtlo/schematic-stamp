@@ -10,6 +10,8 @@ export type StampChanges = {
   layersHoldBlocks: boolean;
   /** Whether some kinds of block are hidden; those are saved all the same. */
   kindsHidden: boolean;
+  /** Whether a swap could change how a circuit works, so the copy leaves its tests out. */
+  testsLost: boolean;
 };
 
 /** Hidden layers when saving: always left out ("cut"), up to the person ("ask"), or never ("keep"). */
@@ -47,6 +49,7 @@ export function saveNote(changes: StampChanges, cut: boolean): string {
   return [
     cut ? "Saves only the layers shown. Hidden layers between them stay empty." : "",
     changes.layers && !cut ? (changes.layersHoldBlocks ? "Saves every layer, hidden ones too." : "The layers shown have no blocks in them, so every layer is saved.") : "",
+    changes.testsLost ? "Circuit tests are left out, since these swaps could change how it works." : "",
     changes.kindsHidden ? "Kinds of block you have hidden are still saved." : "",
   ]
     .filter(Boolean)
