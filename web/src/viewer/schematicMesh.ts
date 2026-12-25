@@ -6,7 +6,7 @@ export type LoadedSchematic = {
   group: THREE.Group;
   display: THREE.Mesh;
   mesh: MeshArrays;
-  /** What is drawn: the schematic, or a copy with other solid blocks. */
+  /** What is drawn: the schematic, or a copy with other blocks. */
   volume: SchematicVolume;
   /** The schematic as built. */
   original: SchematicVolume;
@@ -59,7 +59,7 @@ export async function loadSchematicMesh(
   schemUrl: string,
   assets: McAssets,
   texture: THREE.Texture,
-  prepare: (volume: SchematicVolume) => SchematicVolume = (volume) => volume,
+  prepare: (volume: SchematicVolume) => SchematicVolume | Promise<SchematicVolume> = (volume) => volume,
 ): Promise<LoadedSchematic> {
   // High priority: the grid may have hundreds of thumbnail requests in flight.
   const t0 = performance.now();
@@ -68,7 +68,7 @@ export async function loadSchematicMesh(
   const bytes = new Uint8Array(await res.arrayBuffer());
   const t1 = performance.now();
   const original = parseSchematicBytes(bytes);
-  const volume = prepare(original);
+  const volume = await prepare(original);
   const t2 = performance.now();
   const mesh = buildSchematicMesh(volume.width, volume.height, volume.length, volume.blocks, volume.palette, assets);
   const t3 = performance.now();

@@ -18,6 +18,11 @@ export type McAssets = {
   states: Record<string, BakedState>;
   /** Full solid blocks on offer to build with: [state, name, 1 when ordinary]; absent in older exports. */
   solids?: [string, string, number][];
+  /** Every block on offer: [item id, block id, name, family]. This and the rest are absent in older exports. */
+  blocks?: [string, string, string, string][];
+  walls?: Record<string, [string, string]>;
+  families?: Record<string, { props: Record<string, string[]>; usual: Record<string, string> }>;
+  looks?: string[];
 };
 
 export type MeshArrays = {

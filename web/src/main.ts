@@ -6,7 +6,7 @@ import { hydrateCatalog, mountStampHud, shownMaterials, type ListRowHover, type 
 import type { StampChanges } from "./book/saveOffer";
 import { blockSettingLabels, contentsLines, settingsSummary, stateSettings, titleCaseId } from "./schem/blockSettings";
 import { itemIdFromState } from "./schem/itemId";
-import { baseName } from "./schem/meshBuild";
+import { baseName, type McAssets } from "./schem/meshBuild";
 import { idxXyz, type SchematicVolume } from "./schem/parseSchem";
 import { pickVoxel } from "./viewer/blockPick";
 import { createRulers } from "./viewer/rulers";
@@ -27,22 +27,26 @@ import {
 } from "./viewer/schematicMesh";
 import { hiddenSlices, layerRanges, layersHoldBlocks, layersToSave, voxelHiddenBySlices } from "./viewer/slices";
 import { blockRows, createBlockFilter, hiddenStates } from "./viewer/visibility";
+import { forgetModels, loadModels } from "./viewer/blockModels";
 import {
+  changesCircuit,
   chooseSwaps,
+  mainSolid,
   readPreference,
-  solidBlocks,
+  swapCatalog,
   swapCells,
   swappedRows,
   swapSources,
   swapVolume,
   swapWarning,
+  swapWarnings,
   takesPreference,
   withRecent,
   writePreference,
-  type SolidBlock,
+  type SwapCatalog,
   type SwapChoice,
   type SwapSource,
-} from "./viewer/solidSwap";
+} from "./viewer/blockSwap";
 import { mountSlicesPanel } from "./viewer/slicesPanel";
 import { icon } from "./icons/icons";
 import { installHotkeys, type Hotkey } from "./viewer/hotkeys";
@@ -97,14 +101,15 @@ let sliceRaf = 0;
 const blockFilter = createBlockFilter();
 /** Whether blockFilter hides each palette entry of the open stamp. */
 let hiddenPalette: boolean[] = [];
-/** Every solid block on offer, by id. */
-let solids = new Map<string, SolidBlock>();
+/** Every block on offer. */
+let swapBlocks: SwapCatalog = swapCatalog({});
 /** The open stamp's swappable blocks as built, and what each is shown as. */
 let sources: SwapSource[] = [];
 let swaps: SwapChoice = {};
 /** Swaps picked in one stamp, kept while the page is open. */
 const ownSwaps = new Map<string, SwapChoice>();
 let preference = readPreference();
+let swapRun = 0;
 let sliceRebuilds = 0;
 const loadTimings: { id: string; ms: number; fetchMs?: number; parseMs?: number; meshMs?: number }[] = [];
 
@@ -132,7 +137,7 @@ if (import.meta.env.DEV) {
               hidden: hiddenSlices(state),
             }
           : null,
-        swaps,
+        swaps: Object.fromEntries(Object.entries(swaps).map(([from, swap]) => [from, swap.to])),
         rulers: rulers.enabled(),
         hiddenBlocks: loaded ? [...new Set(loaded.volume.palette.filter((_, i) => hiddenPalette[i]).map(itemIdFromState))] : [],
         sliceRebuilds,
@@ -183,7 +188,8 @@ function stampChanges(): StampChanges | null {
   return {
     stampId: stamp.id,
     stampName: stamp.name,
-    swappedTo: sources.flatMap(({ id }) => (swaps[id] && swaps[id] !== id ? solids.get(swaps[id])?.name ?? [] : [])),
+    swappedTo: sources.flatMap(({ id }) => (swaps[id] && swaps[id].to !== id ? swapBlocks.blocks.get(swaps[id].to)?.name ?? [] : [])),
+    testsLost: stamp.category === "redstone" && changesCircuit(sources, swaps, swapBlocks),
     layers: layers && `${layers.axis.toUpperCase()} ${layerRanges(layers.shown)}`,
     layersHoldBlocks: !layers || layersHoldBlocks(state, loaded.volume, (block) => empty.has(block) || empty.has(baseName(block))),
     kindsHidden: hiddenPalette.includes(true),
@@ -199,7 +205,7 @@ async function saveShown(name: string, cut: boolean): Promise<void> {
 
 /** Show the open stamp as built, with every layer. */
 function undoChanges(): void {
-  resetSolids();
+  resetSwaps();
   slices?.showAll();
 }
 
@@ -214,62 +220,96 @@ function showEverything(): void {
   onBlocksChanged();
 }
 
-/** Work out a stamp's solid blocks and return the build to draw, with any swaps made. */
-function withSwaps(stamp: Stamp, original: SchematicVolume): { sources: SwapSource[]; swaps: SwapChoice; volume: SchematicVolume } {
-  const found = swapSources(original, (id) => (stamp.madeFrom ? solids.has(id) : solids.get(id)?.plain === true));
+/** Work out a stamp's blocks and return the build to draw, with any swaps made and their models read. */
+async function withSwaps(stamp: Stamp, original: SchematicVolume, assets: McAssets): Promise<{ sources: SwapSource[]; swaps: SwapChoice; volume: SchematicVolume }> {
+  const solid = (id: string) => (stamp.madeFrom ? swapBlocks.blocks.get(id)?.solid : swapBlocks.blocks.get(id)?.plain) === true;
+  const found = swapSources(original, solid, new Set(assets.empty));
   const choice = chooseSwaps(original, found, ownSwaps.get(stamp.id) ?? {}, preference.block, stamp);
-  return { sources: found, swaps: choice, volume: swapVolume(original, swapCells(original, found, choice, solids)) };
+  const volume = swapVolume(original, swapCells(original, found, choice, swapBlocks), swapBlocks);
+  await loadModels(assets, volume.palette);
+  return { sources: found, swaps: choice, volume };
 }
 
 /** Tell the right panel what the open stamp is made of now. */
 function showLists(stamp: Stamp): void {
   if (!loaded) return;
   const { volume, original } = loaded;
-  const shown = (id: string) => solids.get(swaps[id]) ?? solids.get(id)!;
-  hud?.setSolids(
+  const main = mainSolid(sources);
+  hud?.setSwaps(
     stamp.id,
     {
-      stampName: stamp.name,
-      sources: sources.map(({ id, cells }) => ({ id, name: solids.get(id)!.name, count: cells.length, shown: shown(id) })),
-      solids: [...solids.values()],
+      stampId: stamp.id,
+      sources: sources.map((source) => {
+        const { id, cells, held, twoCells } = source;
+        const block = swapBlocks.blocks.get(id);
+        const swap = swaps[id] ?? { to: id };
+        const name = block?.name ?? titleCaseId(id);
+        return {
+          id,
+          name,
+          count: cells.length + held.length,
+          family: block?.family ?? id,
+          solid: block?.solid === true,
+          shown: { id: swap.to, name: swapBlocks.blocks.get(swap.to)?.name ?? name },
+          held: held.length,
+          heldToo: swap.held === true,
+          twoCells,
+          warnings: swapWarnings(original, source, swap, swapBlocks),
+          carries: id === main && takesPreference(stamp) && preference.block === swap.to,
+        };
+      }),
+      blocks: [...swapBlocks.blocks.values()],
       recent: preference.recent,
-      warning: sources.map(({ id }) => (shown(id).id === id ? "" : swapWarning(original, shown(id).id))).find(Boolean) ?? "",
+      complete: swapBlocks.complete,
     },
-    swappedRows(sources, swaps, solids),
+    swappedRows(original, sources, swaps, swapBlocks),
   );
   hud?.setSettings(stamp.id, settingsSummary(volume.blocks, volume.palette, itemName, volume.contents, itemIdFromState), blockRows(volume.blocks, volume.palette, emptyStates()));
 }
 
 /** Draw the open stamp again after its swaps changed. */
-function applySwaps(): void {
+async function applySwaps(): Promise<void> {
   const stamp = hud?.selected();
-  if (!loaded || !stamp || stamp.id !== viewingId) return;
-  const next = withSwaps(stamp, loaded.original);
-  swaps = next.swaps;
-  loaded.volume = next.volume;
+  const target = loaded;
+  if (!target || !stamp || stamp.id !== viewingId || !assetsReady) return;
+  const run = ++swapRun;
+  const next = await withSwaps(stamp, target.original, assetsReady.assets);
+  if (run !== swapRun || loaded !== target) return;
+  ({ sources, swaps } = next);
+  target.volume = next.volume;
   showLists(stamp);
   onBlocksChanged();
 }
 
-/** Show one of the open stamp's solid blocks as another. In place of the main one it becomes the preferred block. */
-function pickSolid(from: string, to: string): void {
+/** Show one of the open stamp's blocks as another. A solid one in place of the main solid block becomes the preferred block. */
+function pickSwap(from: string, to: string): void {
   const stamp = hud?.selected();
   if (!loaded || !stamp || stamp.id !== viewingId) return;
   const own = { ...ownSwaps.get(stamp.id) };
+  // When every copy touches a piston there is nothing else to swap, so the pick takes them.
+  const held = own[from]?.held ?? sources.some((source) => source.id === from && !source.cells.length);
   delete own[from];
-  const carries = from === sources[0]?.id && takesPreference(stamp) && !swapWarning(loaded.original, to);
+  const solid = swapBlocks.blocks.get(to)?.solid === true;
+  const carries = from === mainSolid(sources) && takesPreference(stamp) && solid && !swapWarning(loaded.original, to);
   if (carries) preference = { ...preference, block: to === from ? null : to };
   if (to !== from) {
-    if (!carries) own[from] = to;
+    if (!carries || held) own[from] = { to, held };
     preference = withRecent(preference, to);
   }
   ownSwaps.set(stamp.id, own);
   writePreference(preference);
-  applySwaps();
+  void applySwaps();
+}
+
+/** Swap a block's copies that touch a piston too, or leave those as built. */
+function holdSwap(from: string, held: boolean): void {
+  if (!loaded || !swaps[from] || hud?.selected()?.id !== viewingId) return;
+  ownSwaps.set(viewingId, { ...ownSwaps.get(viewingId), [from]: { to: swaps[from].to, held } });
+  void applySwaps();
 }
 
 /** Show the open stamp as built, and stop putting the preferred block in others. */
-function resetSolids(): void {
+function resetSwaps(): void {
   const stamp = hud?.selected();
   if (!stamp) return;
   ownSwaps.delete(stamp.id);
@@ -277,7 +317,7 @@ function resetSolids(): void {
     preference = { ...preference, block: null };
     writePreference(preference);
   }
-  applySwaps();
+  void applySwaps();
 }
 
 function refreshRedstoneLabels(): void {
@@ -440,9 +480,9 @@ async function viewStamp(stamp: Stamp): Promise<void> {
     const initial = assetsReady ?? await blockAssets;
     if (gen !== loadGen) return;
     // The current build and its layers stay up while the next one loads, then swap in one frame.
-    if (!solids.size) solids = new Map(solidBlocks(initial.assets.solids).map((block) => [block.id, block]));
-    let drawn: ReturnType<typeof withSwaps>;
-    const next = await loadSchematicMesh(stamp.schem, initial.assets, initial.texture, (original) => (drawn = withSwaps(stamp, original)).volume);
+    if (!swapBlocks.blocks.size) swapBlocks = swapCatalog(initial.assets);
+    let drawn: Awaited<ReturnType<typeof withSwaps>>;
+    const next = await loadSchematicMesh(stamp.schem, initial.assets, initial.texture, async (original) => (drawn = await withSwaps(stamp, original, initial.assets)).volume);
     if (gen !== loadGen) {
       disposeSchematic(ctx.scene, next);
       return;
@@ -509,7 +549,7 @@ function mountShortcutsAndExtras(): void {
     { group: "Stamps", keys: ["O"], match: ["o"], label: "Browse full screen, a page at a time", run: () => hud?.openBook() },
     { group: "Visibility", keys: ["V"], match: ["v"], label: "Switch layers between Y, X and Z", run: () => slices?.toggleAxis() },
     { group: "Visibility", keys: ["0"], match: ["0"], label: "Show every layer and block again", run: showEverything },
-    { group: "Visibility", keys: ["X"], match: ["x"], label: "Try another solid block in the build", run: () => hud?.toggleSolidPicker() },
+    { group: "Visibility", keys: ["X"], match: ["x"], label: "Swap mode: click a block in the lists to show another in its place", run: () => hud?.toggleSwapMode() },
     { group: "Panels", keys: ["1"], match: ["1"], label: "Fold or open stamps", run: () => foldPanel(".hud-library") },
     { group: "Panels", keys: ["2"], match: ["2"], label: "Open the Visibility tab: layers and blocks", run: () => hud?.openListView("visibility") },
     { group: "Panels", keys: ["3"], match: ["3"], label: "Fold or open the lists", run: () => foldPanel(".hud-materials") },
@@ -564,7 +604,7 @@ async function main(): Promise<void> {
     onRowHover,
     onListView,
     { filter: blockFilter, onChange: onBlocksChanged },
-    { pick: pickSolid, reset: resetSolids, cells: () => (loaded ? swapCells(loaded.original, sources, swaps, solids) : []) },
+    { pick: pickSwap, held: holdSwap, cells: () => (loaded ? swapCells(loaded.original, sources, swaps, swapBlocks) : []) },
     { onSave: saveShown, onUndo: undoChanges },
   );
   const visibilityTab = hudRoot.querySelector<HTMLElement>("#hud-visibility")!;
@@ -594,7 +634,11 @@ function refreshAppearance(): void {
 /** Draw with block models exported since the page opened; the ones already loaded stay if the new ones can't be read. */
 async function reloadBlockModels(): Promise<void> {
   const before = assetsReady ?? (await blockAssets);
-  assetsReady = await loadMcAssets();
+  const next = await loadMcAssets();
+  forgetModels();
+  if (loaded) await loadModels(next.assets, loaded.volume.palette);
+  assetsReady = next;
+  swapBlocks = swapCatalog(next.assets);
   refreshAppearance();
   before.texture.dispose();
 }

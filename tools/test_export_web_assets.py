@@ -7,10 +7,15 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from export_web_assets import export_state
+from export_web_assets import export_state, share_quads
 
 
 class ExportWebAssetsTests(unittest.TestCase):
+    def test_share_quads_stores_each_face_once_and_keeps_their_order(self) -> None:
+        a, b = {"shade": 1.0}, {"shade": 0.5}
+        out = share_quads({"x[up=true]": {"opaque": False, "quads": [a, b]}, "x[up=false]": {"opaque": True, "quads": [dict(b)]}})
+        self.assertEqual(out, {"quads": [a, b], "states": {"x[up=true]": {"opaque": False, "quads": [0, 1]}, "x[up=false]": {"opaque": True, "quads": [1]}}})
+
     def test_export_state_maps_atlas_uvs_and_keeps_cull(self) -> None:
         class FakeAssets:
             def bake_quads(self, state: str) -> list[dict]:

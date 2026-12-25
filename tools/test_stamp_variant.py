@@ -90,9 +90,16 @@ class SaveSwappedTests(unittest.TestCase):
         self.assertEqual(again.name, "lamp--oak-log")
         self.assertEqual(save_swapped(self.source, [("minecraft:gold_block", [0])], "Gold", DEFAULT_JAR).name, "lamp--gold-block-2")
 
-    def test_refuses_working_parts_and_blocks_that_are_not_solid(self) -> None:
-        for swaps in ([("minecraft:stone", [2])], [("minecraft:stone", [99])], [("minecraft:glass", [0])],
-                      [("minecraft:sand", [0])], [("../x", [0])], []):
+    def test_any_block_can_go_anywhere_but_loses_contents_and_tests(self) -> None:
+        out = save_swapped(self.source, [("minecraft:barrel[facing=north,open=false]", [2]), ("minecraft:glass", [0])], "Barrel", DEFAULT_JAR)
+        _, _, _, arr, names = load_schem(out / "schematic.schem")
+        self.assertEqual([names[i].split("[")[0] for i in arr[:3]], ["minecraft:glass", "minecraft:smooth_stone", "minecraft:barrel"])
+        self.assertEqual(len(nbtlib.load(out / "schematic.schem")["BlockEntities"]), 0)
+        self.assertEqual(json.loads((out / "schematic.circuit.json").read_text(encoding="utf-8"))["tests"], [])
+
+    def test_refuses_cells_outside_the_build_and_states_that_do_not_exist(self) -> None:
+        for swaps in ([("minecraft:stone", [99])], [("minecraft:oak_slab[type=sideways]", [0])], [("minecraft:oak_stairs[power=3]", [0])],
+                      [("minecraft:barrier", [0])], [("minecraft:oak_door[half=lower]", [0])], [("minecraft:stone", [4])], [("../x", [0])], []):
             with self.subTest(swaps=swaps), self.assertRaises(ValueError):
                 save_swapped(self.source, swaps, "No", DEFAULT_JAR)
         self.assertEqual([p.name for p in self.source.parent.iterdir()], ["lamp"])

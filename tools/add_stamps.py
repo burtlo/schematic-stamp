@@ -152,7 +152,7 @@ def import_paths(paths: list[str], category: str) -> dict:
 
 
 def save_swap(request: dict) -> dict:
-    """Save a stamp as a new one with some of its solid blocks swapped, only some of its layers, or both (the viewer's
+    """Save a stamp as a new one with some of its blocks swapped, only some of its layers, or both (the viewer's
     "Save as" button)."""
     category = check_category(str(request.get("category", "")))
     source = str(request.get("id", ""))
@@ -166,7 +166,7 @@ def save_swap(request: dict) -> dict:
     layers = Layers(str(cut["axis"]), [int(layer) for layer in cut["shown"]]) if cut else None
     dest = save_swapped(LIB / category / source, swaps, name, DEFAULT_JAR, layers)
     print("Building the new stamp...", flush=True)
-    # Every block a swap can use is already in the web assets (tools/solid_blocks.py).
+    # Every block a swap can use is already in the web assets (tools/swap_blocks.py).
     build(category, [dest], web_assets=False)
     return dict(added=1, skipped=0, category=category, id=dest.name)
 
