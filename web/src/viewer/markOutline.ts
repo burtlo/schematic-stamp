@@ -1,16 +1,20 @@
 /**
- * Outlines many blocks at once, seen through other blocks: every block of a hovered shopping-list or settings row.
+ * Outlines many blocks at once, seen through other blocks: every block of a hovered list or settings row.
+ * Touching blocks of a kind share one outline, around the shape they make.
  */
 import * as THREE from "three";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
-import type { McAssets, MeshArrays } from "../schem/meshBuild";
+import { baseName, type McAssets, type MeshArrays } from "../schem/meshBuild";
 import type { SchematicVolume } from "../schem/parseSchem";
-import { aabbEdges, blockAabb, expandAabb, voxelWorldOrigin } from "./blockBounds";
+import { blockAabb, voxelWorldOrigin, type Aabb } from "./blockBounds";
+import { shapeEdges, type OutlineBox } from "./shapeOutline";
 
-const MAX_MARKS = 4000;
 const PAD = 0.06;
+/** How strongly lines show through the blocks in front of them; past this many lines they fade, or they would pile up into a haze. */
+const BEHIND = 0.4;
+const BEHIND_LINES = 500;
 
 export type MarkOutline = {
   /** Outline these block indices; an empty list clears the marks. */
@@ -37,43 +41,56 @@ export function createMarkOutline(
     color,
     linewidth: 2,
     transparent: true,
-    opacity,
+    opacity: opacity * BEHIND,
     depthTest: false,
     depthWrite: false,
     worldUnits: false,
   });
   const lines = new LineSegments2(new LineSegmentsGeometry(), material);
-  lines.frustumCulled = false;
-  lines.renderOrder = renderOrder;
-  lines.visible = false;
-  scene.add(lines);
+  // The same lines again where nothing is in front of them: those stand out, the ones behind blocks stay faint.
+  const frontMaterial = material.clone();
+  frontMaterial.depthTest = true;
+  frontMaterial.opacity = opacity;
+  const front = new LineSegments2(lines.geometry, frontMaterial);
+  for (const each of [lines, front]) {
+    each.frustumCulled = false;
+    each.renderOrder = renderOrder;
+    each.visible = false;
+    scene.add(each);
+  }
   let lastKey = "";
 
-  const syncResolution = () => material.resolution.set(renderer.domElement.clientWidth, renderer.domElement.clientHeight);
+  const syncResolution = () => {
+    for (const each of [material, frontMaterial]) each.resolution.set(renderer.domElement.clientWidth, renderer.domElement.clientHeight);
+  };
   window.addEventListener("resize", syncResolution);
 
   return {
     set(cells, volume, assets, mesh) {
-      const key = cells.length && volume ? `${volume.blocks.length}|${cells.slice(0, MAX_MARKS).join(",")}` : "";
+      const key = cells.length && volume ? `${volume.blocks.length}|${cells.join(",")}` : "";
       if (key === lastKey) return;
       lastKey = key;
       if (!key || !volume || !mesh) {
-        lines.visible = false;
+        lines.visible = front.visible = false;
         return;
       }
-      const positions: number[] = [];
-      for (const cell of cells.slice(0, MAX_MARKS)) {
+      const boxOf = new Map<string, Aabb>();
+      const boxes = cells.map((cell): OutlineBox => {
         const [x, y, z] = cellXyz(cell, volume.width, volume.length);
         const state = volume.palette[volume.blocks[cell]];
-        const edges = aabbEdges(expandAabb(blockAabb(assets?.states[state]?.quads ?? []), PAD));
-        const [ox, oy, oz] = voxelWorldOrigin(x, y, z, mesh);
-        for (let i = 0; i < edges.length; i += 3) positions.push(edges[i] + ox, edges[i + 1] + oy, edges[i + 2] + oz);
-      }
+        const box = boxOf.get(state) ?? blockAabb(assets?.states[state]?.quads ?? []);
+        boxOf.set(state, box);
+        return { x, y, z, box, kind: baseName(state) };
+      });
+      const positions = shapeEdges(boxes, PAD);
+      const origin = voxelWorldOrigin(0, 0, 0, mesh);
+      for (let i = 0; i < positions.length; i++) positions[i] += origin[i % 3];
+      material.opacity = opacity * BEHIND * Math.min(1, BEHIND_LINES / (positions.length / 6));
       const geometry = new LineSegmentsGeometry();
       geometry.setPositions(positions);
       lines.geometry.dispose();
-      lines.geometry = geometry;
-      lines.visible = true;
+      lines.geometry = front.geometry = geometry;
+      lines.visible = front.visible = true;
       syncResolution();
     },
   };
