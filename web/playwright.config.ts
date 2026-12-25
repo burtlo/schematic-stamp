@@ -11,7 +11,8 @@ export default defineConfig({
     baseURL: "http://localhost:5174",
     ...devices["Desktop Chrome"],
     viewport: { width: 1400, height: 900 },
-    launchOptions: { args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] },
+    // Scroll bars are hidden by default; a test checks where they sit.
+    launchOptions: { ignoreDefaultArgs: ["--hide-scrollbars"], args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] },
   },
   webServer: {
     command: "npx vite --port 5174 --strictPort",

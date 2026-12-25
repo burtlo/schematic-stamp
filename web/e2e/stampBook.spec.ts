@@ -14,6 +14,7 @@ type Catalog = { stamps: { id: string; category: string; name: string }[] };
 const catalog: Catalog = built ? JSON.parse(fs.readFileSync(path.join(web, "public/catalog.json"), "utf8")) : { stamps: [] };
 const redstone = catalog.stamps.filter((s) => s.category === "redstone");
 const andGate = redstone.find((s) => s.id === "redstone-and-gate") ?? redstone[0];
+const withSettings = redstone.find((s) => s.id === "redstone-brewer-chest") ?? redstone.find((s) => s.id === "redstone-clock-face-12") ?? andGate;
 
 const count = async (page: Page) => Number((await page.locator("#hud-library-count").innerText()).replace(/\D/g, ""));
 
@@ -125,7 +126,6 @@ test("builds multiply counts; ticks persist and clear", async ({ page }) => {
 });
 
 test("block setup tab lists blocks to set by hand and ticks them", async ({ page }) => {
-  const withSettings = redstone.find((s) => s.id === "redstone-brewer-chest") ?? redstone.find((s) => s.id === "redstone-clock-face-12") ?? andGate;
   await page.goto(`/#/redstone/${withSettings.id}`);
   await expect(page.locator("#status:not([data-busy])")).toHaveText("", { timeout: 20_000 });
   await page.locator('[data-list="settings"]').click();
@@ -140,6 +140,142 @@ test("block setup tab lists blocks to set by hand and ticks them", async ({ page
   await page.locator('[data-list="shopping"]').click();
   await expect(page.locator("#hud-materials-list")).toBeVisible();
   await expect(page.locator("#hud-settings-list")).toBeHidden();
+});
+
+test("clicking a block in the view holds it until another, a right-click or empty space; dragging changes nothing", async ({ page }) => {
+  await openLoaded(page, `/#/redstone/${andGate.id}`);
+  const position = page.locator("#hud-info-body .info-pos");
+  const where = async () => ((await position.count()) ? (await position.innerText()).replace(/\s*Selected/, "") : "");
+  // Two spots over different blocks, found by pointing across the middle of the view.
+  const spots = new Map<string, [number, number]>();
+  for (let y = 300; y < 640 && spots.size < 2; y += 20) {
+    for (let x = 440; x < 840 && spots.size < 2; x += 20) {
+      await page.mouse.move(x, y);
+      const block = await where();
+      if (block && !spots.has(block)) spots.set(block, [x, y]);
+    }
+  }
+  const [[first, a], [second, b]] = [...spots];
+  const empty: [number, number] = [420, 160];
+  const selected = page.locator("#hud-info-body .info-held");
+
+  await page.mouse.click(...a);
+  await expect(selected).toBeVisible();
+  await page.mouse.move(...b);
+  expect(await where()).toBe(first);
+  await page.locator("#hud-visible-list li").last().hover();
+  expect(await where()).toBe(first);
+
+  await page.mouse.click(...b);
+  expect(await where()).toBe(second);
+  await page.mouse.click(...a, { button: "right" });
+  await expect(selected).toHaveCount(0);
+  expect(await where()).toBe(first);
+
+  await page.mouse.click(...a);
+  // Its layer is marked on every axis, and showing only that layer keeps it selected.
+  const [x, y, z] = first.match(/\d+/g)!;
+  const marked = page.locator("#hud-slice-list .holds-block");
+  for (const [axis, layer] of [["x", x], ["z", z], ["y", y]]) {
+    await page.locator(`.hud-slice-axis-btn[data-axis="${axis}"]`).click();
+    await expect(marked).toHaveText(layer);
+  }
+  await marked.click({ modifiers: ["Alt"] });
+  await expect(selected).toBeVisible();
+  await marked.click({ modifiers: ["Alt"] });
+  // Turning the view, from a block or from empty space, keeps the selection.
+  for (const from of [b, empty]) {
+    await page.mouse.move(...from);
+    await page.mouse.down();
+    await page.mouse.move(from[0] + 60, from[1] + 10, { steps: 4 });
+    await page.mouse.move(...from, { steps: 4 });
+    await page.mouse.up();
+    await expect(selected).toBeVisible();
+    expect(await where()).toBe(first);
+  }
+  for (const letGo of [() => page.mouse.click(...empty), () => page.keyboard.press("Escape")]) {
+    await letGo();
+    await expect(selected).toHaveCount(0);
+    await expect(marked).toHaveCount(0);
+    await page.mouse.click(...a);
+    await expect(selected).toBeVisible();
+  }
+});
+
+for (const zoom of ["wheel", "key"]) {
+  test(`zooming in with the ${zoom} centers the selected block`, async ({ page }) => {
+    await openLoaded(page, `/#/redstone/${andGate.id}`);
+    const position = page.locator("#hud-info-body .info-pos");
+    const where = async () => ((await position.count()) ? (await position.innerText()).replace(/\s*Selected/, "") : "");
+    await page.mouse.move(640, 360);
+    const middle = await where();
+    let block = "";
+    for (let x = 860; x > 660 && !block; x -= 10) {
+      await page.mouse.move(x, 250);
+      if ((await where()) !== middle) block = await where();
+    }
+    expect(block).not.toBe("");
+    await page.mouse.down();
+    await page.mouse.up();
+    for (let i = 0; i < (zoom === "wheel" ? 15 : 1); i++) {
+      if (zoom === "wheel") await page.mouse.wheel(0, -120);
+      else await page.keyboard.press("e");
+      await page.waitForTimeout(zoom === "wheel" ? 30 : 600);
+    }
+    await page.mouse.click(640, 360, { button: "right" });
+    await expect(page.locator("#hud-info-body .info-held")).toHaveCount(0);
+    // A busy machine may still be easing the view in.
+    await expect.poll(async () => {
+      await page.mouse.move(641, 360);
+      await page.mouse.move(640, 360);
+      return where();
+    }).toBe(block);
+  });
+}
+
+test("library: the slider sizes pictures and the list apart, and is kept on reload", async ({ page }) => {
+  await openLoaded(page, `/#/redstone/${andGate.id}`);
+  const slider = page.locator("#hud-size");
+  const tile = page.locator("#hud-library-grid .hud-thumb.selected");
+  const width = async (of = tile) => Math.round((await of.boundingBox())?.width ?? 0);
+  const usual = await width();
+  await page.getByRole("button", { name: "Larger", exact: true }).click();
+  await expect(slider).toHaveValue("3");
+  expect(await width()).toBeGreaterThan(usual);
+  await expect(tile).toBeInViewport();
+  await slider.fill("0");
+  expect(await width()).toBeLessThan(usual);
+  await expect(page.getByRole("button", { name: "Smaller", exact: true })).toBeDisabled();
+
+  await page.locator('[data-layout="list"]').click();
+  await expect(slider).toHaveValue("2");
+  await slider.fill("4");
+  const picture = tile.locator("img");
+  expect(await width(picture)).toBe(120);
+  await expect(tile).toBeInViewport();
+
+  await page.reload();
+  await expect(slider).toHaveValue("4");
+  await expect.poll(() => width(picture)).toBe(120);
+  await page.locator('[data-layout="grid"]').click();
+  await expect(slider).toHaveValue("0");
+});
+
+test("scroll bars on the right have their own strip, clear of the buttons", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 560 });
+  await openLoaded(page, `/#/redstone/${withSettings.id}`);
+  /** How far the rows end from the scroll bar's strip, and how wide the strip is. */
+  const strip = (list: string, item: string) => page.locator(list).evaluate((el, item) => {
+    const inside = el.getBoundingClientRect().left + el.clientLeft + el.clientWidth;
+    const rows = [...el.querySelectorAll(item)].map((row) => row.getBoundingClientRect().right);
+    return { gap: inside - Math.max(...rows), width: (el as HTMLElement).offsetWidth - el.clientWidth };
+  }, item);
+  for (const [tab, list, item] of [["visibility", ".hud-slice-scroll", ".hud-slice"], ["visibility", "#hud-visible-list", "li"], ["shopping", "#hud-materials-list", "li"]]) {
+    await page.locator(`[data-list="${tab}"]`).click();
+    const { gap, width } = await strip(list, item);
+    expect(gap).toBeGreaterThanOrEqual(0);
+    expect(width).toBeGreaterThan(5);
+  }
 });
 
 test("pointing at rows never moves the end of the list", async ({ page }) => {
@@ -158,13 +294,18 @@ test("pointing at rows never moves the end of the list", async ({ page }) => {
   }
 });
 
-test("list: other builds get one plain list, and no Block setup tab without anything to set up", async ({ page }) => {
+test("list: every block once, from the most used to the least, and no Block setup tab without anything to set up", async ({ page }) => {
   const plain = catalog.stamps.find((s) => s.id === "others-hot-spring");
   test.skip(!plain, "needs the Hot Spring stamp");
   await openLoaded(page, `/#/others/${plain!.id}`);
   await page.locator('[data-list="shopping"]').click();
   await expect(page.locator("#hud-materials-list li[data-item]").first()).toBeVisible();
-  await expect(page.locator("#hud-materials-list .role-head")).toHaveCount(0);
+  for (const list of ["#hud-materials-list", "#hud-visible-list"]) {
+    const counts = (await page.locator(`${list} .count`).allTextContents()).map(Number);
+    expect(counts).toEqual([...counts].sort((a, b) => b - a));
+  }
+  await expect(page.locator("#hud-materials-list li")).toHaveCount(await page.locator("#hud-visible-list li").count());
+  await expect(page.locator('#hud-materials-list li[data-item="minecraft:water"]')).toBeVisible();
   await expect(page.locator('[data-list="settings"]')).toBeHidden();
 });
 
@@ -388,7 +529,9 @@ test("rulers: G or the button draws them around the build, and they stay on afte
 async function swapSolid(page: Page, query: string): Promise<void> {
   await page.locator("#hud-visibility [data-swap-mode]").click();
   await expect(page.locator("#hud-visibility [data-swap-mode]")).toHaveAttribute("aria-pressed", "true");
-  await page.locator("#hud-visible-list li").last().click();
+  // The List says which blocks any solid one can replace.
+  const solid = await page.locator("#hud-materials-list li:has(.free)").first().getAttribute("data-item");
+  await page.locator(`#hud-visible-list li[data-block="${solid}"]`).click();
   await page.locator(".swap-search").fill(query);
   await page.locator(".swap-search").press("Enter");
   await expect(page.locator(".swap-shown b")).toHaveText("Cyan Concrete");
@@ -417,7 +560,7 @@ test("swap mode: swap a block from either list, carry it to the next stamp, save
   // List has the same swap and its own button, and a click there does not tick the row off.
   await page.locator('[data-list="shopping"]').click();
   const row = page.locator('#hud-materials-list li[data-item="minecraft:cyan_concrete"]').first();
-  await expect(page.locator("#hud-materials-list .role-head").first()).toContainText("Any solid block");
+  await expect(row).toContainText("ny solid block");
   await expect(page.locator("#hud-list-head [data-swap-mode]")).toHaveAttribute("aria-pressed", "true");
   await expect(row).toContainText("was ");
   await row.click();

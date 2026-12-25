@@ -146,6 +146,26 @@ function quadOcclusion(
   });
 }
 
+/** Least gap, in blocks, between a face and the neighbour's surface behind it; any closer and the two flicker from afar. */
+const FACE_GAP = 0.004;
+
+/**
+ * A quad's corners, lifted off the neighbour's surface when the model puts it a hair above: the strips
+ * along the foot of iron bars, the inside of a spawner. Faces on the block's edge stay where they are.
+ */
+export function liftedVerts(verts: number[][]): number[][] {
+  const [a, b, c] = verts;
+  const axis = [0, 1, 2].find((i) => verts.every((v) => Math.abs(v[i] - a[i]) < 1e-6));
+  if (axis === undefined) return verts;
+  const [t1, t2] = [(axis + 1) % 3, (axis + 2) % 3];
+  const facing = Math.sign((b[t1] - a[t1]) * (c[t2] - a[t2]) - (b[t2] - a[t2]) * (c[t1] - a[t1]));
+  // Only a face looking into its block has the neighbour's surface right behind it, facing the same way.
+  const gap = facing > 0 ? a[axis] : 1 - a[axis];
+  if (facing === 0 || gap < 1e-6 || gap >= FACE_GAP) return verts;
+  const plane = facing > 0 ? FACE_GAP : 1 - FACE_GAP;
+  return verts.map((v) => v.map((n, i) => (i === axis ? plane : n)));
+}
+
 /** Blocks drawn after everything solid, without writing depth, so they never hide what is behind them. */
 const TRANSLUCENT = /(?:^|[:_])(?:glass|glass_pane)$|^(?:minecraft:)?(?:ice|frosted_ice|slime_block|honey_block|nether_portal|water)$/;
 
@@ -161,6 +181,7 @@ export function buildSchematicMesh(
   const empty = new Set(assets.empty);
   const opaque = { positions: [] as number[], uvs: [] as number[], colors: [] as number[] };
   const glass = { positions: [] as number[], uvs: [] as number[], colors: [] as number[] };
+  const lifted = new Map<Quad, number[][]>();
   const stateAt = (x: number, y: number, z: number): string =>
     palette[blocks[idxXyz(x, y, z, width, length)]] ?? "minecraft:air";
   const solidAt = (x: number, y: number, z: number): boolean => {
@@ -183,13 +204,15 @@ export function buildSchematicMesh(
           if (quad.cull && !neighborOk(quad.cull, x, y, z, width, height, length, stateAt, assets, empty, hidden)) {
             continue;
           }
+          let verts = lifted.get(quad);
+          if (!verts) lifted.set(quad, (verts = liftedVerts(quad.verts)));
           const [tr, tg, tb] = quad.tint;
           const ao = quad.verts.length === 4 ? quadOcclusion(quad.verts, x, y, z, solidAt) : null;
           // Split along the brighter diagonal so the shading doesn't show a crease.
           const flip = ao !== null && ao[0] + ao[2] < ao[1] + ao[3];
           for (const [a, b, c] of flip ? FLIPPED_TRIANGLES : TRIANGLES) {
             for (const k of [a, b, c]) {
-              const [px, py, pz] = quad.verts[k];
+              const [px, py, pz] = verts[k];
               const light = quad.shade * (ao ? ao[k] : 1);
               positions.push(px + x, py + y, pz + z);
               uvs.push(quad.uvs[k][0], quad.uvs[k][1]);

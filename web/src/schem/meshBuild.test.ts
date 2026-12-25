@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { buildSchematicMesh, type McAssets } from "./meshBuild";
+import { buildSchematicMesh, liftedVerts, type McAssets } from "./meshBuild";
 
 const cube: McAssets = {
   empty: ["minecraft:air"],
@@ -99,6 +99,26 @@ describe("buildSchematicMesh", () => {
     assert.equal(mesh.positions.length / 3, 12);
     for (let i = 0; i < mesh.positions.length; i += 3) {
       assert.ok(mesh.positions[i + 1] >= 1);
+    }
+  });
+});
+
+describe("faces a hair from the next block", () => {
+  const flat = (y: number, up: boolean) => {
+    const corners = [[0, y, 0], [0, y, 1], [1, y, 1], [1, y, 0]];
+    return up ? corners : corners.reverse();
+  };
+  const heights = (verts: number[][]) => [...new Set(liftedVerts(verts).map((v) => v[1]))];
+
+  it("lifts a face off the surface it lies on, so the two don't flicker", () => {
+    // The strips at the foot and top of iron bars.
+    assert.deepEqual(heights(flat(0.00006, true)), [0.004]);
+    assert.deepEqual(heights(flat(0.99994, false)), [0.996]);
+  });
+
+  it("leaves outside faces, and faces with room behind them, alone", () => {
+    for (const [y, up] of [[0, false], [1, true], [0.00006, false], [0.99994, true], [0.0625, true]] as const) {
+      assert.deepEqual(heights(flat(y, up)), [y]);
     }
   });
 });

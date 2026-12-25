@@ -142,7 +142,7 @@ body {
 }
 .hud-library-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(var(--lib-columns, 4), minmax(0, 1fr));
   gap: 0.5rem;
   justify-items: stretch;
   align-content: start;
@@ -240,11 +240,6 @@ body {
 }
 .hud-materials li.role-head .meta , .hud-settings li.role-head .meta {
   flex-basis: 100%;
-}
-.hud-materials .as-built {
-  margin-left: 0.4rem;
-  color: var(--muted);
-  font-size: 12px;
 }
 .hud-materials li.hovered , .hud-settings li.hovered {
   background: rgba(var(--accent-rgb), 0.2);
@@ -452,6 +447,13 @@ body {
   color: var(--muted);
   font-weight: 400;
   opacity: 0.55;
+}
+/* The layer the selected block is in, on the axis showing. */
+.hud-slice.holds-block, .hud-slice.holds-block:hover {
+  background: var(--gold);
+  border-color: var(--gold);
+  color: rgb(var(--panel-rgb));
+  font-weight: 800;
 }
 
 #camera-root {
@@ -793,7 +795,7 @@ h2.collapsible-head { display: flex; align-items: center; min-height: var(--hud-
 /* Categories as pictures: tiles with the name under the picture. */
 .hud-cat-list.as-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(var(--cat-columns, 3), minmax(0, 1fr));
   gap: 0.45rem;
 }
 .hud-cat-list.as-grid .hud-cat {
@@ -811,10 +813,12 @@ h2.collapsible-head { display: flex; align-items: center; min-height: var(--hud-
   aspect-ratio: 1;
 }
 .hud-cat-list.as-grid .hud-cat-name {
-  font-size: 0.72rem;
+  font-size: var(--cat-font, 0.72rem);
   font-weight: 600;
   text-align: center;
   white-space: normal;
+  overflow-wrap: anywhere;
+  hyphens: auto;
   line-height: 1.15;
   min-height: 2.3em;
   display: flex;
@@ -828,7 +832,7 @@ h2.collapsible-head { display: flex; align-items: center; min-height: var(--hud-
 .hud-library-grid.as-list { grid-template-columns: 1fr; gap: 4px; }
 .hud-library-grid.as-list .hud-row {
   aspect-ratio: auto;
-  height: 60px; /* LIST_ROW_HEIGHT (64) minus the 4px gap */
+  height: calc(var(--row-pic) + 8px); /* with the 4px gap, LIST_ROW_EXTRA in stampBook.ts */
   display: flex;
   align-items: center;
   gap: 0.55rem;
@@ -838,9 +842,9 @@ h2.collapsible-head { display: flex; align-items: center; min-height: var(--hud-
   font: inherit;
 }
 .hud-library-grid.as-list .hud-row img {
-  flex: 0 0 52px;
-  width: 52px;
-  height: 52px;
+  flex: 0 0 var(--row-pic);
+  width: var(--row-pic);
+  height: var(--row-pic);
   border-radius: 4px;
   object-fit: cover;
 }
@@ -858,7 +862,7 @@ h2.collapsible-head { display: flex; align-items: center; min-height: var(--hud-
   color: var(--muted);
   line-height: 1.25;
   display: -webkit-box;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: var(--row-lines, 2);
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
@@ -907,9 +911,10 @@ h2.collapsible-head { display: flex; align-items: center; min-height: var(--hud-
   justify-content: flex-start;
 }
 .hud-cat-thumb {
-  flex: 0 0 44px;
-  width: 44px;
-  height: 44px;
+  --cat-pic: calc(var(--row-pic, 52px) - 8px);
+  flex: 0 0 var(--cat-pic);
+  width: var(--cat-pic);
+  height: var(--cat-pic);
   border-radius: 5px;
   object-fit: cover;
   background: var(--thumb-bg);
@@ -1137,8 +1142,9 @@ kbd {
 }
 .hud-info[hidden] { display: none; }
 .hud-col > .hud-materials:not(.collapsed) { flex: 1 1 0; }
-/* One height whatever it shows, so pointing at a row never moves the list above; longer notes scroll. */
-.hud-col > .hud-info:not(.collapsed) { flex: 0 0 16.75rem; max-height: 40%; }
+/* One height for all of a stamp's blocks, so pointing at a row never moves the list above; longer notes scroll. */
+.hud-col > .hud-info:not(.collapsed) { flex: 0 0 8rem; max-height: 40%; }
+.hud-col > .hud-info.has-setup:not(.collapsed) { flex-basis: 11rem; }
 .hud-info-head {
   margin: 0 0 0.35rem;
   font-size: 0.8rem;
@@ -1153,11 +1159,18 @@ kbd {
   font-size: 0.85rem;
   color: var(--muted);
 }
+.info-held { margin-left: auto; pointer-events: auto; color: var(--gold); }
 .info-pos b { color: var(--text); font-weight: 600; }
+/* On the title's line, between it and the fold button. */
 .hud-info > div > .info-pos {
-  padding: 0.25rem 0.5rem;
-  border-radius: 6px;
-  background: rgba(var(--fg-rgb), 0.06);
+  position: absolute;
+  top: 0.5rem;
+  left: 4.75rem;
+  right: 3.25rem;
+  height: var(--hud-btn);
+  align-items: center;
+  white-space: nowrap;
+  pointer-events: none;
 }
 .info-block {
   display: flex;
@@ -1182,8 +1195,6 @@ kbd {
 }
 #hud-info-body section ul { margin: 0; padding-left: 1.1rem; font-size: 0.85rem; }
 #hud-info-body section li { margin: 0.1rem 0; }
-/* "Default: nothing to set by hand" takes the same line as a single setting, so the panel doesn't wiggle between them. */
-#hud-info-body section p.meta { margin: 0.1rem 0; font-size: 0.85rem; line-height: inherit; }
 
 /* Under the list tabs: how many to build, then how much is ticked off; labels left, controls right. */
 .list-tools[hidden] { display: none; }
@@ -1231,7 +1242,7 @@ kbd {
   padding: 0;
 }
 .hud-materials li[data-item], .hud-materials li[data-setting] { cursor: pointer; }
-.hud-materials .stacks { display: block; color: var(--muted); font-size: 12px; line-height: 1.2; }
+.hud-materials .stacks, .hud-materials .free { display: block; color: var(--muted); font-size: 12px; line-height: 1.2; }
 .hud-materials li .tick {
   flex: 0 0 1.1rem;
   height: 1.1rem;
@@ -1250,6 +1261,7 @@ kbd {
 /* Share mode: cards turn over to show each stamp's licence; click or drag to pick. */
 .hud-library-foot {
   display: flex;
+  align-items: center;
   justify-content: flex-end;
   margin: 0.45rem 0.45rem 0 0;
 }
@@ -1265,6 +1277,22 @@ kbd {
   color: var(--muted);
   cursor: pointer;
 }
+/* Smaller, a slider, larger: how big the stamps are drawn. */
+.hud-size { display: flex; align-items: center; gap: 0.25rem; flex: 0 1 13rem; min-width: 0; margin-right: auto; }
+.hud-size button {
+  display: grid;
+  place-items: center;
+  flex: 0 0 1.75rem;
+  height: 2rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.hud-size button:not(:disabled):hover { color: var(--gold); }
+.hud-size button:disabled { opacity: 0.4; cursor: default; }
+.hud-size input { flex: 1 1 auto; min-width: 0; width: 100%; margin: 0; accent-color: var(--gold); cursor: pointer; }
 .hud-share-toggle:hover { color: var(--text); border-color: rgba(var(--fg-rgb), 0.35); }
 .hud-library.collapsed .hud-library-foot,
 .hud-library.collapsed .hud-share-bar { display: none; }
@@ -1347,9 +1375,9 @@ kbd {
 .hud-library.sharing .hud-library-grid.as-list .share-row .back { transform: rotateX(0deg); }
 .share-row .share-pic {
   position: relative;
-  flex: 0 0 52px;
-  width: 52px;
-  height: 52px;
+  flex: 0 0 var(--row-pic);
+  width: var(--row-pic);
+  height: var(--row-pic);
   border-radius: 4px;
   overflow: hidden;
   background: var(--thumb-bg);
@@ -1935,6 +1963,21 @@ button.save-as { padding: 0.15rem 0.6rem; font-size: 0.8rem; white-space: nowrap
 .save-form-actions { display: flex; gap: 0.35rem; justify-content: flex-end; }
 .save-form-actions button { padding: 0.3rem 0.9rem; }
 .save-form-actions .primary { border-color: var(--gold); color: var(--gold); }
+/* Lists on the right: the scroll bar has a strip of its own in the panel's margin, so it never covers a button. */
+.hud-slice-scroll, .hud-materials ol, .swap-results {
+  margin-right: -0.75rem;
+  padding-right: 0.15rem;
+  scrollbar-gutter: stable;
+}
+.hud-slice-scroll::-webkit-scrollbar, .hud-materials ol::-webkit-scrollbar, .swap-results::-webkit-scrollbar { width: 0.6rem; }
+.hud-slice-scroll::-webkit-scrollbar-thumb, .hud-materials ol::-webkit-scrollbar-thumb, .swap-results::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 1rem;
+  background: rgba(var(--fg-rgb), 0.35) content-box;
+}
+.hud-slice-scroll::-webkit-scrollbar-thumb:hover, .hud-materials ol::-webkit-scrollbar-thumb:hover, .swap-results::-webkit-scrollbar-thumb:hover { background-color: rgba(var(--fg-rgb), 0.55); }
+@supports not selector(::-webkit-scrollbar) { .hud-slice-scroll, .hud-materials ol, .swap-results { scrollbar-width: thin; } }
+
 /* The lists and the block picker are two screens side by side; picking slides one step to the right. */
 .hud-stage {
   --slide: 0.32s cubic-bezier(0.32, 0.72, 0, 1);
@@ -1963,7 +2006,7 @@ button.save-as { padding: 0.15rem 0.6rem; font-size: 0.8rem; white-space: nowrap
 .swap-from button { display: inline-flex; align-items: center; gap: 0.3rem; padding: 0.1rem 0.45rem 0.1rem 0.15rem; font-size: 0.78rem; }
 .swap-from .item-icon { width: 20px !important; height: 20px !important; min-width: 20px; min-height: 20px; flex: 0 0 20px; }
 .swap-from button[aria-pressed="true"], .swap-tile.on { border-color: var(--gold) !important; background: rgba(var(--accent-rgb), 0.18) !important; }
-.swap-results { flex: 1 1 0; min-height: 0; overflow-y: auto; padding-right: 2px; }
+.swap-results { flex: 1 1 0; min-height: 0; overflow-y: auto; }
 .swap-results h4 { margin: 0.35rem 0 0.3rem; font-size: 0.75rem; letter-spacing: 0.05em; text-transform: uppercase; color: var(--gold); }
 .swap-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(4.6rem, 1fr)); gap: 0.35rem; }
 .swap-tile { display: flex; flex-direction: column; align-items: center; gap: 0.15rem; min-width: 0; padding: 0.3rem 0.2rem; }
