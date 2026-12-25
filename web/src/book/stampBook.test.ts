@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { factsHtml, filterStamps, groupMaterials, hydrateCatalog, label, nextLibraryIndex, stackSize, stackText } from "./stampBook";
+import { blockList, factsHtml, filterStamps, hydrateCatalog, label, LIBRARY_SIZES, librarySize, nextLibraryIndex, stackSize, stackText } from "./stampBook";
 import { rowWindow } from "./virtualGrid";
 
 describe("stampHud", () => {
@@ -142,14 +142,27 @@ describe("list view rows", () => {
 describe("the list of blocks", () => {
   const row = (id: string, count: number, role?: "power" | "any") => ({ id, name: id, count, ...(role ? { role } : {}) });
 
-  it("splits a redstone stamp's into exact blocks, ones that carry power, then any solid block", () => {
-    const rows = [row("brick", 1, "any"), row("stone", 2), row("piston", 2), row("stone", 11, "power")];
-    const groups = groupMaterials(rows, new Set(["stone", "brick"]));
-    assert.deepEqual(groups.map((group) => [group.role, group.rows.map((item) => item.id)]), [[undefined, ["piston", "stone"]], ["power", ["stone"]], ["any", ["brick"]]]);
+  it("runs from the most used block to the least, full or partial", () => {
+    const rows = [row("door", 1), row("stone", 9), row("slab", 12), row("brick", 1)];
+    assert.deepEqual(blockList(rows).map((item) => item.id), ["slab", "stone", "brick", "door"]);
   });
 
-  it("is one plain list in other builds, props ahead of solid blocks", () => {
-    const rows = [row("stone", 9), row("door", 1), row("brick", 5), row("lantern", 1)];
-    assert.deepEqual(groupMaterials(rows, new Set(["stone", "brick"])).map((group) => [group.role, group.rows.map((item) => item.id)]), [[undefined, ["door", "lantern", "stone", "brick"]]]);
+  it("adds the blocks that are no item to gather, like water", () => {
+    const kinds = [{ id: "minecraft:water", count: 5 }, { id: "stone", count: 9 }];
+    assert.deepEqual(blockList([row("stone", 9), row("door", 1)], kinds).map((item) => [item.name, item.count]), [["stone", 9], ["Water", 5], ["door", 1]]);
+  });
+
+  it("has each redstone block once, and says how many any solid block can replace", () => {
+    const rows = [row("brick", 1, "any"), row("stone", 2), row("piston", 2), row("stone", 11, "power"), row("stone", 3, "any")];
+    assert.deepEqual(blockList(rows).map((item) => [item.id, item.count, item.free, item.role]), [["stone", 16, 14, "power"], ["piston", 2, 0, undefined], ["brick", 1, 1, "any"]]);
+  });
+});
+
+describe("library sizes", () => {
+  it("falls back to the usual size and stays on the slider", () => {
+    assert.equal(LIBRARY_SIZES.grid.length, LIBRARY_SIZES.list.length);
+    for (const nothing of [undefined, null, "3", NaN]) assert.equal(librarySize(nothing), 2);
+    assert.equal(librarySize(-1), 0);
+    assert.equal(librarySize(99), LIBRARY_SIZES.grid.length - 1);
   });
 });

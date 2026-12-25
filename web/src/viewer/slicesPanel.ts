@@ -25,6 +25,8 @@ export type SlicesPanelHandle = {
   state: () => SliceState | null;
   /** Switch to the next axis: Y, X, Z. */
   toggleAxis: () => void;
+  /** Mark the layers a block is in, one on each axis; null for none. */
+  mark: (block: Record<SliceAxis, number> | null) => void;
   /** Show every layer again, on every axis. */
   showAll: () => void;
   dispose: () => void;
@@ -44,6 +46,7 @@ const AXIS_TITLES: Record<SliceAxis, string> = {
  */
 export function mountSlicesPanel(parent: HTMLElement, onChange: () => void): SlicesPanelHandle {
   let state: SliceState | null = null;
+  let marked: Record<SliceAxis, number> | null = null;
   let memory: SliceMemory = { y: [], x: [], z: [] };
   /** A layer shown alone by Alt+click, per axis, and the layers to go back to. */
   let solos: Partial<Record<SliceAxis, { index: number; before: boolean[] }>> = {};
@@ -104,6 +107,19 @@ export function mountSlicesPanel(parent: HTMLElement, onChange: () => void): Sli
       if (btn.textContent !== String(index)) btn.textContent = String(index);
     });
     syncSliceButtons();
+    syncMark();
+  }
+
+  /** Mark the selected block's layer on this axis, scrolling a long list to it. */
+  function syncMark(): void {
+    const index = state && marked ? marked[state.axis] : -1;
+    list.querySelectorAll<HTMLButtonElement>(".hud-slice").forEach((btn) => {
+      const holds = Number(btn.dataset.index) === index;
+      btn.classList.toggle("holds-block", holds);
+      if (!holds) return btn.removeAttribute("aria-description");
+      btn.setAttribute("aria-description", "The selected block is in this layer");
+      btn.scrollIntoView({ block: "nearest" });
+    });
   }
 
   function syncSliceButtons(): void {
@@ -216,6 +232,10 @@ export function mountSlicesPanel(parent: HTMLElement, onChange: () => void): Sli
       if (from !== null) animateResize(panel, from);
     },
     state: () => state,
+    mark(block) {
+      marked = block;
+      syncMark();
+    },
     toggleAxis() {
       if (state) setAxis(nextAxis(state.axis));
     },

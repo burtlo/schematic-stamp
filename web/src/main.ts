@@ -8,12 +8,14 @@ import { blockSettingLabels, contentsLines, settingsSummary, stateSettings, titl
 import { itemIdFromState } from "./schem/itemId";
 import { baseName, type McAssets } from "./schem/meshBuild";
 import { idxXyz, type SchematicVolume } from "./schem/parseSchem";
-import { pickVoxel } from "./viewer/blockPick";
+import { voxelWorldOrigin } from "./viewer/blockBounds";
+import { pickVoxel, type VoxelHit } from "./viewer/blockPick";
 import { createRulers } from "./viewer/rulers";
 import { createRedstoneLabels } from "./viewer/redstoneLabels";
 import { mountCameraToolbar } from "./viewer/cameraToolbar";
 import { createHoverOutline } from "./viewer/hoverOutline";
 import { cellXyz, createMarkOutline } from "./viewer/markOutline";
+import { onStillClick } from "./viewer/stillClick";
 import { ITEM_ICON_DISPLAY } from "./book/itemIcons";
 import { initScene, startLoop } from "./viewer/scene";
 import {
@@ -81,6 +83,8 @@ const markOutline = createMarkOutline(ctx.scene, ctx.renderer);
 /** Amber boxes on every block that needs a hand setting, while the Block setup tab is open. */
 const settingsOutline = createMarkOutline(ctx.scene, ctx.renderer, 0xffb347, 0.7, 9);
 let listView: ListView = "visibility";
+/** The block clicked in the view: it stays outlined and described, whatever the pointer passes over, until let go. */
+let heldBlock: { x: number; y: number; z: number } | null = null;
 bindSceneTheme(ctx.scene, ctx.ground);
 startLoop(ctx);
 
@@ -379,18 +383,16 @@ function blockInfoHtml(x: number, y: number, z: number, count = 1): string {
   const settings = stateSettings(state, itemName);
   const held = contentsLines(contents?.get(cell), itemName);
   const notes = (hud?.selected()?.blockNotes ?? []).filter((n) => n.x === x && n.y === y && n.z === z).map((n) => n.note);
-  const list = (title: string, lines: string[], empty?: string) =>
-    lines.length || empty
-      ? `<section><h3>${title}</h3>${lines.length ? `<ul>${lines.map((l) => `<li>${escHtml(l)}</li>`).join("")}</ul>` : `<p class="meta">${empty}</p>`}</section>`
-      : "";
+  const list = (title: string, lines: string[]) =>
+    lines.length ? `<section><h3>${title}</h3><ul>${lines.map((l) => `<li>${escHtml(l)}</li>`).join("")}</ul></section>` : "";
   const where =
     count > 1
       ? `<span><b>${count}</b> outlined in this build</span>`
-      : `<span>X <b>${x}</b></span><span>Y <b>${y}</b></span><span>Z <b>${z}</b></span>`;
+      : `<span>X <b>${x}</b></span><span>Y <b>${y}</b></span><span>Z <b>${z}</b></span>${heldBlock ? `<span class="info-held" title="Right-click, or click empty space, to let go">Selected</span>` : ""}`;
   return (
     `<div class="info-pos">${where}</div>` +
     `<div class="info-block"><canvas class="item-icon" data-item-icon="${escHtml(itemId)}" width="${ITEM_ICON_DISPLAY}" height="${ITEM_ICON_DISPLAY}"></canvas><div><b>${escHtml(itemName(itemId))}</b><code>${escHtml(state.replace(/^minecraft:/, ""))}</code></div></div>` +
-    list("Setup", settings, held.length ? undefined : "Default: nothing to set up") +
+    list("Setup", settings) +
     list("Holds", held) +
     list("Notes", notes)
   );
@@ -423,25 +425,46 @@ function onListView(view: ListView): void {
 function onRowHover(row: ListRowHover | null): void {
   const cells = row ? rowCells(row) : [];
   markOutline.set(cells, loaded?.volume ?? null, assetsReady?.assets ?? null, loaded?.mesh ?? null);
-  if (!cells.length || !loaded) return;
+  if (!cells.length || !loaded || heldBlock) return;
   const { width, length } = loaded.volume;
   hud?.showBlockInfo(blockInfoHtml(...cellXyz(cells[0], width, length), cells.length));
 }
 
+/** Select a block, or none. Its layers are marked, and zooming in brings it to the middle. */
+function holdBlock(block: { x: number; y: number; z: number } | null): void {
+  if (heldBlock && !block) hud?.showBlockInfo("");
+  heldBlock = block;
+  slices?.mark(block);
+  if (!block || !loaded) return camera.setFocus(null);
+  const [x, y, z] = voxelWorldOrigin(block.x, block.y, block.z, loaded.mesh);
+  camera.setFocus(new THREE.Vector3(x + 0.5, y + 0.5, z + 0.5));
+}
+
+/** Drop what the pointer was over; a selected block stays. */
 function clearHover(): void {
+  if (heldBlock && loaded) {
+    const { x, y, z } = heldBlock;
+    const { width, length, palette, blocks } = loaded.volume;
+    const state = palette[blocks[idxXyz(x, y, z, width, length)]];
+    if (!hiddenVoxel(x, y, z)) return showBlock({ x, y, z, state });
+    holdBlock(null);
+  }
   hud?.highlightMaterial(null);
   hoverOutline.set(null, null, null);
 }
 
-function onPointerMove(event: PointerEvent): void {
-  if (!loaded || !hud) {
-    clearHover();
-    return;
-  }
-  if (event.target !== ctx.renderer.domElement) {
-    clearHover();
-    return;
-  }
+/** Outline a block, mark its rows in the lists and describe it. */
+function showBlock(hit: VoxelHit): void {
+  if (!loaded || !hud) return;
+  const held = loaded.volume.contents?.get(idxXyz(hit.x, hit.y, hit.z, loaded.volume.width, loaded.volume.length));
+  hud.highlightMaterial(itemIdFromState(hit.state), blockSettingLabels(hit.state, held, itemName));
+  hoverOutline.set(hit, assetsReady?.assets ?? null, loaded.mesh, heldBlock !== null);
+  hud.showBlockInfo(blockInfoHtml(hit.x, hit.y, hit.z));
+}
+
+/** The block under the pointer, or null. */
+function blockAt(event: PointerEvent): VoxelHit | null {
+  if (!loaded) return null;
   const rect = ctx.renderer.domElement.getBoundingClientRect();
   ndc.set(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1);
   raycaster.setFromCamera(ndc, ctx.camera);
@@ -449,7 +472,7 @@ function onPointerMove(event: PointerEvent): void {
   const ox = raycaster.ray.origin.x + loaded.mesh.center[0];
   const oy = raycaster.ray.origin.y + loaded.mesh.min[1];
   const oz = raycaster.ray.origin.z + loaded.mesh.center[2];
-  const hit = pickVoxel(
+  return pickVoxel(
     loaded.volume,
     empty,
     ox,
@@ -460,15 +483,29 @@ function onPointerMove(event: PointerEvent): void {
     raycaster.ray.direction.z,
     hiddenVoxel,
   );
-  if (!hit) {
-    clearHover();
-    return;
-  }
-  const itemId = itemIdFromState(hit.state);
-  const held = loaded.volume.contents?.get(idxXyz(hit.x, hit.y, hit.z, loaded.volume.width, loaded.volume.length));
-  hud.highlightMaterial(itemId, blockSettingLabels(hit.state, held, itemName));
-  hoverOutline.set(hit, assetsReady?.assets ?? null, loaded.mesh);
-  hud.showBlockInfo(blockInfoHtml(hit.x, hit.y, hit.z));
+}
+
+function onPointerMove(event: PointerEvent): void {
+  if (heldBlock) return;
+  const hit = blockAt(event);
+  if (hit) showBlock(hit);
+  else clearHover();
+}
+
+/** A click holds the block under it, or lets go over empty space; a right-click always lets go. */
+function onViewClick(event: PointerEvent, button: "main" | "second"): void {
+  const hit = blockAt(event);
+  const next = button === "main" ? hit : null;
+  if (!next && !heldBlock) return;
+  holdBlock(next);
+  if (hit) showBlock(hit);
+  else clearHover();
+}
+
+function letGo(): void {
+  if (!heldBlock) return;
+  holdBlock(null);
+  clearHover();
 }
 
 async function viewStamp(stamp: Stamp): Promise<void> {
@@ -488,6 +525,7 @@ async function viewStamp(stamp: Stamp): Promise<void> {
       return;
     }
     disposeSchematic(ctx.scene, loaded);
+    holdBlock(null);
     clearHover();
     loaded = next;
     ({ sources, swaps } = drawn!);
@@ -547,6 +585,8 @@ function mountShortcutsAndExtras(): void {
     { group: "Stamps", keys: ["F"], match: ["f"], label: "Star or unstar the open stamp", run: () => hud?.toggleStar() },
     { group: "Stamps", keys: ["C"], match: ["c"], label: "Put the open stamp in a collection", run: () => hud?.toggleCollections() },
     { group: "Stamps", keys: ["O"], match: ["o"], label: "Browse full screen, a page at a time", run: () => hud?.openBook() },
+    { group: "Blocks", keys: ["Click"], match: [], label: "Select a block in the view, so pointing at others changes nothing; zooming in centers it", run: () => {} },
+    { group: "Blocks", keys: ["Right-click"], match: [], label: "Let go of it (or click empty space)", run: () => {} },
     { group: "Visibility", keys: ["V"], match: ["v"], label: "Switch layers between Y, X and Z", run: () => slices?.toggleAxis() },
     { group: "Visibility", keys: ["0"], match: ["0"], label: "Show every layer and block again", run: showEverything },
     { group: "Visibility", keys: ["X"], match: ["x"], label: "Swap mode: click a block in the lists to show another in its place", run: () => hud?.toggleSwapMode() },
@@ -558,7 +598,7 @@ function mountShortcutsAndExtras(): void {
     { group: "Look", keys: ["T"], match: ["t"], label: "Switch light / dark mode", run: toggleTheme },
     { group: "Look", keys: ["?"], match: ["?"], label: "Show these shortcuts", run: () => help.toggle() },
     { group: "Look", keys: ["I"], match: ["i"], label: "About & credits", run: () => about.toggle() },
-    { group: "Look", keys: ["Esc"], match: ["Escape"], label: "Close this panel, or leave the search box", run: () => closeOpenDialog() },
+    { group: "Look", keys: ["Esc"], match: ["Escape"], label: "Close this panel, leave the search box, or let go of the selected block", run: () => closeOpenDialog() || letGo() },
   ];
   const help = mountHotkeyHelp(bindings);
   const about = mountAbout();
@@ -611,6 +651,7 @@ async function main(): Promise<void> {
   slices = mountSlicesPanel(visibilityTab, scheduleSliceRebuild);
   mountShortcutsAndExtras();
   ctx.renderer.domElement.addEventListener("pointermove", onPointerMove);
+  onStillClick(ctx.renderer.domElement, onViewClick);
   document.addEventListener("pointermove", (event) => {
     if (event.target !== ctx.renderer.domElement) {
       clearHover();

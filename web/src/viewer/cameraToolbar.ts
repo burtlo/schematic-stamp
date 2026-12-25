@@ -7,6 +7,8 @@ import type { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js
 import { icon, type IconName } from "../icons/icons";
 
 const TWEEN_MS = 350;
+/** How much faster than the zoom the focus closes in on the middle: at twice as close, 1/16 of the way is left. */
+const CENTERING = 4;
 const PHI_MIN = 0.01;
 const PHI_MAX = Math.PI - 0.01;
 const ZOOM_SCALE: [number, number, number, number] = [0.55, 0.8, 1.15, 1.65];
@@ -22,6 +24,8 @@ export type CameraHandle = {
    */
   setSubject: (center: THREE.Vector3, extent: number) => void;
   recenter: () => void;
+  /** While set, zooming in also brings this point to the middle of the view. Null zooms on the middle as it is. */
+  setFocus: (point: THREE.Vector3 | null) => void;
   /** Run a toolbar camera move, as its button or hotkey would. */
   act: (action: CameraAction) => void;
   toggleRulers: () => void;
@@ -66,6 +70,8 @@ export function mountCameraToolbar(
   let tweening = false;
   let fitRadius = 18;
   let fitTarget = new THREE.Vector3(0, 2, 0);
+  let focus: THREE.Vector3 | null = null;
+  let distance = camera.position.distanceTo(controls.target);
 
   root.innerHTML = `
     <div class="camera-toolbar" role="group" aria-label="Camera controls">
@@ -88,14 +94,17 @@ export function mountCameraToolbar(
     controls.update();
   }
 
-  function tweenTo(end: SphericalState): void {
+  function tweenTo(end: SphericalState, target: THREE.Vector3 | null = null): void {
     if (tweening) return;
     const start = currentSpherical();
+    const from = controls.target.clone();
+    const to = target?.clone() ?? null;
     tweening = true;
     const started = performance.now();
     const tick = () => {
       const t = Math.min((performance.now() - started) / TWEEN_MS, 1);
       const eased = easeOutBack(t);
+      if (to) controls.target.lerpVectors(from, to, THREE.MathUtils.smoothstep(t, 0, 1));
       const s = new THREE.Spherical(
         THREE.MathUtils.lerp(start.radius, end.radius, eased),
         THREE.MathUtils.lerp(start.phi, end.phi, eased),
@@ -107,6 +116,24 @@ export function mountCameraToolbar(
     };
     requestAnimationFrame(tick);
   }
+
+  /** Slide the view part of the way to the focus, without turning it or changing the distance. */
+  function towardFocus(part: number): void {
+    if (!focus) return;
+    const step = focus.clone().sub(controls.target).multiplyScalar(part);
+    controls.target.add(step);
+    camera.position.add(step);
+  }
+  // Wheel and pinch: the closer the zoom, the nearer the focus gets to the middle.
+  controls.addEventListener("change", () => {
+    const before = distance;
+    distance = camera.position.distanceTo(controls.target);
+    if (!tweening && distance < before * 0.9999) towardFocus(1 - (distance / before) ** CENTERING);
+  });
+  // As close as it goes: zooming in further still brings the focus to the middle.
+  controls.domElement?.addEventListener("wheel", (event) => {
+    if ((event as WheelEvent).deltaY < 0 && distance <= controls.minDistance * 1.001) towardFocus(0.2);
+  }, { passive: true });
 
   function zoomLevel(radius: number): number {
     const scaled = ZOOM_SCALE.map((m) => m * fitRadius);
@@ -176,7 +203,8 @@ export function mountCameraToolbar(
     if (action === "down") tweenTo({ radius: s.radius, phi: Math.min(PHI_MAX, s.phi + deg(30)), theta: s.theta });
     if (action === "in") {
       const next = Math.max(0, zoomLevel(s.radius) - 1);
-      tweenTo({ radius: ZOOM_SCALE[next] * fitRadius, phi: s.phi, theta: s.theta });
+      // Already closer than the nearest step: stay there rather than back off.
+      tweenTo({ radius: Math.min(s.radius, ZOOM_SCALE[next] * fitRadius), phi: s.phi, theta: s.theta }, focus);
     }
     if (action === "out") {
       const next = Math.min(3, zoomLevel(s.radius) + 1);
@@ -205,6 +233,7 @@ export function mountCameraToolbar(
     },
     setSubject,
     recenter,
+    setFocus: (point) => (focus = point),
     act,
     toggleRulers: () => setRulersOn(!rulersOn),
     toggleNumbers: () => setNumbersOn(!numbersOn),

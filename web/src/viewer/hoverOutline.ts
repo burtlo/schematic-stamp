@@ -19,7 +19,8 @@ const SHAPE_SCALE = 1.02;
 const BOUNDS_PAD = 0.04;
 
 export type HoverOutline = {
-  set(hit: VoxelHit | null, assets: McAssets | null, mesh: MeshArrays | null): void;
+  /** `held` draws it bolder: a block selected with a click. */
+  set(hit: VoxelHit | null, assets: McAssets | null, mesh: MeshArrays | null, held?: boolean): void;
   dispose(): void;
 };
 
@@ -75,13 +76,16 @@ export function createHoverOutline(scene: THREE.Scene, renderer: THREE.WebGLRend
   window.addEventListener("resize", syncResolution);
 
   return {
-    set(hit, assets, mesh) {
+    set(hit, assets, mesh, held = false) {
       if (!hit || !mesh) {
         lastKey = "";
         lastState = "";
         group.visible = false;
         return;
       }
+      shape.material.linewidth = held ? 4 : 2.25;
+      bounds.material.linewidth = held ? 2.5 : 1.5;
+      bounds.material.opacity = held ? 0.9 : 0.45;
       const key = `${hit.x},${hit.y},${hit.z}|${hit.state}`;
       if (key === lastKey) return;
       lastKey = key;

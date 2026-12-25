@@ -13,6 +13,8 @@ export type VirtualGrid = {
   refresh: () => void;
   /** Scroll so item `index` is visible, then render. */
   reveal: (index: number) => void;
+  /** Make a change to the tile size, keeping `index` (or, if it is out of view, the first tile showing) where it is. */
+  rescale: (change: () => void, index?: number) => void;
   /** First/last item index currently in the DOM. */
   range: () => [number, number];
 };
@@ -117,6 +119,25 @@ export function createVirtualGrid(
       if (top < scroller.scrollTop) scroller.scrollTop = top;
       else if (top + rowHeight > scroller.scrollTop + scroller.clientHeight) {
         scroller.scrollTop = top + rowHeight - scroller.clientHeight;
+      }
+      render(true);
+    },
+    rescale(change, index = -1) {
+      const before = metrics();
+      const topOf = (i: number, at: typeof before) => at.offset + Math.floor(i / at.columns) * at.rowHeight;
+      const from = scroller.scrollTop;
+      const inView = index >= 0 && index < count
+        && topOf(index, before) + before.rowHeight > from && topOf(index, before) < from + scroller.clientHeight;
+      const first = Math.max(0, Math.floor((from - before.offset) / before.rowHeight)) * before.columns;
+      const kept = inView ? index : first;
+      const down = topOf(kept, before) - from;
+      change();
+      const after = metrics();
+      // Room for the new scroll position before the tiles are redrawn; render() sets the real padding.
+      grid.style.paddingBottom = `${Math.ceil(count / after.columns) * after.rowHeight}px`;
+      if (from > 0) {
+        const room = Math.max(0, scroller.clientHeight - after.rowHeight);
+        scroller.scrollTop = topOf(kept, after) - Math.min(down, room);
       }
       render(true);
     },
