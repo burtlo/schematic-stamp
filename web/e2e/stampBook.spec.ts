@@ -486,7 +486,7 @@ test("visibility: Alt+click shows only one block or layer; a blank view offers e
 
 test("visibility: the gallery shows the blocks alone in even columns, hides them too, and is remembered", async ({ page }) => {
   await openLoaded(page, `/#/redstone/${andGate.id}`);
-  await page.locator('[data-blocks-layout="gallery"]').click();
+  await page.locator('#hud-visibility [data-blocks-layout="gallery"]').click();
   const list = page.locator("#hud-visible-list");
   await expect(list).toHaveClass(/gallery/);
   await expect(list.locator(".item-name").first()).toBeHidden();
@@ -502,7 +502,7 @@ test("visibility: the gallery shows the blocks alone in even columns, hides them
   await page.reload();
   await expect(list).toHaveClass(/gallery/);
   await expect(list.locator("li").first()).toBeVisible({ timeout: 20_000 });
-  await page.locator('[data-blocks-layout="list"]').click();
+  await page.locator('#hud-visibility [data-blocks-layout="list"]').click();
   await expect(list.locator(".item-name").first()).toBeVisible();
 });
 
@@ -613,6 +613,20 @@ test("design: mix a palette into a block, change its pattern, save it, take it o
 
   await page.locator('[data-list="design"]').click();
   await expect(page.locator(".design-pattern")).toBeHidden();
+  // The blocks are listed as in Visibility: even rows, or the gallery, whichever was chosen there.
+  const rows = page.locator("#hud-design-blocks li");
+  const heights = await rows.evaluateAll((all) => all.map((row) => Math.round(row.getBoundingClientRect().height)));
+  expect(new Set(heights).size).toBe(1);
+  await page.locator('#hud-design [data-blocks-layout="gallery"]').click();
+  await expect(page.locator("#hud-visible-list")).toHaveClass(/gallery/);
+  await expect(rows.first().locator(".item-name")).toBeHidden();
+  await page.locator('#hud-design [data-blocks-layout="list"]').click();
+  await expect(rows.first()).toHaveAttribute("aria-checked", "true");
+  if ((await rows.count()) > 1) {
+    await rows.nth(1).press("Enter");
+    await expect(rows.nth(1)).toHaveAttribute("aria-checked", "true");
+    await rows.first().click();
+  }
   const palette = page.locator("[data-palette]").first();
   await palette.click();
   await expect(palette).toHaveAttribute("aria-pressed", "true");

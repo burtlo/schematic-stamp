@@ -328,27 +328,27 @@ body {
   color: var(--gold);
 }
 #hud-hidden-elsewhere { margin-bottom: 0.25rem; }
-#hud-visible-list { user-select: none; }
-#hud-visible-list li { gap: 0.6rem; margin: 0.1rem 0; padding: 0.2rem 0.4rem 0.2rem 0.25rem; cursor: pointer; }
-#hud-visible-list li:hover { background: rgba(var(--fg-rgb), 0.07); }
-#hud-visible-list li.hovered { background: rgba(var(--accent-rgb), 0.2); }
-#hud-visible-list .item-icon { flex-basis: 32px; width: 32px !important; height: 32px !important; min-width: 32px; min-height: 32px; }
-#hud-visible-list .item-name, #hud-visible-list .count { font-size: 15px; }
+:is(#hud-visible-list, #hud-design-blocks) { user-select: none; }
+:is(#hud-visible-list, #hud-design-blocks) li { gap: 0.6rem; margin: 0.1rem 0; padding: 0.2rem 0.4rem 0.2rem 0.25rem; cursor: pointer; }
+:is(#hud-visible-list, #hud-design-blocks) li:hover { background: rgba(var(--fg-rgb), 0.07); }
+:is(#hud-visible-list, #hud-design-blocks) li.hovered { background: rgba(var(--accent-rgb), 0.2); }
+:is(#hud-visible-list, #hud-design-blocks) .item-icon { flex-basis: 32px; width: 32px !important; height: 32px !important; min-width: 32px; min-height: 32px; }
+:is(#hud-visible-list, #hud-design-blocks) .item-name, :is(#hud-visible-list, #hud-design-blocks) .count { font-size: 15px; }
 #hud-visible-list .eye { display: flex; margin-left: auto; color: var(--gold); }
 #hud-visible-list li:not(.off) .eye svg:last-child,
 #hud-visible-list li.off .eye svg:first-child { display: none; }
 #hud-visible-list li.off .eye { color: var(--muted); }
 #hud-visible-list li.off > :not(.eye) { opacity: 0.45; }
-.hud-blocks .hud-slice-axis-btn { display: grid; place-items: center; }
+.hud-blocks .hud-slice-axis-btn, .hud-design .hud-slice-axis-btn { display: grid; place-items: center; }
 /* Gallery: only the blocks, in as many even columns as the panel fits; hidden ones carry a crossed-out eye. */
-#hud-visible-list.gallery {
+:is(#hud-visible-list, #hud-design-blocks).gallery {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(3.4rem, 1fr));
   align-content: start;
   gap: 0.35rem;
   padding: 2px;
 }
-#hud-visible-list.gallery li {
+:is(#hud-visible-list, #hud-design-blocks).gallery li {
   position: relative;
   margin: 0;
   padding: 0.2rem;
@@ -357,11 +357,11 @@ body {
   border-radius: 8px;
   background: var(--icon-bg);
 }
-#hud-visible-list.gallery li:hover, #hud-visible-list.gallery li.hovered { border-color: var(--gold); }
+:is(#hud-visible-list, #hud-design-blocks).gallery li:hover, :is(#hud-visible-list, #hud-design-blocks).gallery li.hovered { border-color: var(--gold); }
 #hud-visible-list.gallery li.off { border-style: dashed; background: transparent; }
-#hud-visible-list.gallery .item-icon { width: 100% !important; height: 100% !important; max-width: none; max-height: none; min-width: 0; min-height: 0; flex: 1; background-color: transparent; }
+:is(#hud-visible-list, #hud-design-blocks).gallery .item-icon { width: 100% !important; height: 100% !important; max-width: none; max-height: none; min-width: 0; min-height: 0; flex: 1; background-color: transparent; }
 #hud-visible-list.gallery li.off .item-icon { opacity: 0.25; }
-#hud-visible-list.gallery .count, #hud-visible-list.gallery .item-name, #hud-visible-list.gallery li:not(.off) .eye { display: none; }
+:is(#hud-visible-list, #hud-design-blocks).gallery :is(.count, .item-name), #hud-visible-list.gallery li:not(.off) .eye { display: none; }
 #hud-visible-list.gallery li.off .eye { position: absolute; inset: 0; align-items: center; justify-content: center; margin: 0; color: var(--text); }
 .hud-slices-title { margin-right: auto; }
 /* Y / X / Z: a small segmented switch beside the heading. */
@@ -2020,7 +2020,7 @@ button.save-as { padding: 0.15rem 0.6rem; font-size: 0.8rem; white-space: nowrap
 .design-scroll { flex: 1 1 auto; min-width: 0; overflow-y: auto; display: grid; gap: 0.8rem; align-content: start; padding-bottom: 0.5rem; }
 .hud-design h3 { display: flex; align-items: center; justify-content: space-between; margin: 0.2rem 0 0.4rem; min-height: 1.7rem; font-size: 0.85rem; letter-spacing: 0.05em; text-transform: uppercase; color: var(--gold); }
 .hud-design .meta { margin: 0.3rem 0 0; }
-.hud-design button {
+.hud-design button:where(:not(.hud-slice-axis-btn)) {
   font: inherit;
   color: var(--text);
   background: rgba(var(--fg-rgb), 0.06);
@@ -2028,14 +2028,16 @@ button.save-as { padding: 0.15rem 0.6rem; font-size: 0.8rem; white-space: nowrap
   border-radius: 8px;
   cursor: pointer;
 }
-.hud-design button:hover, .hud-design button:focus-visible { border-color: var(--gold); }
-.hud-design button[aria-pressed="true"] { border-color: var(--gold); background: rgba(var(--accent-rgb), 0.18); }
-.hud-design .item-sprite, .hud-design .item-icon { background-color: transparent; }
-.design-blocks { display: flex; flex-wrap: wrap; gap: 0.3rem; max-height: 6.6rem; overflow-y: auto; }
-.design-blocks button { position: relative; display: inline-flex; align-items: center; gap: 0.3rem; padding: 0.1rem 0.5rem 0.1rem 0.2rem; font-size: 0.78rem; }
-.design-blocks small { color: var(--muted); }
-.design-blocks .item-icon, .design-icons .item-icon, .design-row .item-icon { width: 24px !important; height: 24px !important; min-width: 24px; min-height: 24px; flex: 0 0 24px; }
-.design-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--gold); }
+.hud-design button:where(:not(.hud-slice-axis-btn)):hover, .hud-design button:where(:not(.hud-slice-axis-btn)):focus-visible { border-color: var(--gold); }
+.hud-design button:where(:not(.hud-slice-axis-btn))[aria-pressed="true"] { border-color: var(--gold); background: rgba(var(--accent-rgb), 0.18); }
+.hud-design button .item-icon, .design-row .item-icon { background-color: transparent; }
+/* The same rows and gallery as Visibility, a few at a time so the palettes stay in reach. */
+#hud-design-blocks { max-height: 13.5rem; margin-right: 0; padding-right: 0.3rem; }
+#hud-design-blocks li.picked { background: rgba(var(--accent-rgb), 0.18); box-shadow: inset 0 0 0 1px var(--gold); }
+#hud-design-blocks li:focus-visible { outline: 2px solid var(--gold); outline-offset: -2px; }
+.design-mark { margin-left: auto; font-size: 0.75rem; color: var(--gold); }
+#hud-design-blocks.gallery .design-mark { position: absolute; top: 4px; right: 4px; width: 8px; height: 8px; border-radius: 50%; background: var(--gold); overflow: hidden; text-indent: 1rem; }
+.design-icons .item-icon, .design-row .item-icon { width: 24px !important; height: 24px !important; min-width: 24px; min-height: 24px; flex: 0 0 24px; }
 .design-palettes { display: grid; grid-template-columns: repeat(auto-fill, minmax(7.2rem, 1fr)); gap: 0.35rem; }
 .design-palettes button { display: grid; justify-items: center; gap: 0.1rem; padding: 0.3rem 0.2rem; font-size: 0.75rem; }
 .design-icons { display: flex; }

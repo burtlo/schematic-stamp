@@ -40,6 +40,11 @@ const BLOCK_INFO_HINT = `<p class="meta">Hover a block in the view, or a row in 
 
 /** At the top of each list of blocks. */
 const swapButton = `<button type="button" class="swap-mode" data-swap-mode aria-pressed="false" title="Swap blocks for others (X)">${icon("swap", 15)}<span>Swap</span></button>`;
+/** Switches every list of blocks between rows and pictures. */
+const layoutButtons = `<span class="hud-slice-axis" role="group" aria-label="Show blocks as">
+  <button type="button" class="hud-slice-axis-btn" data-blocks-layout="list" title="List with names and counts">${icon("list", 15)}</button>
+  <button type="button" class="hud-slice-axis-btn" data-blocks-layout="gallery" title="Gallery: just the blocks">${icon("grid", 15)}</button>
+</span>`;
 const swapHint = `<p class="meta swap-hint">Click ${icon("swap", 14)} on a block to show another in its place.</p>`;
 
 /** What a row says when any solid block can stand in for it, as in redstone stamps. */
@@ -963,7 +968,7 @@ export function mountStampHud(
   }
 
   function setBlocksLayout(layout: string): void {
-    root.querySelector("#hud-visible-list")!.classList.toggle("gallery", layout === "gallery");
+    root.querySelectorAll("#hud-visible-list, #hud-design-blocks").forEach((list) => list.classList.toggle("gallery", layout === "gallery"));
     root.querySelectorAll<HTMLButtonElement>("[data-blocks-layout]").forEach((btn) => {
       const on = btn.dataset.blocksLayout === layout;
       btn.classList.toggle("active", on);
@@ -1130,9 +1135,10 @@ export function mountStampHud(
 
   /** Mark the rows of the block shown; `reveal` scrolls to them, only when it changes, so redrawing never moves the list. */
   function applyMaterialHover(reveal = false): void {
-    root.querySelectorAll("#hud-visible-list li.hovered, #hud-materials-list li.hovered, #hud-settings-list li.hovered").forEach((row) => row.classList.remove("hovered"));
+    root.querySelectorAll("#hud-visible-list li.hovered, #hud-design-blocks li.hovered, #hud-materials-list li.hovered, #hud-settings-list li.hovered").forEach((row) => row.classList.remove("hovered"));
     const marks = [
       hoveredItemId && root.querySelector<HTMLElement>(`#hud-visible-list li[data-block="${CSS.escape(hoveredItemId)}"]`),
+      hoveredItemId && root.querySelector<HTMLElement>(`#hud-design-blocks li[data-shown="${CSS.escape(hoveredItemId)}"]`),
       hoveredItemId && root.querySelector<HTMLElement>(`#hud-materials-list li[data-item="${CSS.escape(hoveredItemId)}"]`),
       ...hoveredSettings.map((label) => root.querySelector<HTMLElement>(`#hud-settings-list li[data-setting="${CSS.escape(label)}"]`)),
     ];
@@ -1574,10 +1580,7 @@ export function mountStampHud(
         <section class="hud-blocks" aria-label="Blocks">
           <h3><span class="hud-slices-title">Blocks</span>
             ${swapButton}
-            <span class="hud-slice-axis" role="group" aria-label="Show blocks as">
-              <button type="button" class="hud-slice-axis-btn" data-blocks-layout="list" title="List with names and counts">${icon("list", 15)}</button>
-              <button type="button" class="hud-slice-axis-btn" data-blocks-layout="gallery" title="Gallery: just the blocks">${icon("grid", 15)}</button>
-            </span>
+            ${layoutButtons}
             <button type="button" class="hud-slice-all" id="hud-blocks-all" title="Show every kind of block again">All</button>
           </h3>
           ${swapHint}
@@ -1612,6 +1615,7 @@ export function mountStampHud(
   });
   const designPanel = mountDesignPanel(root.querySelector("#hud-design")!, {
     iconHtml: (id) => itemSpriteHtml(itemAtlas, id),
+    layoutButtons,
     onTexture: (id, texture) => swapping.texture(id, texture),
   });
   /** Kept to draw again once the block pictures arrive. */
@@ -1748,9 +1752,9 @@ export function mountStampHud(
     onRowHover(row);
   };
   listsPanel.addEventListener("pointerover", (event) => {
-    const li = (event.target as HTMLElement).closest<HTMLElement>("li[data-item], li[data-block], li[data-setting]");
+    const li = (event.target as HTMLElement).closest<HTMLElement>("li[data-item], li[data-block], li[data-shown], li[data-setting]");
     if (!li) return emitRow(null);
-    const itemId = li.dataset.item ?? li.dataset.block;
+    const itemId = li.dataset.item ?? li.dataset.block ?? li.dataset.shown;
     if (itemId) emitRow({ kind: "material", itemId });
     else emitRow({ kind: "setting", label: li.dataset.setting! });
   });

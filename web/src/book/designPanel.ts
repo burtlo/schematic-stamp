@@ -30,6 +30,8 @@ export type DesignPanel = {
 
 export type DesignPanelOptions = {
   iconHtml: (blockId: string) => string;
+  /** The list or gallery switch, shared with the Visibility tab. */
+  layoutButtons: string;
   /** Mix blocks into one of the stamp's own, or stop with null. */
   onTexture: (id: string, texture: Texture | null) => void;
 };
@@ -42,12 +44,12 @@ const MAX_WEIGHT = 10;
 const FEW = 4;
 
 /** The Design tab: choose a block, a palette to mix into it and the pattern that places it. */
-export function mountDesignPanel(root: HTMLElement, { iconHtml, onTexture }: DesignPanelOptions): DesignPanel {
+export function mountDesignPanel(root: HTMLElement, { iconHtml, layoutButtons, onTexture }: DesignPanelOptions): DesignPanel {
   root.innerHTML = `
     <div class="design-scroll">
       <section aria-label="Block to texture">
-        <h3>Block to texture</h3>
-        <div class="design-blocks" role="group" aria-label="Block to texture"></div>
+        <h3><span class="hud-slices-title">Block to texture</span>${layoutButtons}</h3>
+        <ol id="hud-design-blocks" role="radiogroup" aria-label="Block to texture"></ol>
         <p class="meta design-hint">Or click one in the 3D view.</p>
       </section>
       <section class="design-palette" aria-label="Palette">
@@ -91,9 +93,9 @@ export function mountDesignPanel(root: HTMLElement, { iconHtml, onTexture }: Des
 
   function renderBlocks(): void {
     const own = item();
-    $(".design-blocks").innerHTML = (info?.items ?? [])
+    $("#hud-design-blocks").innerHTML = (info?.items ?? [])
       .map(({ id, shown, count, texture }) =>
-        `<button type="button" data-design-block="${esc(id)}" aria-pressed="${id === own?.id}" title="${esc(shown.name)}: ${count} in this build${texture ? ", textured" : ""}">${iconHtml(shown.id)}<span>${esc(shown.name)}</span><small>${count}</small>${texture ? `<i class="design-dot" aria-label="textured"></i>` : ""}</button>`)
+        `<li class="${id === own?.id ? "picked" : ""}" data-design-block="${esc(id)}" data-shown="${esc(shown.id)}" role="radio" tabindex="0" aria-checked="${id === own?.id}" aria-label="${esc(shown.name)}" title="${esc(shown.name)}, ${count}${texture ? ", textured" : ""}">${iconHtml(shown.id)}<span class="count">${count}</span><span class="item-name">${esc(shown.name)}</span>${texture ? `<span class="design-mark">textured</span>` : ""}</li>`)
       .join("");
   }
 
@@ -212,11 +214,11 @@ export function mountDesignPanel(root: HTMLElement, { iconHtml, onTexture }: Des
     source = id;
     openFind(false);
     render();
-    root.querySelector('[data-design-block][aria-pressed="true"]')?.scrollIntoView({ block: "nearest" });
+    root.querySelector('[data-design-block].picked')?.scrollIntoView({ block: "nearest" });
   }
 
   root.addEventListener("click", (event) => {
-    const button = (event.target as HTMLElement).closest("button");
+    const button = (event.target as HTMLElement).closest<HTMLElement>("button, li");
     const own = item();
     if (!button || !own) return;
     const { designBlock, palette, pattern, drop, add } = button.dataset;
@@ -235,6 +237,12 @@ export function mountDesignPanel(root: HTMLElement, { iconHtml, onTexture }: Des
     }
     else if (button.matches(".design-shuffle")) set({ seed: texture.seed + 1 });
     else if (button.matches(".design-remove")) onTexture(own.id, null);
+  });
+  $("#hud-design-blocks").addEventListener("keydown", (event) => {
+    const row = (event.target as HTMLElement).closest<HTMLElement>("li");
+    if (!row || (event.key !== " " && event.key !== "Enter")) return;
+    event.preventDefault();
+    choose(row.dataset.designBlock!);
   });
   root.addEventListener("input", (event) => {
     const input = event.target as HTMLInputElement;
