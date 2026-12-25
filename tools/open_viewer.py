@@ -9,13 +9,16 @@ pages when the catalog changes. The inbox watcher (tools/watch_stamps.py) runs a
 from __future__ import annotations
 
 import json
+import mimetypes
 import os
+import shutil
 import subprocess
 import sys
 import threading
 import webbrowser
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import unquote, urlsplit
 
 REPO = Path(__file__).resolve().parents[1]
 ROOT = REPO / "web" / "dist"
@@ -57,7 +60,30 @@ class Viewer(SimpleHTTPRequestHandler):
             return self.events()
         if self.path.startswith("/import/info"):
             return self.info()
+        if urlsplit(self.path).path.startswith("/library/"):
+            return self.library_file()
         return super().do_GET()
+
+    def library_file(self):
+        """Serve local library assets from generated output or their source folders."""
+        relative = Path(unquote(urlsplit(self.path).path).removeprefix("/library/"))
+        if not relative.parts or relative.is_absolute():
+            return self.send_error(404)
+
+        for directory in (REPO / "build" / "library", REPO / "library"):
+            base = directory.resolve()
+            file = (base / relative).resolve()
+            if not file.is_relative_to(base) or not file.is_file():
+                continue
+            self.send_response(200)
+            self.send_header("Content-Type", mimetypes.guess_type(file.name)[0] or "application/octet-stream")
+            self.send_header("Content-Length", str(file.stat().st_size))
+            self.send_header("Cache-Control", "no-cache")
+            self.end_headers()
+            with file.open("rb") as source:
+                shutil.copyfileobj(source, self.wfile)
+            return
+        return self.send_error(404)
 
     def info(self):
         """The inbox folder for a category, made if needed."""
