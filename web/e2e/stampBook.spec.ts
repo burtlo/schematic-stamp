@@ -125,7 +125,7 @@ test("builds multiply counts; ticks persist and clear", async ({ page }) => {
 });
 
 test("block setup tab lists blocks to set by hand and ticks them", async ({ page }) => {
-  const withSettings = redstone.find((s) => s.id === "redstone-brewer-chest") ?? andGate;
+  const withSettings = redstone.find((s) => s.id === "redstone-brewer-chest") ?? redstone.find((s) => s.id === "redstone-clock-face-12") ?? andGate;
   await page.goto(`/#/redstone/${withSettings.id}`);
   await expect(page.locator("#status:not([data-busy])")).toHaveText("", { timeout: 20_000 });
   await page.locator('[data-list="settings"]').click();
@@ -133,13 +133,39 @@ test("block setup tab lists blocks to set by hand and ticks them", async ({ page
   const rows = page.locator("#hud-settings-list li[data-setting]");
   await expect(rows.first()).toBeVisible();
   const n = await rows.count();
-  await expect(page.locator('[data-list="settings"] .tab-count')).not.toHaveText("");
+  await expect(page.locator('[data-list="settings"]')).toHaveText("Block setup");
   await expect(page.locator("#hud-list-tools")).toContainText(`0 of ${n} set`);
   await rows.first().click();
   await expect(page.locator("#hud-list-tools")).toContainText(`1 of ${n} set`);
   await page.locator('[data-list="shopping"]').click();
   await expect(page.locator("#hud-materials-list")).toBeVisible();
   await expect(page.locator("#hud-settings-list")).toBeHidden();
+});
+
+test("pointing at rows never moves the end of the list", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 640 });
+  await openLoaded(page, `/#/redstone/${andGate.id}`);
+  const list = page.locator("#hud-visible-list");
+  const room = () => list.evaluate((el) => [el.clientHeight, el.scrollHeight - el.clientHeight]);
+  await expect(page.locator("#hud-info")).toBeVisible();
+  await page.waitForTimeout(500);
+  const before = await room();
+  for (const row of await list.locator("li").all()) {
+    await row.hover();
+    await expect(page.locator("#hud-info-body .info-block")).toBeVisible();
+    await page.waitForTimeout(250);
+    expect(await room()).toEqual(before);
+  }
+});
+
+test("list: other builds get one plain list, and no Block setup tab without anything to set up", async ({ page }) => {
+  const plain = catalog.stamps.find((s) => s.id === "others-hot-spring");
+  test.skip(!plain, "needs the Hot Spring stamp");
+  await openLoaded(page, `/#/others/${plain!.id}`);
+  await page.locator('[data-list="shopping"]').click();
+  await expect(page.locator("#hud-materials-list li[data-item]").first()).toBeVisible();
+  await expect(page.locator("#hud-materials-list .role-head")).toHaveCount(0);
+  await expect(page.locator('[data-list="settings"]')).toBeHidden();
 });
 
 test("the 3D view draws the selected stamp", async ({ page }) => {
@@ -259,7 +285,7 @@ test("visibility: hidden blocks and layers stay hidden in the next stamp, and re
   await expect(torch).toHaveAttribute("aria-checked", "false");
   await page.locator('#hud-slice-list .hud-slice[data-index="1"]').click();
   // The count updates with the redraw, so both changes are in the mesh once it says 2.
-  await expect(page.locator('[data-list="visibility"] .tab-count')).toHaveText("2 off");
+  await expect(page.locator('[data-list="visibility"] .tab-off')).toHaveText("2");
   const kept = await snapshot(page);
   expect(kept.vertices).toBeLessThan(full.vertices);
   expect(kept.hiddenBlocks).toEqual(["minecraft:redstone_torch"]);
@@ -360,8 +386,8 @@ test("rulers: G or the button draws them around the build, and they stay on afte
 
 /** Swap the first solid block of the open stamp, leaving Swap mode on. */
 async function swapSolid(page: Page, query: string): Promise<void> {
-  await page.locator("#hud-swap-mode").click();
-  await expect(page.locator("#hud-swap-mode")).toHaveAttribute("aria-pressed", "true");
+  await page.locator("#hud-visibility [data-swap-mode]").click();
+  await expect(page.locator("#hud-visibility [data-swap-mode]")).toHaveAttribute("aria-pressed", "true");
   await page.locator("#hud-visible-list li").last().click();
   await page.locator(".swap-search").fill(query);
   await page.locator(".swap-search").press("Enter");
@@ -374,7 +400,7 @@ test("swap mode: swap a block from either list, carry it to the next stamp, save
   // A copy saved from another stamp keeps its own blocks, so it would not take the swap.
   const next = redstone.find((s) => s.id === "redstone-or-gate") ?? redstone.find((s) => s.id !== andGate.id && !s.madeFrom)!;
   const swaps = () => page.evaluate(() => Object.values((window as unknown as { __stampDebug: { snapshot(): { swaps: Record<string, string> } } }).__stampDebug.snapshot().swaps));
-  const mode = page.locator("#hud-swap-mode");
+  const mode = page.locator("#hud-visibility [data-swap-mode]");
   const cyan = page.locator('#hud-visible-list li[data-block="minecraft:cyan_concrete"]');
   await openLoaded(page, `/#/redstone/${andGate.id}`);
 
@@ -388,13 +414,15 @@ test("swap mode: swap a block from either list, carry it to the next stamp, save
   await expect(cyan).toContainText("was ");
   await expect(page.locator("#hud-visible-list li.off")).toHaveCount(0);
 
-  // The shopping list has the same swap, and a click there does not tick the row off.
+  // List has the same swap and its own button, and a click there does not tick the row off.
   await page.locator('[data-list="shopping"]').click();
   const row = page.locator('#hud-materials-list li[data-item="minecraft:cyan_concrete"]').first();
+  await expect(page.locator("#hud-materials-list .role-head").first()).toContainText("Any solid block");
+  await expect(page.locator("#hud-list-head [data-swap-mode]")).toHaveAttribute("aria-pressed", "true");
   await expect(row).toContainText("was ");
   await row.click();
   await expect(page.locator(".list-tabs")).toBeHidden();
-  await expect(page.locator(".swap-back")).toHaveText("Shopping list");
+  await expect(page.locator(".swap-back")).toHaveText("List");
   await expect(page.locator(".swap-results h4").first()).toHaveText("As built and recent");
   await expect(page.locator(".swap-results")).toContainText("Solid blocks");
   await page.locator(".swap-back").click();
@@ -465,7 +493,7 @@ test("layers: save the ones shown as a new stamp, with the block being tried", a
   await expect(name).toBeHidden();
 
   await swapSolid(page, "cy con");
-  await page.locator("#hud-swap-mode").click();
+  await page.locator("#hud-visibility [data-swap-mode]").click();
   await expect(page.locator(".save-changes")).toHaveText(`1 kind of block swapped · layers Y ${shown} shown`);
   await page.locator("#hud-save-undo").click();
   await expect(save).toBeHidden();
@@ -473,7 +501,7 @@ test("layers: save the ones shown as a new stamp, with the block being tried", a
 
   await square(0).click();
   await swapSolid(page, "cy con");
-  await page.locator("#hud-swap-mode").click();
+  await page.locator("#hud-visibility [data-swap-mode]").click();
   await save.click();
   await expect(name).toHaveValue(`${andGate.name} (Cyan Concrete, layers Y ${shown})`);
   await cut.uncheck();

@@ -322,7 +322,7 @@ body {
 .hud-blocks { display: flex; flex-direction: column; min-height: 0; }
 .hud-slices { flex: 0 1 auto; max-height: 45%; padding-bottom: 0.6rem; border-bottom: 1px solid var(--line); }
 .hud-blocks { flex: 1 1 0; }
-.hud-visibility h3 {
+.hud-visibility h3, .list-head h3 {
   display: flex;
   align-items: center;
   gap: 0.4rem;
@@ -1080,10 +1080,12 @@ kbd {
 }
 .hotkey-list { grid-template-columns: 8.5rem 1fr; }
 
-/* Right column: one panel (visibility, shopping list or block setup) over the Block info panel. */
+/* Right column: one panel (visibility, list or block setup) over the Block info panel. */
 .list-tabs {
   display: grid;
-  grid-template-columns: repeat(3, auto);
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  margin: 0 0 0.45rem;
 }
 .list-tabs button {
   padding: 0.35rem 0.2rem;
@@ -1095,18 +1097,31 @@ kbd {
   font-size: 0.85rem;
   cursor: pointer;
 }
+.list-tabs button[hidden], .tab-off[hidden] { display: none; }
 .list-tabs button:first-child { border-radius: 6px 0 0 6px; }
 .list-tabs button + button { margin-left: -1px; }
-.list-tabs button:last-child { border-radius: 0 6px 6px 0; }
-.list-tabs button:hover:not(:disabled) { background: rgba(var(--fg-rgb), 0.12); }
+.list-tabs button:last-child, .list-tabs button:has(+ [hidden]) { border-radius: 0 6px 6px 0; }
+.list-tabs button:hover { background: rgba(var(--fg-rgb), 0.12); }
 .list-tabs button.active {
   background: rgba(var(--accent-rgb), 0.18);
   border-color: var(--gold);
   color: var(--gold);
   position: relative;
 }
-.list-tabs button:disabled { opacity: 0.45; cursor: default; }
-.list-tabs .tab-count { color: var(--muted); font-size: 0.75rem; margin-left: 0.2rem; }
+.tab-off {
+  display: inline-grid;
+  place-items: center;
+  box-sizing: border-box;
+  min-width: 1.35rem;
+  height: 1.35rem;
+  margin: -0.2rem 0 -0.2rem 0.4rem;
+  padding: 0 0.3rem;
+  border-radius: 999px;
+  background: var(--gold);
+  color: rgb(var(--panel-rgb));
+  font-size: 0.75rem;
+  font-weight: 700;
+}
 .hud-materials ol[hidden] { display: none; }
 
 .hud-info {
@@ -1122,7 +1137,8 @@ kbd {
 }
 .hud-info[hidden] { display: none; }
 .hud-col > .hud-materials:not(.collapsed) { flex: 1 1 0; }
-.hud-col > .hud-info { flex: 0 1 auto; max-height: 48%; }
+/* One height whatever it shows, so pointing at a row never moves the list above; longer notes scroll. */
+.hud-col > .hud-info:not(.collapsed) { flex: 0 0 16.75rem; max-height: 40%; }
 .hud-info-head {
   margin: 0 0 0.35rem;
   font-size: 0.8rem;
@@ -1854,21 +1870,23 @@ kbd {
 .stamp-facts dd { margin: 0; color: var(--text); }
 .hud-materials.collapsed .stamp-facts { display: none; }
 
-/* Swap mode: a button beside the tabs; rows then open the block picker. */
-.list-bar { display: flex; align-items: stretch; gap: 0.35rem; margin: 0 0 0.45rem; }
-.list-bar .list-tabs { flex: 1 1 auto; min-width: 0; margin: 0; }
-.swap-mode { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 0.25rem; padding: 0 0.5rem; }
+/* Swap mode: a button at the top of each list of blocks; rows then open the block picker. */
+.swap-mode { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 0.25rem; height: 30px; padding: 0 0.6rem; }
 .swap-mode[aria-pressed="true"] { border-color: var(--gold); color: var(--gold); background: rgba(var(--accent-rgb), 0.18); }
 .swap-hint, .swap-icon { display: none; }
 .swapping .swap-hint { display: block; margin: 0 0 0.35rem; color: var(--gold); }
-.swapping .swap-icon { display: flex; margin-left: auto; color: var(--gold); }
+.swap-hint svg { vertical-align: -0.15em; }
+.swapping .swap-icon { display: grid; place-items: center; flex: 0 0 30px; height: 30px; margin-left: auto; color: var(--gold); border: 1px solid var(--gold); border-radius: 8px; }
+.swapping li:not(.fixed):hover .swap-icon { background: rgba(var(--accent-rgb), 0.25); }
 .swapping .swap-undo + .swap-icon, .swapping .swap-undo + .tick + .swap-icon { margin-left: 0; }
 .swapping #hud-visible-list .eye, .swapping #hud-materials-list .tick { display: none; }
 .swapping li.fixed { opacity: 0.45; cursor: default; }
 .swapping li.fixed .swap-icon { visibility: hidden; }
 .was { display: block; color: var(--muted); font-size: 12px; line-height: 1.2; }
 .swap-undo { flex: 0 0 auto; margin-left: auto; padding: 0.1rem 0.5rem; }
-#hud-visible-list.gallery .swap-undo, #hud-visible-list.gallery .swap-icon { display: none; }
+#hud-visible-list.gallery .swap-undo { display: none; }
+#hud-visible-list.gallery .swap-icon { position: absolute; right: 2px; bottom: 2px; width: 20px; height: 20px; border-radius: 6px; background: var(--panel); }
+#hud-visible-list.gallery .swap-icon svg { width: 13px; height: 13px; }
 .swap-mode, .swap-undo, .swap-screen button, .hud-save button, .save-as {
   font: inherit;
   color: var(--text);
@@ -1877,7 +1895,7 @@ kbd {
   border-radius: 8px;
   cursor: pointer;
 }
-.swap-mode { font-size: 0.8rem; }
+.swap-mode { font-size: 0.85rem; font-weight: 500; letter-spacing: 0; text-transform: none; }
 .swap-undo { font-size: 0.75rem; }
 .swap-mode:hover, .swap-mode:focus-visible, .swap-undo:hover, .swap-undo:focus-visible, .hud-save button:hover, .hud-save button:focus-visible, .save-as:hover, .save-as:focus-visible, .swap-screen button:hover, .swap-screen button:focus-visible { border-color: var(--gold); }
 .swap-text { display: grid; min-width: 0; line-height: 1.2; }
@@ -1952,4 +1970,3 @@ button.save-as { padding: 0.15rem 0.6rem; font-size: 0.8rem; white-space: nowrap
 .swap-tile .item-icon { width: 40px !important; height: 40px !important; min-width: 40px; min-height: 40px; flex: 0 0 40px; background-color: transparent; }
 .swap-every { width: 100%; margin: 0.5rem 0; padding: 0.4rem; }
 .swap-tile > span:last-child { font-size: 0.68rem; line-height: 1.15; text-align: center; overflow-wrap: anywhere; }
-.role-head .link { padding: 0; font: inherit; color: var(--gold); background: none; border: 0; text-decoration: underline; cursor: pointer; }
