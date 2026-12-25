@@ -411,9 +411,10 @@ test("solid block: search and swap it, carry it to the next stamp, save it as a 
     sent = route.request().postDataJSON();
     return route.fulfill({ json: { added: 1, skipped: 0, category: "redstone", id: andGate.id } });
   });
-  await page.locator('.hud-solid [data-solid="save"]').click();
-  await expect(page.locator("#hud-solid-name")).toHaveValue(`${next.name} (Cyan Concrete)`);
-  await page.locator(".hud-solid .save-form button[type=submit]").click();
+  await page.locator("#hud-save-new").click();
+  await expect(page.locator("#hud-save-name")).toHaveValue(`${next.name} (Cyan Concrete)`);
+  await expect(page.locator("#hud-save-cut")).toBeHidden();
+  await page.locator(".save-form button[type=submit]").click();
   await expect.poll(async () => (await snapshot(page).catch(() => null))?.viewingId, { timeout: 20_000 }).toBe(andGate.id);
   expect(sent!.id).toBe(next.id);
   expect(sent!.swaps.map((swap) => swap.to)).toEqual(["minecraft:cyan_concrete"]);
@@ -433,8 +434,9 @@ test("layers: save the ones shown as a new stamp, with the solid block being tri
   await openLoaded(page, `/#/redstone/${andGate.id}`);
   const height = (await snapshot(page)).volume![1];
   const square = (i: number) => page.locator(`#hud-slice-list .hud-slice[data-index="${i}"]`);
-  const save = page.locator("#hud-layer-save");
-  const name = page.locator("#hud-layer-name");
+  const save = page.locator("#hud-save-new");
+  const name = page.locator("#hud-save-name");
+  const cut = page.locator("#hud-save-cut");
   const shown = height > 2 ? `1–${height - 1}` : "1";
 
   // Offered only while some layers are hidden and the rest hold blocks.
@@ -444,15 +446,16 @@ test("layers: save the ones shown as a new stamp, with the solid block being tri
   await page.locator("#hud-slice-all").click();
   await expect(save).toBeHidden();
   for (let i = 0; i < height; i++) await square(i).click();
-  await expect(page.locator(".hud-layer-save")).toContainText("nothing to save");
+  await expect(page.locator("#hud-save")).toContainText("nothing to save");
   await expect(save).toBeHidden();
   await page.locator("#hud-slice-all").click();
 
   await square(0).click();
   await save.click();
   await expect(name).toHaveValue(`${andGate.name} (layers Y ${shown})`);
+  await expect(cut).toBeHidden();
   await page.locator('#hud-visible-list li').first().click();
-  await expect(page.locator(".hud-layer-save .save-note")).toContainText("Kinds of block hidden below are still saved");
+  await expect(page.locator(".save-note")).toContainText("Kinds of block you have hidden are still saved");
   await page.locator('#hud-visible-list li').first().click();
   await name.press("Escape");
   await expect(name).toBeHidden();
@@ -461,11 +464,22 @@ test("layers: save the ones shown as a new stamp, with the solid block being tri
   await page.locator(".solid-search").fill("cy con");
   await page.locator(".solid-search").press("Enter");
   await page.locator(".solid-search").press("Escape");
-  await page.locator('.hud-solid [data-solid="save"]').click();
-  await expect(page.locator(".hud-solid .save-note")).toContainText("saves every layer");
-  await page.locator(".hud-solid [data-cancel]").click();
+  await expect(page.locator(".save-changes")).toHaveText(`1 kind of block swapped · layers Y ${shown} shown`);
+  await page.locator("#hud-save-undo").click();
+  await expect(save).toBeHidden();
+  expect((await snapshot(page)).slices.hidden).toEqual([]);
+
+  await square(0).click();
+  await page.keyboard.press("x");
+  await page.locator(".solid-search").fill("cy con");
+  await page.locator(".solid-search").press("Enter");
+  await page.locator(".solid-search").press("Escape");
   await save.click();
   await expect(name).toHaveValue(`${andGate.name} (Cyan Concrete, layers Y ${shown})`);
+  await cut.uncheck();
+  await expect(name).toHaveValue(`${andGate.name} (Cyan Concrete)`);
+  await expect(page.locator(".save-note")).toContainText("Saves every layer");
+  await cut.check();
 
   // Saving is answered here, so the test leaves the library alone: first with an error, then with a stamp to open.
   const next = redstone.find((s) => s.id !== andGate.id)!;
@@ -479,7 +493,7 @@ test("layers: save the ones shown as a new stamp, with the solid block being tri
   });
   await name.fill("Top half");
   await name.press("Enter");
-  await expect(page.locator(".hud-layer-save .save-form [role=status]")).toHaveText("Another import is running.");
+  await expect(page.locator(".save-form [role=status]")).toHaveText("Another import is running.");
   expect(sent!).toMatchObject({ id: andGate.id, name: "Top half", layers: { axis: "y", shown: Array.from({ length: height - 1 }, (_, i) => i + 1) } });
   expect(sent!.swaps.map((swap) => swap.to)).toEqual(["minecraft:cyan_concrete"]);
   await name.press("Enter");

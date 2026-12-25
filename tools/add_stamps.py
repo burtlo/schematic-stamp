@@ -153,7 +153,7 @@ def import_paths(paths: list[str], category: str) -> dict:
 
 def save_swap(request: dict) -> dict:
     """Save a stamp as a new one with some of its solid blocks swapped, only some of its layers, or both (the viewer's
-    "Save as new" buttons)."""
+    "Save as" button)."""
     category = check_category(str(request.get("category", "")))
     source = str(request.get("id", ""))
     if not re.fullmatch(r"[A-Za-z0-9_.-]+", source) or not (LIB / category / source / "schematic.schem").is_file():

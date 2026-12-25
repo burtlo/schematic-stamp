@@ -1855,13 +1855,13 @@ kbd {
 .stamp-facts dd { margin: 0; color: var(--text); }
 .hud-materials.collapsed .stamp-facts { display: none; }
 
-/* Solid block line: what the build's solid blocks are shown as, the picker it opens, and saving the result. */
+/* Solid block line: what the build's solid blocks are shown as, and the picker it opens. */
 .hud-solid { flex: 0 0 auto; display: flex; flex-direction: column; gap: 0.4rem; margin-bottom: 0.5rem; min-height: 0; }
 .hud-blocks > .hud-solid { margin: 0.5rem 0 0; padding-top: 0.5rem; border-top: 1px solid var(--line); }
 .solid-slot > .hud-solid { flex: 1 1 100%; min-width: 0; margin: 0.1rem 0 0.2rem; }
 .hud-solid [hidden], .hud-solid[hidden], .hud-solid.parked, .hud-materials li.solid-slot:empty { display: none; }
 .solid-bar { display: flex; flex-wrap: wrap; align-items: stretch; gap: 0.35rem; }
-.hud-solid button, .solid-screen button, .hud-layer-save button {
+.hud-solid button, .solid-screen button, .hud-save button, .save-as {
   font: inherit;
   color: var(--text);
   background: rgba(var(--fg-rgb), 0.06);
@@ -1869,7 +1869,7 @@ kbd {
   border-radius: 8px;
   cursor: pointer;
 }
-.hud-solid button:hover, .hud-solid button:focus-visible, .hud-layer-save button:hover, .hud-layer-save button:focus-visible, .solid-screen button:hover, .solid-screen button:focus-visible { border-color: var(--gold); }
+.hud-solid button:hover, .hud-solid button:focus-visible, .hud-save button:hover, .hud-save button:focus-visible, .save-as:hover, .save-as:focus-visible, .solid-screen button:hover, .solid-screen button:focus-visible { border-color: var(--gold); }
 .solid-current { flex: 1 1 100%; min-width: 0; display: flex; align-items: center; gap: 0.5rem; padding: 0.2rem 0.5rem 0.2rem 0.25rem; text-align: left; }
 .solid-current .item-icon, .solid-shown .item-icon { flex: 0 0 30px; width: 30px !important; height: 30px !important; min-width: 30px; min-height: 30px; }
 .solid-text { display: grid; min-width: 0; line-height: 1.2; }
@@ -1891,15 +1891,19 @@ kbd {
   border-radius: 8px;
   padding: 0.4rem 0.6rem;
 }
-/* Naming the new stamp takes room; let the layer squares keep some. */
-.hud-slices:has(.save-form:not([hidden])) { max-height: 65%; }
-.hud-layer-save { flex: 0 0 auto; display: grid; gap: 0.4rem; margin-top: 0.5rem; }
-.hud-layer-save > p { margin: 0; }
-.hud-layer-save > p:empty, .hud-layer-save[hidden], .hud-layer-save [hidden] { display: none; }
+/* Save as, beside the stamp's title, with what changed and the name box under it. */
+.save-as { padding: 0.15rem 0.6rem; font-size: 0.8rem; white-space: nowrap; color: var(--gold); border-color: var(--gold); }
+.save-as[hidden], .collapsed .save-as { display: none; }
+.hud-save { flex: 0 0 auto; display: grid; gap: 0.4rem; margin-bottom: 0.5rem; }
+.hud-save[hidden], .hud-save [hidden], .hud-save p:empty { display: none; }
+.hud-save p { margin: 0; }
+.save-line { display: flex; align-items: baseline; justify-content: space-between; gap: 0.5rem; font-size: 0.8rem; }
+.save-changes { min-width: 0; overflow-wrap: anywhere; }
+.save-line button { flex: 0 0 auto; padding: 0.1rem 0.5rem; font-size: 0.75rem; }
+.save-form .save-cut:not([hidden]) { display: flex; align-items: center; gap: 0.4rem; color: var(--text); cursor: pointer; }
+.save-form .save-cut input { width: auto; margin: 0; accent-color: var(--gold); }
 .save-form { display: grid; gap: 0.4rem; }
 .save-form label { font-size: 0.8rem; color: var(--muted); }
-.save-form p { margin: 0; }
-.save-form p:empty { display: none; }
 .save-form.busy .save-form-actions { opacity: 0.5; pointer-events: none; }
 .save-form-actions { display: flex; gap: 0.35rem; justify-content: flex-end; }
 .save-form-actions button { padding: 0.3rem 0.9rem; }

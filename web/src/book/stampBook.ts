@@ -24,6 +24,8 @@ import {
 } from "./collections";
 import { loadBlockIndex, stampsUsingAll, suggestBlocks, type BlockIndex } from "./blockSearch";
 import { mountBookView, type BookView } from "./bookView";
+import { mountSaveAs, type SaveAsOptions } from "./saveAs";
+import type { StampChanges } from "./saveOffer";
 import { mountSolidPicker, type SolidInfo } from "./solidPicker";
 import { swapMaterials, type SwappedRow } from "../viewer/solidSwap";
 
@@ -261,6 +263,8 @@ export type StampHudHandle = {
   setSolids: (stampId: string, info: SolidInfo | null, swapped: SwappedRow[]) => void;
   /** Save a stamp as a new one with the swaps shown, whole or only some layers, and open it. */
   saveAsNew: (stampId: string, name: string, layers?: KeptLayers) => Promise<void>;
+  /** Say how the open stamp differs from its file, to offer saving it as a new one; null takes the offer away. */
+  setChanges: (changes: StampChanges | null) => void;
   /** Open or close the solid block picker. */
   toggleSolidPicker: () => void;
   /** Redraw what is shown and hidden; `layers` is how many layers of the open stamp are hidden. */
@@ -439,6 +443,7 @@ export function mountStampHud(
   onListView: (view: ListView) => void = () => {},
   { filter, onChange }: BlockVisibility = { filter: createBlockFilter(), onChange: () => {} },
   solids: SolidSwapping = { pick: () => {}, reset: () => {}, cells: () => [] },
+  saving: SaveAsOptions = { onSave: async () => {}, onUndo: () => {} },
 ): StampHudHandle {
   let itemAtlas: ItemAtlas | null = null;
   let itemSheet: HTMLImageElement | null = null;
@@ -1467,10 +1472,12 @@ export function mountStampHud(
           <dl class="stamp-facts" id="hud-facts" hidden></dl>
         </div>
         <span class="head-actions">
+          <button type="button" class="save-as" id="hud-save-new" aria-expanded="false" aria-controls="hud-save" title="Keep this version as a stamp of its own" hidden>Save as</button>
           <button type="button" class="star collect" id="hud-collect" title="Put it in a collection (C)" aria-label="Put it in a collection">${icon("folderPlus", 20)}</button>
           <button type="button" class="star" id="hud-star" aria-pressed="false">${icon("star", 20)}</button>
         </span>
       </div>
+      <section class="hud-save" id="hud-save" aria-label="Changes to this stamp" hidden></section>
       <div class="hud-stage">
       <div class="hud-lists">
       <div class="hud-solid" id="hud-solid" hidden></div>
@@ -1513,9 +1520,8 @@ export function mountStampHud(
     onPick: (from, to) => solids.pick(from, to),
     onReset: () => solids.reset(),
     from: () => ({ visibility: "Visibility", shopping: "Shopping list", settings: "Block setup" })[currentListView()],
-    onSave: (name) => saveAsNew(shownId, name),
-    saveNote: () => (hiddenLayers ? "This saves every layer, hidden ones too. To leave them out, use Save shown layers as new, under Layers." : ""),
   });
+  const setChanges = mountSaveAs(root.querySelector("#hud-save")!, root.querySelector("#hud-save-new")!, saving);
   async function saveAsNew(stampId: string, name: string, layers?: KeptLayers): Promise<void> {
     const stamp = byId.get(stampId);
     if (!stamp) return;
@@ -1898,6 +1904,7 @@ export function mountStampHud(
       solidPicker.update(info);
     },
     saveAsNew,
+    setChanges,
     toggleSolidPicker: () => solidPicker.toggle(),
     highlightMaterial(itemId, settingLabels = []) {
       const next = itemId || "";
