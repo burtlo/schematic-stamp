@@ -23,7 +23,7 @@ function watchErrors(page: Page): string[] {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("console", (m) => {
-    if (m.type() === "error" && !/WebSocket|favicon/.test(m.text())) errors.push(m.text());
+    if (m.type() === "error" && !/WebSocket|favicon/.test(`${m.text()} ${m.location().url}`)) errors.push(m.text());
   });
   return errors;
 }
@@ -602,6 +602,55 @@ test("swap mode: swap a block from either list, carry it to the next stamp, save
   await expect(cyan).toHaveCount(0);
   expect(await swaps()).toEqual([]);
   expect(errors).toEqual([]);
+});
+
+test("design: mix a palette into a block, change its pattern, save it, take it off", async ({ page }) => {
+  const errors = watchErrors(page);
+  await openLoaded(page, `/#/redstone/${andGate.id}`);
+  const made = () => page.evaluate(() => (window as unknown as { __stampDebug: { snapshot(): { textures: Record<string, { pattern: string; seed: number; mix: { id: string }[] }> } } }).__stampDebug.snapshot().textures);
+  const kinds = () => page.locator("#hud-materials-list li[data-item]").count();
+  const before = await kinds();
+
+  await page.locator('[data-list="design"]').click();
+  await expect(page.locator(".design-pattern")).toBeHidden();
+  const palette = page.locator("[data-palette]").first();
+  await palette.click();
+  await expect(palette).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("#hud-save")).toContainText("textured");
+  await expect.poll(kinds).toBeGreaterThan(before);
+
+  const [from] = Object.keys(await made());
+  await page.locator('[data-pattern="veins"]').click();
+  await page.locator(".design-shuffle").click();
+  await expect.poll(async () => (await made())[from]).toMatchObject({ pattern: "veins", seed: 2 });
+  const first = page.locator(".design-row b").first();
+  await page.locator('[data-weight="0"]').fill("0");
+  await expect(first).toHaveText("0%");
+  const mixed = (await made())[from].mix.length;
+  await page.locator(".design-add").click();
+  await page.locator(".design-find input").fill("cy con");
+  await page.locator(".design-find input").press("Enter");
+  await expect(page.locator(".design-mix")).toContainText("Cyan Concrete");
+  await page.locator(".design-add").click();
+  await page.locator('[data-drop="1"]').click();
+  await expect.poll(async () => (await made())[from].mix.length).toBe(mixed);
+
+  // Saving is answered here, so the test leaves the library alone.
+  let sent: { swaps: { to: string; cells: number[] }[] } | null = null;
+  await page.route("**/import/swap", (route) => {
+    sent = route.request().postDataJSON();
+    return route.fulfill({ status: 400, json: { error: "Not in a test." } });
+  });
+  await page.locator("#hud-save-new").click();
+  await expect(page.locator("#hud-save-name")).toHaveValue(/ \(textured .+\)$/);
+  await page.locator(".save-form button[type=submit]").click();
+  await expect(page.locator(".save-form [role=status]")).toHaveText("Not in a test.");
+  expect(sent!.swaps.map((swap) => swap.to)).toContain("minecraft:cyan_concrete");
+
+  await page.locator(".design-remove").click();
+  await expect(page.locator("#hud-save")).toBeHidden();
+  await expect.poll(kinds).toBe(before);
+  expect(errors.filter((text) => !text.startsWith("Failed to load resource"))).toEqual([]);
 });
 
 test("layers: save the ones shown as a new stamp, with the block being tried", async ({ page }) => {

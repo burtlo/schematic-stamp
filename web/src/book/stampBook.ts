@@ -27,6 +27,8 @@ import { mountBookView, type BookView } from "./bookView";
 import { mountSaveAs, type SaveAsOptions } from "./saveAs";
 import type { StampChanges } from "./saveOffer";
 import { mountSwapPicker, rowSources, type SwapInfo } from "./swapPicker";
+import { mountDesignPanel, type DesignInfo } from "./designPanel";
+import type { Texture } from "../viewer/texture";
 import { swapMaterials, type SwappedCells, type SwappedRow } from "../viewer/blockSwap";
 
 /** How strictly a block must match: absent means exactly this block. */
@@ -224,8 +226,8 @@ export function stackText(count: number, size: number): string {
   return `${stacks} stack${stacks === 1 ? "" : "s"}${rest ? ` + ${rest}` : ""}`;
 }
 
-export type ListView = "visibility" | "shopping" | "settings";
-const LIST_VIEWS: ListView[] = ["visibility", "shopping", "settings"];
+export type ListView = "visibility" | "shopping" | "settings" | "design";
+const LIST_VIEWS: ListView[] = ["visibility", "shopping", "settings", "design"];
 
 /** Which kinds of block the 3D view shows, and what to call after changing it. */
 export type BlockVisibility = { filter: BlockFilter; onChange: () => void };
@@ -234,6 +236,8 @@ export type BlockVisibility = { filter: BlockFilter; onChange: () => void };
 export type BlockSwapping = {
   pick: (from: string, to: string) => void;
   held: (from: string, held: boolean) => void;
+  /** Mix other blocks into one of the stamp's own, or stop with null. */
+  texture: (from: string, texture: Texture | null) => void;
   cells: () => SwappedCells[];
 };
 
@@ -270,6 +274,10 @@ export type StampHudHandle = {
   setSettings: (stampId: string, rows: SettingsRow[], blockKinds: BlockRow[]) => void;
   /** Say which of the open stamp's blocks can be swapped, and follow its swaps in the lists. */
   setSwaps: (stampId: string, info: SwapInfo | null, swapped: SwappedRow[]) => void;
+  /** Say which of the open stamp's blocks can be textured, and how they are. */
+  setDesign: (info: DesignInfo | null) => void;
+  /** Work on one of the stamp's own blocks in the Design tab. */
+  designBlock: (id: string) => void;
   /** Save a stamp as a new one with the swaps shown, whole or only some layers, and open it. */
   saveAsNew: (stampId: string, name: string, layers?: KeptLayers) => Promise<void>;
   /** Say how the open stamp differs from its file, to offer saving it as a new one; null takes the offer away. */
@@ -478,7 +486,7 @@ export function mountStampHud(
   onRowHover: (row: ListRowHover | null) => void = () => {},
   onListView: (view: ListView) => void = () => {},
   { filter, onChange }: BlockVisibility = { filter: createBlockFilter(), onChange: () => {} },
-  swapping: BlockSwapping = { pick: () => {}, held: () => {}, cells: () => [] },
+  swapping: BlockSwapping = { pick: () => {}, held: () => {}, texture: () => {}, cells: () => [] },
   saving: SaveAsOptions = { onSave: async () => {}, onUndo: () => {} },
 ): StampHudHandle {
   let itemAtlas: ItemAtlas | null = null;
@@ -1046,7 +1054,7 @@ export function mountStampHud(
   function renderListTools(stamp: Stamp): void {
     const tools = root.querySelector("#hud-list-tools") as HTMLElement;
     const view = currentListView();
-    tools.hidden = view === "visibility";
+    tools.hidden = view === "visibility" || view === "design";
     if (tools.hidden) return;
     const keys = view === "shopping"
       ? listRows(stamp).map((row) => `m:${row.id}`)
@@ -1107,12 +1115,13 @@ export function mountStampHud(
     (root.querySelector("#hud-materials-list") as HTMLElement).hidden = view !== "shopping";
     (root.querySelector("#hud-list-head") as HTMLElement).hidden = view !== "shopping";
     (root.querySelector("#hud-settings-list") as HTMLElement).hidden = view !== "settings";
+    (root.querySelector("#hud-design") as HTMLElement).hidden = view !== "design";
   }
 
   function setListView(view: ListView): void {
     swapPicker.close();
     listView = view;
-    if (swapMode && view === "settings") setSwapMode(false);
+    if (swapMode && (view === "settings" || view === "design")) setSwapMode(false);
     applyListView();
     const stamp = selectedStamp();
     if (stamp) renderListTools(stamp);
@@ -1558,6 +1567,7 @@ export function mountStampHud(
         <button type="button" role="tab" data-list="visibility">Visibility<span class="tab-off" hidden></span></button>
         <button type="button" role="tab" data-list="shopping" title="Everything to gather before you build (L switches tabs)">List</button>
         <button type="button" role="tab" data-list="settings" hidden>Block setup</button>
+        <button type="button" role="tab" data-list="design" title="Mix other blocks into one, in a pattern (L switches tabs)">Design</button>
       </div>
       <div class="list-tools" id="hud-list-tools"></div>
       <div class="hud-visibility" id="hud-visibility">
@@ -1581,6 +1591,7 @@ export function mountStampHud(
       </div>
       <ol id="hud-materials-list" hidden></ol>
       <ol id="hud-settings-list" hidden></ol>
+      <div class="hud-design" id="hud-design" hidden></div>
       </div>
       <section class="swap-screen" id="hud-swap-screen" aria-label="Choose a block"></section>
       </div>
@@ -1597,8 +1608,14 @@ export function mountStampHud(
     iconHtml: (id) => itemSpriteHtml(itemAtlas, id),
     onPick: (from, to) => swapping.pick(from, to),
     onHeld: (from, held) => swapping.held(from, held),
-    from: () => ({ visibility: "Visibility", shopping: "List", settings: "Block setup" })[currentListView()],
+    from: () => ({ visibility: "Visibility", shopping: "List", settings: "Block setup", design: "Design" })[currentListView()],
   });
+  const designPanel = mountDesignPanel(root.querySelector("#hud-design")!, {
+    iconHtml: (id) => itemSpriteHtml(itemAtlas, id),
+    onTexture: (id, texture) => swapping.texture(id, texture),
+  });
+  /** Kept to draw again once the block pictures arrive. */
+  let designInfo: DesignInfo | null = null;
   const setChanges = mountSaveAs(root.querySelector("#hud-save")!, root.querySelector("#hud-save-new")!, saving);
   async function saveAsNew(stampId: string, name: string, layers?: KeptLayers): Promise<void> {
     const stamp = byId.get(stampId);
@@ -1896,6 +1913,7 @@ export function mountStampHud(
     itemSheet = sheet;
     renderMaterials();
     swapPicker.update(swapInfo);
+    designPanel.update(designInfo);
   });
 
   if (state.blocks.length) needBlocks();
@@ -1990,6 +2008,11 @@ export function mountStampHud(
       swapInfo = info;
       swapPicker.update(info);
     },
+    setDesign(info) {
+      designInfo = info;
+      designPanel.update(info);
+    },
+    designBlock: designPanel.choose,
     saveAsNew,
     setChanges,
     toggleSwapMode: () => setSwapMode(!swapMode),

@@ -4,6 +4,8 @@ export type StampChanges = {
   stampName: string;
   /** Names of the blocks shown in place of the build's own, one for each kind swapped. */
   swappedTo: string[];
+  /** Names of the blocks with others mixed into them. */
+  textured: string[];
   /** The layers shown while others are hidden, e.g. "Y 9–45"; null when every layer shows. */
   layers: string | null;
   /** Whether the layers shown hold any block. */
@@ -20,27 +22,29 @@ export type LayerChoice = "cut" | "ask" | "keep";
 /** With nothing swapped, keeping hidden layers would only copy the stamp, so there is no choice to offer. */
 export function layerChoice(changes: StampChanges): LayerChoice {
   if (!changes.layers || !changes.layersHoldBlocks) return "keep";
-  return changes.swappedTo.length ? "ask" : "cut";
+  return blocksChanged(changes) ? "ask" : "cut";
 }
 
+const blocksChanged = (changes: StampChanges) => changes.swappedTo.length + changes.textured.length > 0;
+
 export function hasChanges(changes: StampChanges): boolean {
-  return changes.swappedTo.length > 0 || changes.layers !== null;
+  return blocksChanged(changes) || changes.layers !== null;
 }
 
 /** Why there is nothing to save, or "". */
 export function saveProblem(changes: StampChanges): string {
-  return changes.layers && !changes.layersHoldBlocks && !changes.swappedTo.length ? "The layers shown have no blocks in them, so there is nothing to save." : "";
+  return changes.layers && !changes.layersHoldBlocks && !blocksChanged(changes) ? "The layers shown have no blocks in them, so there is nothing to save." : "";
 }
 
 /** For example "1 kind of block swapped · layers Y 9–45 shown". */
-export function changesText({ swappedTo, layers }: StampChanges): string {
+export function changesText({ swappedTo, textured, layers }: StampChanges): string {
   const count = swappedTo.length;
-  const text = [count ? `${count} ${count === 1 ? "kind" : "kinds"} of block swapped` : "", layers ? `layers ${layers} shown` : ""].filter(Boolean).join(" · ");
+  const text = [count ? `${count} ${count === 1 ? "kind" : "kinds"} of block swapped` : "", textured.length ? `${textured.join(", ")} textured` : "", layers ? `layers ${layers} shown` : ""].filter(Boolean).join(" · ");
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 export function suggestedName(changes: StampChanges, cut: boolean): string {
-  const parts = [...new Set(changes.swappedTo), ...(cut && changes.layers ? [`layers ${changes.layers}`] : [])];
+  const parts = [...new Set(changes.swappedTo), ...changes.textured.map((name) => `textured ${name}`), ...(cut && changes.layers ? [`layers ${changes.layers}`] : [])];
   return parts.length ? `${changes.stampName} (${parts.join(", ")})` : changes.stampName;
 }
 
@@ -49,7 +53,7 @@ export function saveNote(changes: StampChanges, cut: boolean): string {
   return [
     cut ? "Saves only the layers shown. Hidden layers between them stay empty." : "",
     changes.layers && !cut ? (changes.layersHoldBlocks ? "Saves every layer, hidden ones too." : "The layers shown have no blocks in them, so every layer is saved.") : "",
-    changes.testsLost ? "Circuit tests are left out, since these swaps could change how it works." : "",
+    changes.testsLost ? "Circuit tests are left out, since these blocks could change how it works." : "",
     changes.kindsHidden ? "Kinds of block you have hidden are still saved." : "",
   ]
     .filter(Boolean)
