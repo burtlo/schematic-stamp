@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { factsHtml, filterStamps, groupMaterials, hydrateCatalog, propsFirst, label, nextLibraryIndex, stackSize, stackText } from "./stampBook";
+import { factsHtml, filterStamps, groupMaterials, hydrateCatalog, label, nextLibraryIndex, stackSize, stackText } from "./stampBook";
 import { rowWindow } from "./virtualGrid";
 
 describe("stampHud", () => {
@@ -104,23 +104,6 @@ describe("stampHud", () => {
     assert.equal(nextLibraryIndex(1, 9, "ArrowDown"), 5);
     assert.equal(nextLibraryIndex(8, 9, "ArrowRight"), null);
   });
-
-  it("groups materials as exact, carries power, then any solid block", () => {
-    const groups = groupMaterials([
-      { id: "minecraft:quartz_bricks", name: "Quartz Bricks", count: 1, role: "any" },
-      { id: "minecraft:dropper", name: "Dropper", count: 10 },
-      { id: "minecraft:smooth_stone", name: "Smooth Stone", count: 11, role: "power" },
-      { id: "minecraft:hopper", name: "Hopper", count: 3 },
-    ]);
-    assert.deepEqual(
-      groups.map((group) => [group.role, group.rows.map((row) => row.name)]),
-      [
-        [undefined, ["Dropper", "Hopper"]],
-        ["power", ["Smooth Stone"]],
-        ["any", ["Quartz Bricks"]],
-      ],
-    );
-  });
 });
 
 describe("list view rows", () => {
@@ -156,19 +139,17 @@ describe("list view rows", () => {
   });
 });
 
-describe("props before solid blocks", () => {
-  const row = (id: string, role?: "power" | "any") => ({ id, name: id, count: 1, ...(role ? { role } : {}) });
-  const solid = new Set(["stone", "brick"]);
-  const ids = (groups: ReturnType<typeof groupMaterials>) => groups.map((group) => [group.role, group.rows.map((item) => item.id)]);
+describe("the list of blocks", () => {
+  const row = (id: string, count: number, role?: "power" | "any") => ({ id, name: id, count, ...(role ? { role } : {}) });
 
-  it("gives builds without roles a section for their solid blocks", () => {
-    const rows = [row("stone"), row("door"), row("brick"), row("lantern")];
-    assert.deepEqual(ids(groupMaterials(rows, solid)), [[undefined, ["door", "lantern"]], ["solid", ["stone", "brick"]]]);
-    assert.deepEqual(propsFirst(rows, solid).map((item) => item.id), ["door", "lantern", "stone", "brick"]);
+  it("splits a redstone stamp's into exact blocks, ones that carry power, then any solid block", () => {
+    const rows = [row("brick", 1, "any"), row("stone", 2), row("piston", 2), row("stone", 11, "power")];
+    const groups = groupMaterials(rows, new Set(["stone", "brick"]));
+    assert.deepEqual(groups.map((group) => [group.role, group.rows.map((item) => item.id)]), [[undefined, ["piston", "stone"]], ["power", ["stone"]], ["any", ["brick"]]]);
   });
 
-  it("keeps solid blocks that must stay as built in the exact list, after its props", () => {
-    const rows = [row("stone"), row("piston"), row("stone", "power")];
-    assert.deepEqual(ids(groupMaterials(rows, solid)), [[undefined, ["piston", "stone"]], ["power", ["stone"]]]);
+  it("is one plain list in other builds, props ahead of solid blocks", () => {
+    const rows = [row("stone", 9), row("door", 1), row("brick", 5), row("lantern", 1)];
+    assert.deepEqual(groupMaterials(rows, new Set(["stone", "brick"])).map((group) => [group.role, group.rows.map((item) => item.id)]), [[undefined, ["door", "lantern", "stone", "brick"]]]);
   });
 });

@@ -554,7 +554,7 @@ function mountShortcutsAndExtras(): void {
     { group: "Panels", keys: ["2"], match: ["2"], label: "Open the Visibility tab: layers and blocks", run: () => hud?.openListView("visibility") },
     { group: "Panels", keys: ["3"], match: ["3"], label: "Fold or open the lists", run: () => foldPanel(".hud-materials") },
     { group: "Panels", keys: ["4"], match: ["4"], label: "Fold or open block info", run: () => foldPanel(".hud-info") },
-    { group: "Panels", keys: ["L"], match: ["l"], label: "Next tab: visibility, shopping list, block setup", run: () => hud?.toggleListView() },
+    { group: "Panels", keys: ["L"], match: ["l"], label: "Next tab: visibility, list, block setup", run: () => hud?.toggleListView() },
     { group: "Look", keys: ["T"], match: ["t"], label: "Switch light / dark mode", run: toggleTheme },
     { group: "Look", keys: ["?"], match: ["?"], label: "Show these shortcuts", run: () => help.toggle() },
     { group: "Look", keys: ["I"], match: ["i"], label: "About & credits", run: () => about.toggle() },

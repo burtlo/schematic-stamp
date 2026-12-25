@@ -2,7 +2,7 @@ import { createCategory, mountImport, reopenAt, saveSwapped, type KeptLayers } f
 import { ITEM_ICON_DISPLAY, itemSpriteHtml, loadItemAtlas, loadItemSheet, paintItemIcon, type ItemAtlas } from "./itemIcons";
 import { createThumbLoader } from "./thumbLoader";
 import { makeCollapsible } from "../viewer/collapsible";
-import { animateResize, hidePanel, showPanel } from "../viewer/panelMotion";
+import { hidePanel, showPanel } from "../viewer/panelMotion";
 import { icon } from "../icons/icons";
 import { titleCaseId, type SettingsRow, type StampBlockNote } from "../schem/blockSettings";
 import { createBlockFilter, type BlockFilter, type BlockRow } from "../viewer/visibility";
@@ -34,10 +34,14 @@ export type MaterialRole = "power" | "any";
 
 export type MaterialRow = { id: string; name: string; count: number; role?: MaterialRole };
 
-/** A section of the shopping list: "solid" holds the solid blocks of builds whose rows have no roles. */
-export type MaterialSection = MaterialRole | "solid";
+const BLOCK_INFO_HINT = `<p class="meta">Hover a block in the view, or a row in a list.</p>`;
 
-export const ROLE_HEADINGS: Record<MaterialSection, { title: string; hint: string }> = {
+/** At the top of each list of blocks. */
+const swapButton = `<button type="button" class="swap-mode" data-swap-mode aria-pressed="false" title="Swap blocks for others (X)">${icon("swap", 15)}<span>Swap</span></button>`;
+const swapHint = `<p class="meta swap-hint">Click ${icon("swap", 14)} on a block to show another in its place.</p>`;
+
+/** Sections of a redstone stamp's list whose blocks can be traded for others. */
+export const ROLE_HEADINGS: Record<MaterialRole, { title: string; hint: string }> = {
   power: {
     title: "Any solid block: carries power",
     hint: "Use any full, solid block. Not glass, slabs, stairs or leaves: redstone runs through these.",
@@ -46,10 +50,6 @@ export const ROLE_HEADINGS: Record<MaterialSection, { title: string; hint: strin
     title: "Any solid block",
     hint: "Use any full block you like; these only give the build its shape.",
   },
-  solid: {
-    title: "Solid blocks",
-    hint: "Full blocks you can trade for any other.",
-  },
 };
 
 /** Props (everything that is not one of the build's `solid` blocks) first; both parts keep their order. */
@@ -57,13 +57,14 @@ export function propsFirst<Row extends { id: string }>(rows: Row[], solid: Reado
   return [...rows.filter((row) => !solid.has(row.id)), ...rows.filter((row) => solid.has(row.id))];
 }
 
-/** Exact blocks first, props ahead of solid ones, then each interchangeable section in a fixed order. */
-export function groupMaterials(rows: MaterialRow[], solid: ReadonlySet<string> = new Set()): { role?: MaterialSection; rows: MaterialRow[] }[] {
-  const plain = !rows.some((row) => row.role);
-  const section = (row: MaterialRow) => row.role ?? (plain && solid.has(row.id) ? "solid" : undefined);
-  const order: (MaterialSection | undefined)[] = [undefined, "power", "any", "solid"];
+/**
+ * The list of blocks, props ahead of solid ones. Only redstone stamps have roles: theirs is split into the exact
+ * blocks, the ones any power-carrying block can stand in for, and the ones any solid block can.
+ */
+export function groupMaterials(rows: MaterialRow[], solid: ReadonlySet<string> = new Set()): { role?: MaterialRole; rows: MaterialRow[] }[] {
+  const order: (MaterialRole | undefined)[] = [undefined, "power", "any"];
   return order
-    .map((role) => ({ role, rows: propsFirst(rows.filter((row) => section(row) === role), solid) }))
+    .map((role) => ({ role, rows: propsFirst(rows.filter((row) => row.role === role), solid) }))
     .filter((group) => group.rows.length > 0);
 }
 
@@ -109,7 +110,7 @@ export type Stamp = {
   swapped?: SwappedRow[];
 };
 
-/** The shopping list for what is shown: the stamp's own, with swapped blocks in place. */
+/** The list of blocks for what is shown: the stamp's own, with swapped blocks in place. */
 export function shownMaterials(stamp: Stamp): MaterialRow[] {
   return swapMaterials(stamp.materials ?? [], stamp.swapped ?? []);
 }
@@ -283,7 +284,7 @@ export type StampHudHandle = {
   back: () => boolean;
   /** Star or unstar the open stamp. */
   toggleStar: () => void;
-  /** Switch the right panel to its next tab: visibility, shopping list, block setup. */
+  /** Switch the right panel to its next tab: visibility, list, and block setup when the stamp has any. */
   toggleListView: () => void;
   /** The list showing now. */
   listView: () => ListView;
@@ -826,13 +827,12 @@ export function mountStampHud(
       const action = swapMode ? (swapSources(row.id).length ? "Click to swap" : "This can't be swapped") : "Click to tick off";
       return `<li class="${hover}${done}${swapClass(row.id)}" data-item="${esc(row.id)}" title="${action}">${iconHtml}<span class="count">${count}</span><span class="item-name">${esc(row.name)}${asBuilt}${stackHtml}${wasHtml(row.id)}</span>${undoHtml(row.id)}<span class="tick" aria-hidden="true"></span>${swapIcon}</li>`;
     };
-    const again = solidIds(stamp).size && !swapMode ? ` <button type="button" class="link" data-swap-mode>Try another block</button>` : "";
     const rows = groupMaterials(shownMaterials(stamp), solidIds(stamp))
       .map(({ role, rows: group }) => {
-        const heading = role && ROLE_HEADINGS[role];
-        if (!heading) return group.map(materialRow).join("");
+        if (!role) return group.map(materialRow).join("");
+        const { title, hint } = ROLE_HEADINGS[role];
         const count = group.reduce((sum, row) => sum + row.count, 0) * copies;
-        return `<li class="role-head"><strong>${esc(heading.title)}</strong><span class="count">${count}</span><span class="meta">${esc(heading.hint)}${again}</span></li>${group.map(materialRow).join("")}`;
+        return `<li class="role-head"><strong>${esc(title)}</strong><span class="count">${count}</span><span class="meta">${esc(hint)}</span></li>${group.map(materialRow).join("")}`;
       })
       .join("");
     list.innerHTML = rows || "<li>No materials</li>";
@@ -872,8 +872,7 @@ export function mountStampHud(
     swapMode = on;
     if (!on) swapPicker.close();
     listsPanel.classList.toggle("swapping", on);
-    const button = root.querySelector("#hud-swap-mode") as HTMLButtonElement;
-    button.setAttribute("aria-pressed", String(on));
+    root.querySelectorAll("[data-swap-mode]").forEach((button) => button.setAttribute("aria-pressed", String(on)));
     if (on) {
       if (listsPanel.classList.contains("collapsed")) listsPanel.querySelector<HTMLButtonElement>(".panel-fold")?.click();
       if (currentListView() === "settings") setListView("visibility");
@@ -950,7 +949,10 @@ export function mountStampHud(
     (root.querySelector("#hud-blocks-all") as HTMLButtonElement).disabled = !filter.active();
     const off = here + hiddenLayers;
     const tab = root.querySelector<HTMLButtonElement>('[data-list="visibility"]')!;
-    tab.querySelector(".tab-count")!.textContent = off ? `${off} off` : "";
+    const badge = tab.querySelector<HTMLElement>(".tab-off")!;
+    badge.textContent = String(off);
+    badge.hidden = !off;
+    tab.setAttribute("aria-label", off ? `Visibility, ${off} hidden` : "Visibility");
     tab.title = off
       ? `${hiddenLayers} layers and ${here} kinds of block hidden; 0 shows everything (L switches tabs)`
       : "Hide layers or kinds of block in the 3D view (L switches tabs)";
@@ -963,18 +965,15 @@ export function mountStampHud(
     return `<span class="item-name setting-name"><b>${esc(label.slice(0, cut))}</b><small>${esc(label.slice(cut + 2))}</small></span>`;
   }
 
-  /** Hand settings counted from the schematic, then the stamp's setup steps; its tab is off when there are none. */
+  /** Hand settings counted from the schematic, then the stamp's setup steps; its tab is there only when there are some. */
   function renderSettings(stamp: Stamp): void {
     const list = root.querySelector("#hud-settings-list") as HTMLElement;
     const setup = stamp.setup ?? [];
     const settings = stamp.settings ?? [];
     const blocks = settings.reduce((sum, row) => sum + row.count, 0);
     const setTab = root.querySelector<HTMLButtonElement>('[data-list="settings"]')!;
-    setTab.querySelector(".tab-count")!.textContent = String(blocks + setup.length);
-    setTab.disabled = !setup.length && !settings.length;
-    setTab.title = setTab.disabled
-      ? "Nothing in this stamp needs setting up by hand"
-      : `${blocks} blocks to set up after placing (repeater delays, open trapdoors, items in hoppers), ${setup.length} steps before it works (L switches tabs)`;
+    setTab.hidden = !setup.length && !settings.length;
+    setTab.title = `${blocks} blocks to set up after placing (repeater delays, open trapdoors, items in hoppers), ${setup.length} steps before it works (L switches tabs)`;
     applyListView();
     list.innerHTML =
       settings
@@ -1033,7 +1032,7 @@ export function mountStampHud(
 
   /** The list showing: block setup only when the open stamp has any. */
   function currentListView(): ListView {
-    const settingsOff = root.querySelector<HTMLButtonElement>('[data-list="settings"]')!.disabled;
+    const settingsOff = root.querySelector<HTMLButtonElement>('[data-list="settings"]')!.hidden;
     return settingsOff && listView === "settings" ? "shopping" : listView;
   }
 
@@ -1052,6 +1051,7 @@ export function mountStampHud(
     });
     (root.querySelector("#hud-visibility") as HTMLElement).hidden = view !== "visibility";
     (root.querySelector("#hud-materials-list") as HTMLElement).hidden = view !== "shopping";
+    (root.querySelector("#hud-list-head") as HTMLElement).hidden = view !== "shopping";
     (root.querySelector("#hud-settings-list") as HTMLElement).hidden = view !== "settings";
   }
 
@@ -1494,28 +1494,30 @@ export function mountStampHud(
       <section class="hud-save" id="hud-save" aria-label="Changes to this stamp" hidden></section>
       <div class="hud-stage">
       <div class="hud-lists">
-      <div class="list-bar">
       <div class="list-tabs" role="tablist" aria-label="List">
-        <button type="button" role="tab" data-list="visibility">Visibility <span class="tab-count"></span></button>
-        <button type="button" role="tab" data-list="shopping" title="Everything to gather before you build (L switches tabs)">Shopping list</button>
-        <button type="button" role="tab" data-list="settings">Block setup <span class="tab-count"></span></button>
+        <button type="button" role="tab" data-list="visibility">Visibility<span class="tab-off" hidden></span></button>
+        <button type="button" role="tab" data-list="shopping" title="Everything to gather before you build (L switches tabs)">List</button>
+        <button type="button" role="tab" data-list="settings" hidden>Block setup</button>
       </div>
-      <button type="button" class="swap-mode" id="hud-swap-mode" aria-pressed="false" title="Swap blocks for others (X)">${icon("swap", 16)}<span>Swap</span></button>
-      </div>
-      <p class="meta swap-hint">Click a block to show another in its place.</p>
       <div class="list-tools" id="hud-list-tools"></div>
       <div class="hud-visibility" id="hud-visibility">
         <section class="hud-blocks" aria-label="Blocks">
           <h3><span class="hud-slices-title">Blocks</span>
+            ${swapButton}
             <span class="hud-slice-axis" role="group" aria-label="Show blocks as">
               <button type="button" class="hud-slice-axis-btn" data-blocks-layout="list" title="List with names and counts">${icon("list", 15)}</button>
               <button type="button" class="hud-slice-axis-btn" data-blocks-layout="gallery" title="Gallery: just the blocks">${icon("grid", 15)}</button>
             </span>
             <button type="button" class="hud-slice-all" id="hud-blocks-all" title="Show every kind of block again">All</button>
           </h3>
+          ${swapHint}
           <p class="meta" id="hud-hidden-elsewhere" hidden></p>
           <ol id="hud-visible-list"></ol>
         </section>
+      </div>
+      <div class="list-head" id="hud-list-head" hidden>
+        <h3><span class="hud-slices-title">Blocks</span>${swapButton}</h3>
+        ${swapHint}
       </div>
       <ol id="hud-materials-list" hidden></ol>
       <ol id="hud-settings-list" hidden></ol>
@@ -1525,7 +1527,7 @@ export function mountStampHud(
     </aside>
     <aside class="hud-info" id="hud-info" hidden aria-label="Block info" aria-live="polite">
       <h2 class="hud-info-head">Block</h2>
-      <div id="hud-info-body"><p class="meta">Hover a block in the view, or a row in a list.</p></div>
+      <div id="hud-info-body">${BLOCK_INFO_HINT}</div>
     </aside>
     </div>
   `;
@@ -1535,9 +1537,8 @@ export function mountStampHud(
     iconHtml: (id) => itemSpriteHtml(itemAtlas, id),
     onPick: (from, to) => swapping.pick(from, to),
     onHeld: (from, held) => swapping.held(from, held),
-    from: () => ({ visibility: "Visibility", shopping: "Shopping list", settings: "Block setup" })[currentListView()],
+    from: () => ({ visibility: "Visibility", shopping: "List", settings: "Block setup" })[currentListView()],
   });
-  root.querySelector("#hud-swap-mode")!.addEventListener("click", () => setSwapMode(!swapMode));
   const setChanges = mountSaveAs(root.querySelector("#hud-save")!, root.querySelector("#hud-save-new")!, saving);
   async function saveAsNew(stampId: string, name: string, layers?: KeptLayers): Promise<void> {
     const stamp = byId.get(stampId);
@@ -1687,7 +1688,7 @@ export function mountStampHud(
       return;
     }
     if (target.closest("[data-swap-mode]")) {
-      setSwapMode(true);
+      setSwapMode(!swapMode);
       return;
     }
     const undo = target.closest<HTMLElement>("[data-swap-undo]")?.dataset.swapUndo;
@@ -1867,7 +1868,7 @@ export function mountStampHud(
     back: goBack,
     listView: currentListView,
     toggleListView() {
-      const settingsOff = root.querySelector<HTMLButtonElement>('[data-list="settings"]')!.disabled;
+      const settingsOff = root.querySelector<HTMLButtonElement>('[data-list="settings"]')!.hidden;
       const views = LIST_VIEWS.filter((view) => view !== "settings" || !settingsOff);
       setListView(views[(views.indexOf(currentListView()) + 1) % views.length]);
     },
@@ -1884,21 +1885,15 @@ export function mountStampHud(
       const panel = root.querySelector("#hud-info") as HTMLElement;
       if (html === null) return;
       const body = root.querySelector("#hud-info-body") as HTMLElement;
-      if (!html || !selectedStamp()) {
+      if (!selectedStamp()) {
         hidePanel(panel);
-        body.style.minHeight = "";
         return;
       }
-      const from = panel.getBoundingClientRect().height;
-      body.innerHTML = html;
+      // The panel keeps one height (styles.css): growing with each block would push the end of the list above out of reach.
+      body.innerHTML = html || BLOCK_INFO_HINT;
+      panel.scrollTop = 0;
       paintMaterialIcons();
-      // Within a stamp the panel only grows to fit the tallest block so far, so hovering doesn't make it bounce.
-      const grown = body.style.minHeight;
-      body.style.minHeight = "";
-      const natural = body.getBoundingClientRect().height;
-      body.style.minHeight = `${Math.max(natural, parseFloat(grown) || 0)}px`;
-      if (panel.hidden || panel.classList.contains("leaving")) showPanel(panel);
-      else animateResize(panel, from);
+      showPanel(panel);
     },
     toggleCollections() {
       const stamp = selectedStamp();
