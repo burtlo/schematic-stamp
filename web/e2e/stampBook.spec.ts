@@ -384,9 +384,14 @@ test("layers: numbered squares per axis; click, drag a range, walk it back, All"
   await expect(square(0)).toHaveText("0");
   await expect(page.locator("#hud-slice-all")).toBeDisabled();
 
+  // The squares stay where they are as layers are hidden, whatever the line under the title says.
+  await expect(page.locator(".save-changes")).toHaveText("As built");
+  const before = await square(0).boundingBox();
   await square(0).click();
   await expect(square(0)).toHaveClass(/hidden/);
   expect((await snapshot(page)).slices.hidden).toEqual([0]);
+  await expect(page.locator(".save-changes")).toContainText("shown");
+  expect(await square(0).boundingBox()).toEqual(before);
   await page.locator("#hud-slice-all").click();
   expect((await snapshot(page)).slices.hidden).toEqual([]);
 
@@ -662,7 +667,7 @@ test("design: mix a palette into a block, change its pattern, save it, take it o
   expect(sent!.swaps.map((swap) => swap.to)).toContain("minecraft:cyan_concrete");
 
   await page.locator(".design-remove").click();
-  await expect(page.locator("#hud-save")).toBeHidden();
+  await expect(page.locator(".save-changes")).toHaveText("As built");
   await expect.poll(kinds).toBe(before);
   expect(errors.filter((text) => !text.startsWith("Failed to load resource"))).toEqual([]);
 });

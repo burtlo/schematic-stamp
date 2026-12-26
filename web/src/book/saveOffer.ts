@@ -33,13 +33,13 @@ export function hasChanges(changes: StampChanges): boolean {
 
 /** Why there is nothing to save, or "". */
 export function saveProblem(changes: StampChanges): string {
-  return changes.layers && !changes.layersHoldBlocks && !blocksChanged(changes) ? "The layers shown have no blocks in them, so there is nothing to save." : "";
+  return changes.layers && !changes.layersHoldBlocks && !blocksChanged(changes) ? "No blocks in these layers, so nothing to save." : "";
 }
 
 /** For example "1 kind of block swapped · layers Y 9–45 shown". */
 export function changesText({ swappedTo, textured, layers }: StampChanges): string {
   const count = swappedTo.length;
-  const text = [count ? `${count} ${count === 1 ? "kind" : "kinds"} of block swapped` : "", textured.length ? `${textured.join(", ")} textured` : "", layers ? `layers ${layers} shown` : ""].filter(Boolean).join(" · ");
+  const text = [count ? `${count} ${count === 1 ? "kind" : "kinds"} of block swapped` : "", textured.length ? `${textured.join(", ")} textured` : "", layers ? (/\d/.test(layers) ? `layers ${layers} shown` : "no layers shown") : ""].filter(Boolean).join(" · ");
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 

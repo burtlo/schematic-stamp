@@ -1948,12 +1948,16 @@ kbd {
 }
 /* Save as, beside the stamp's title, with what changed and the name box under it. */
 button.save-as { padding: 0.15rem 0.6rem; font-size: 0.8rem; white-space: nowrap; color: var(--gold); border-color: var(--gold); }
-.save-as[hidden], .collapsed .save-as { display: none; }
+/* Its place is kept, so a long title does not wrap differently when it appears. */
+.save-as[hidden] { display: inline-block; visibility: hidden; }
+.collapsed .save-as { display: none; }
 .hud-save { flex: 0 0 auto; display: grid; gap: 0.4rem; margin-bottom: 0.5rem; }
 .hud-save[hidden], .hud-save [hidden], .hud-save p:empty { display: none; }
 .hud-save p { margin: 0; }
-.save-line { display: flex; align-items: baseline; justify-content: space-between; gap: 0.5rem; font-size: 0.8rem; }
-.save-changes { min-width: 0; overflow-wrap: anywhere; }
+/* One line of a fixed height: the layer squares under it must stay put while someone drags over them. */
+.save-line { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; height: 1.5rem; font-size: 0.8rem; }
+.save-changes { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hud-save:not(.changed) .save-changes { color: var(--muted); }
 .save-line button { flex: 0 0 auto; padding: 0.1rem 0.5rem; font-size: 0.75rem; }
 .save-form .save-cut:not([hidden]) { display: flex; align-items: center; gap: 0.4rem; color: var(--text); cursor: pointer; }
 .save-form .save-cut input { width: auto; margin: 0; accent-color: var(--gold); }
