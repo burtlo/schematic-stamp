@@ -33,6 +33,10 @@ describe("saving changes as a new stamp", () => {
     assert.equal(suggestedName(mixed, false), "Gate (textured Stone)");
   });
 
+  it("says so when every layer is hidden", () => {
+    assert.equal(changesText({ ...cut, layers: "Y ", layersHoldBlocks: false }), "No layers shown");
+  });
+
   it("explains empty layers: nothing to save alone, every layer with a swap", () => {
     assert.match(saveProblem({ ...cut, layersHoldBlocks: false }), /nothing to save/);
     assert.equal(saveProblem({ ...both, layersHoldBlocks: false }), "");

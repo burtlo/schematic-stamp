@@ -9,12 +9,12 @@ export type SaveAsOptions = {
 
 /**
  * Saving the open stamp as a new one while it differs from its file: `saveButton` beside its title, and `root`
- * under the title with what changed, a way back, and the name box. Returns the function that tells it the changes.
+ * under the title with what changed, a way back, and the name box. The line stays when nothing has changed, so
+ * hiding a layer never moves the squares below it mid-drag. Returns the function that tells it the changes.
  */
 export function mountSaveAs(root: HTMLElement, saveButton: HTMLButtonElement, { onSave, onUndo }: SaveAsOptions): (changes: StampChanges | null) => void {
   root.innerHTML = `
     <p class="save-line"><span class="save-changes" role="status"></span><button type="button" id="hud-save-undo" title="Show the stamp as built, with every layer">Undo all</button></p>
-    <p class="meta save-problem"></p>
     <form class="save-form" hidden>
       <label for="hud-save-name">Name for the new stamp</label>
       <input id="hud-save-name" type="text" maxlength="120" required autocomplete="off">
@@ -24,7 +24,8 @@ export function mountSaveAs(root: HTMLElement, saveButton: HTMLButtonElement, { 
       <p class="meta" role="status"></p>
     </form>`;
   const $ = <T extends HTMLElement>(selector: string) => root.querySelector<T>(selector)!;
-  const problemLine = $(".save-problem");
+  const line = $(".save-changes");
+  const undoButton = $<HTMLButtonElement>("#hud-save-undo");
   const form = $<HTMLFormElement>("form");
   const nameBox = $<HTMLInputElement>("#hud-save-name");
   const cutRow = $(".save-cut");
@@ -69,7 +70,7 @@ export function mountSaveAs(root: HTMLElement, saveButton: HTMLButtonElement, { 
   }
 
   saveButton.addEventListener("click", () => (form.hidden ? open() : close()));
-  $("#hud-save-undo").addEventListener("click", onUndo);
+  undoButton.addEventListener("click", onUndo);
   $("[data-cancel]").addEventListener("click", close);
   cutBox.addEventListener("change", suggest);
   form.addEventListener("keydown", (event) => {
@@ -97,11 +98,13 @@ export function mountSaveAs(root: HTMLElement, saveButton: HTMLButtonElement, { 
     const problem = next ? saveProblem(next) : "";
     if (!next || next.stampId !== changes?.stampId || !hasChanges(next) || problem) close();
     changes = next;
-    root.hidden = !next || !hasChanges(next);
-    saveButton.hidden = root.hidden || Boolean(problem);
-    if (!next || root.hidden) return;
-    $(".save-changes").textContent = changesText(next);
-    problemLine.textContent = problem;
+    const changed = Boolean(next && hasChanges(next));
+    root.hidden = !next;
+    root.classList.toggle("changed", changed);
+    undoButton.hidden = !changed;
+    saveButton.hidden = !changed || Boolean(problem);
+    line.textContent = line.title = problem || (next && changed ? changesText(next) : "As built");
+    if (!next || !changed) return;
     suggest();
   };
 }
