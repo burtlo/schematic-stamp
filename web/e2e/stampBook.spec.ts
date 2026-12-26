@@ -925,3 +925,33 @@ test("book: O opens full screen on the open stamp; arrows, pages, Enter opens it
   await expect(book).toHaveCount(0);
   expect(errors).toEqual([]);
 });
+
+test("dragging over the category heading or the view never selects text", async ({ page }) => {
+  await page.goto("/#/redstone/" + andGate.id);
+  const heading = page.locator("#hud-library-title");
+  const amount = page.locator("#hud-library-count");
+  await expect(heading).toHaveText(/Redstone/i);
+  await expect(amount).not.toBeEmpty();
+  const middle = async (part: typeof heading) => {
+    const box = (await part.boundingBox())!;
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  };
+  const view = { x: 700, y: 500 };
+  const drags = [
+    [await middle(heading), view],
+    [await middle(amount), view],
+    [view, await middle(heading)],
+  ];
+  for (const [from, to] of drags) {
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(to.x, to.y, { steps: 8 });
+    await page.mouse.up();
+    expect(await page.evaluate(() => getSelection()!.toString())).toBe("");
+  }
+
+  await page.locator("#hud-search").fill("piston");
+  await page.locator("#hud-search").dblclick();
+  await page.keyboard.type("lamp");
+  await expect(page.locator("#hud-search")).toHaveValue("lamp");
+});
