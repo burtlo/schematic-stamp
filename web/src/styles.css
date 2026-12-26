@@ -42,6 +42,13 @@ body {
   color: var(--text);
   font: 14px/1.4 "Segoe UI", Tahoma, sans-serif;
   overflow: hidden;
+  /* A drag meant for the view must not select the panels' text. */
+  -webkit-user-select: none;
+  user-select: none;
+}
+input, textarea, .stamp-about {
+  -webkit-user-select: text;
+  user-select: text;
 }
 #world, #world canvas {
   position: absolute;
