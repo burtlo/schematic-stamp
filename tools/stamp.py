@@ -298,7 +298,8 @@ def cmd_build(args: argparse.Namespace) -> int:
 
 
 def cmd_check(args: argparse.Namespace) -> int:
-    ok = run("redstone_lint.py", "--category", "redstone")
+    examples = sorted(str(p.parent) for p in (REPO / "examples" / "redstone").glob("*/schematic.schem"))
+    ok = run("redstone_lint.py", "--category", "redstone", *examples)
     print("\n$ unittest discover tools", flush=True)
     ok = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", str(TOOLS), "-p", "test_*.py"],
                         cwd=TOOLS).returncode == 0 and ok
@@ -345,7 +346,14 @@ def main() -> int:
     p = sub.add_parser("test", help="run circuit test files in a headless Minecraft server")
     p.add_argument("paths", nargs="*", help="schematics, .circuit.json files, stamp folders or folders (default: library/redstone)")
     p.add_argument("--wires", action="store_true", help="also run the wire scenarios")
-    p.set_defaults(func=lambda a: circuit_tests().cmd_test(a.paths, a.wires))
+    p.add_argument("--trace", action="store_true", help="record every block change, tick by tick, for the debug view")
+    p.add_argument("--watch", action="append", default=[], metavar="CELL",
+                   help="also watch a port or a block: Q, 3,1,2 or torch=3,1,2 (repeatable)")
+    p.add_argument("--break", dest="breaks", action="append", default=[], metavar="WHEN",
+                   help="also break: 120 (tick), Q=1 or Q>=8 (condition, & for several), ~Q (every change); #2 for the 2nd hit")
+    p.add_argument("--log", dest="logs", action="append", default=[], metavar="WHEN",
+                   help="like --break, but only print the values (no block snapshot)")
+    p.set_defaults(func=lambda a: circuit_tests().cmd_test(a.paths, a.wires, a.trace, a.watch, a.breaks, a.logs))
     p = sub.add_parser("circuit", help="write circuit test files")
     circuit = p.add_subparsers(dest="action", required=True)
     q = circuit.add_parser("new", help="a starter test file beside a schematic, ports found from its blocks")

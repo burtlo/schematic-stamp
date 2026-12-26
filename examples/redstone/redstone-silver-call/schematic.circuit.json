@@ -285,5 +285,28 @@
         }
       ]
     }
-  ]
+  ],
+  "debug": {
+    "watch": [
+      "H",
+      "L",
+      "D"
+    ],
+    "breakpoints": [
+      {
+        "name": "hold torch goes out (a batch loads)",
+        "when": {
+          "H": 0
+        }
+      },
+      {
+        "name": "bottle dispenser fires",
+        "changes": "D"
+      },
+      {
+        "name": "first call settles",
+        "at": 120
+      }
+    ]
+  }
 }
