@@ -1,0 +1,1 @@
+{"schemaVersion":1,"id":"stampphotos","version":"0.1.0","environment":"client","entrypoints":{"client":["stampphotos.StampPhotos"]},"depends":{"minecraft":"*"}}

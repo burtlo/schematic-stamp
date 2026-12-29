@@ -1076,6 +1076,53 @@ test("book: scrolls through a whole category, and both the pictures and the deta
   expect(errors.filter((text) => !text.startsWith("Failed to load resource"))).toEqual([]);
 });
 
+test("book: takes photos of the stamps shown, counts along, and shows them as they come in", async ({ page }) => {
+  // The game itself is not started here: the server's answers and the catalog are stood in for.
+  const mine = redstone.map((stamp, i) => ({ ...stamp, photos: i === 0 ? [3, 7] : undefined }));
+  let photographed = false;
+  let status: object = { state: "idle", ready: true };
+  const asked: { ids?: string[]; stop?: boolean }[] = [];
+  await page.route("**/catalog.json", (route) =>
+    route.fulfill({ json: { ...catalog, categories: ["redstone"], stamps: photographed ? mine.map((s) => ({ ...s, photos: [3, 8] })) : mine } }),
+  );
+  const picture = fs.readFileSync(path.join(web, "public/mc-assets/atlas.png"));
+  await page.route(/\/photo_/, (route) => route.fulfill({ body: picture, contentType: "image/png" }));
+  await page.route("**/photos", (route) => {
+    const body = route.request().postDataJSON();
+    if (body) asked.push(body);
+    if (body?.ids) status = { state: "running", done: 1, total: body.ids.length, ready: true };
+    return route.fulfill({ json: status });
+  });
+  await openLoaded(page, `/#/redstone/${andGate.id}`);
+  await page.keyboard.press("o");
+  const book = page.locator(".book-view");
+  const button = book.locator(".book-photos");
+  await expect(button).toHaveText(`Take photos (${redstone.length - 1})`);
+
+  // A stamp with photos leads with them and keeps one drawn picture at the end.
+  await book.locator(`[data-index][title="${redstone[0].name}"]`).first().click();
+  await expect(book.locator(".book-shot img")).toHaveAttribute("src", /photo_0\.webp\?v=7$/);
+  await expect(book.locator(".book-shots img")).toHaveCount(4);
+  await expect(book.locator(".book-shots img").last()).toHaveAttribute("src", /preview_0\.png$/);
+
+  await button.click();
+  await expect(button).toHaveText(`Photos 1 of ${redstone.length - 1}`);
+  expect(asked[0].ids).toHaveLength(redstone.length - 1);
+  expect(asked[0].ids).not.toContain(redstone[0].id);
+  await expect(book.locator("[data-photo]")).toHaveCount(0);
+  await button.click();
+  await expect(button).toHaveText("Stopping…");
+  expect(asked[1]).toEqual({ stop: true });
+  photographed = true;
+  status = { state: "done", ready: true };
+  await expect(book.locator("[data-photo]")).toBeVisible({ timeout: 8000 });
+  await page.reload();
+  await expect(page.locator("#hud-slice-list .hud-slice").first()).toBeVisible({ timeout: 20_000 });
+  await page.keyboard.press("o");
+  await expect(book.locator(".book-shot img")).toHaveAttribute("src", /photo_0\.webp\?v=8$/);
+  await expect(button).toBeHidden();
+});
+
 test("dragging over the category heading or the view never selects text", async ({ page }) => {
   await page.goto("/#/redstone/" + andGate.id);
   const heading = page.locator("#hud-library-title");

@@ -26,6 +26,7 @@ import os
 import shutil
 from pathlib import Path
 
+from photos import photos_of
 from stamp_cache import StampCache
 from stamp_origin import stamp_sources
 
@@ -373,6 +374,8 @@ def write_catalog_json(
         row = slim_record(record, details=True)
         if stamp_source and record["id"] in stamp_source:
             row["src"] = stamp_source[record["id"]]
+        if photos := photos_of(DEFAULT_LIBRARY / record["category"] / record["id"]):
+            row["photos"] = photos
         rows.append(row)
     payload: dict = {"categories": categories, "stamps": rows}
     if sources:

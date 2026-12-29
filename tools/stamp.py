@@ -7,6 +7,7 @@ One entry point for the whole pipeline: `npm run stamp -- <command>` (or `python
     import [id ...]     turn sources into library stamps (skips ones already imported; --force redoes them)
     generate [name ...] make our own circuits and brewer variants from code (in order; skips steps whose input is missing)
     build               previews -> thumbnails -> catalog and guides -> web assets (only what changed)
+    photos              photograph stamps in the real game, to use as their pictures (tools/photos.py --help)
     check [--browser]   redstone lint and every test; --browser adds the Playwright tests
 
 Each step runs the existing tool script, so every tool still works on its own; see docs/pipeline.md.
@@ -368,7 +369,12 @@ def main() -> int:
     p.add_argument("--bench", action="store_true", help="also run every circuit test in the headless server")
     p.add_argument("--browser", action="store_true", help="also run the Playwright browser tests (needs a built library)")
     p.set_defaults(func=cmd_check)
-    args = parser.parse_args()
+    sub.add_parser("photos", help="photograph stamps in the real game (tools/photos.py --help)", add_help=False)
+    args, rest = parser.parse_known_args()
+    if args.command == "photos":
+        return 0 if run("photos.py", *rest) else 1
+    if rest:
+        parser.error(f"unrecognized arguments: {' '.join(rest)}")
     return args.func(args)
 
 

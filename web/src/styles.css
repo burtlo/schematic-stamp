@@ -1739,6 +1739,9 @@ kbd {
 .book-layout button:last-child { border-radius: 0 7px 7px 0; border-left: 0; }
 .book-layout button[aria-pressed="true"] { background: rgba(var(--accent-rgb), 0.18); border-color: var(--gold); color: var(--gold); }
 .book-count { min-width: 6rem; margin-left: auto; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+.book-photos { display: inline-flex; align-items: center; gap: 0.4rem; font-variant-numeric: tabular-nums; }
+.book-photos[hidden] { display: none; }
+.book-photos.working { border-color: var(--gold); color: var(--gold); }
 .book-head .hud-size { flex: 0 1 12rem; min-width: 9rem; margin-right: 0; }
 .book-head .hud-size button { height: auto; padding: 0.2rem 0; border: 0; background: transparent; }
 .book-head .hud-size input { padding: 0; border: 0; background: transparent; }

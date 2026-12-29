@@ -1,3 +1,4 @@
+import { picturesOf, type PhotoInfo } from "./photos";
 import { createCategory, mountImport, reopenAt, saveSwapped, type KeptLayers } from "./importStamps";
 import { ITEM_ICON_DISPLAY, itemSpriteHtml, loadItemAtlas, loadItemSheet, paintItemIcon, type ItemAtlas } from "./itemIcons";
 import { createThumbLoader } from "./thumbLoader";
@@ -116,6 +117,8 @@ export type Stamp = {
   facts?: [string, string][];
   /** The stamp this was saved from, with other solid blocks or only some of its layers. */
   madeFrom?: string;
+  /** Photos from the real game, shown in place of the drawn pictures. */
+  photos?: PhotoInfo;
   /** Solid blocks shown as another block right now. */
   swapped?: SwappedRow[];
 };
@@ -158,7 +161,7 @@ export type Catalog = {
 /** Slim index entry as written to catalog.json. */
 export type CatalogEntry = Pick<
   Stamp,
-  "id" | "category" | "name" | "tags" | "size" | "blocks" | "main" | "summary" | "src" | "kinds" | "fit" | "added" | "facts" | "madeFrom"
+  "id" | "category" | "name" | "tags" | "size" | "blocks" | "main" | "summary" | "src" | "kinds" | "fit" | "added" | "facts" | "madeFrom" | "photos"
 >;
 
 export const PREVIEW_COUNT = 4;
@@ -173,13 +176,26 @@ export function hydrateCatalog(raw: { categories: string[]; stamps: CatalogEntry
       return {
         ...entry,
         tags: entry.tags ?? [entry.category],
-        previews: Array.from({ length: PREVIEW_COUNT }, (_, i) => `${base}/preview_${i}.png`),
-        thumb: `${base}/thumb.webp`,
+        ...picturesOf(base, PREVIEW_COUNT, entry.photos),
         schem: `${base}/schematic.schem`,
         materials: [],
       };
     }),
   };
+}
+
+/** Take over photos made since the page loaded; true when there were any. */
+export function takeNewPhotos(stamps: Stamp[], entries: CatalogEntry[]): boolean {
+  const photos = new Map(entries.map((entry) => [entry.id, entry.photos]));
+  let changed = false;
+  for (const stamp of stamps) {
+    const now = photos.get(stamp.id);
+    if (!now || now[1] === stamp.photos?.[1]) continue;
+    const base = stamp.schem.slice(0, stamp.schem.lastIndexOf("/"));
+    Object.assign(stamp, { photos: now, ...picturesOf(base, PREVIEW_COUNT, now) });
+    changed = true;
+  }
+  return changed;
 }
 
 const materialRequests = new Map<string, Promise<void>>();
@@ -1892,6 +1908,12 @@ export function mountStampHud(
     categories: catalog.categories,
     label,
     currentCategory: () => (state.tab === "favorites" ? "" : state.tab),
+    onCatalog: (entries) => {
+      if (!takeNewPhotos(catalog.stamps, entries)) return;
+      render();
+      vgrid?.refresh();
+      book?.refresh();
+    },
   });
   search.value = state.search || "";
   search.addEventListener("input", (event) => {

@@ -1,6 +1,6 @@
 import { zipSync } from "fflate";
+import type { CatalogEntry } from "./stampBook";
 
-type CatalogStamp = { id: string; name: string; category: string };
 
 export type ImportOptions = {
   /** The search box; the Import button goes beside it. */
@@ -13,6 +13,8 @@ export type ImportOptions = {
   label: (category: string) => string;
   /** The category being browsed, or "" on the category list and Favorites. */
   currentCategory: () => string;
+  /** The catalog as it is now, each time it changes. */
+  onCatalog: (entries: CatalogEntry[]) => void;
 };
 
 const MAX_FILES = 100;
@@ -286,7 +288,8 @@ export function mountImport(options: ImportOptions): void {
   async function checkCatalog(): Promise<void> {
     try {
       const response = await fetch("/catalog.json", { cache: "no-store" });
-      const catalog = (await response.json()) as { stamps: CatalogStamp[] };
+      const catalog = (await response.json()) as { stamps: CatalogEntry[] };
+      options.onCatalog(catalog.stamps);
       const fresh = catalog.stamps.filter((s) => !known.has(s.id));
       if (!fresh.length || busy) return;
       update.hidden = false;

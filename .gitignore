@@ -54,6 +54,7 @@ web/public/blocks.json
 
 *.jar
 !mod/gradle/wrapper/gradle-wrapper.jar
+!photo/gradle/wrapper/gradle-wrapper.jar
 .cache/
 
 # generated output: rebuild with the tools, never edit by hand

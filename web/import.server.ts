@@ -72,6 +72,7 @@ function whereInbox(repo: string): Promise<string> {
  * - GET /import/info?category=NAME gives the inbox folder for that category (and makes it);
  * - POST /import/NAME adds an upload to a category; POST /import/category makes a new one;
  *   POST /import/swap saves a stamp with other solid blocks, or only some of its layers, as a new stamp;
+ * - GET /photos tells how photographing goes; POST /photos starts or stops it (tools/photos.py --web);
  * - tools/watch_stamps.py runs alongside, importing whatever is dropped in the inbox;
  * - open pages hear "stamp:catalog" whenever web/public/catalog.json changes.
  */
@@ -118,6 +119,16 @@ export function importStamps(repo: string): Plugin {
           const here = known ? path.join(folder, category) : folder;
           fs.mkdirSync(here, { recursive: true });
           send(res, 200, JSON.stringify({ inbox: folder, folder: here, watching: Boolean(watcher) }));
+          return;
+        }
+        if (url.pathname === "/photos") {
+          if (req.method === "POST" && (req.headers["x-stamp-import"] !== "1" || req.headers.origin !== `http://${req.headers.host ?? ""}`)) {
+            send(res, 403, JSON.stringify({ error: "Forbidden" }));
+            return;
+          }
+          const body = req.method === "POST" ? await readBody(req, 1024 ** 2).catch(() => undefined) : undefined;
+          const reply = await runTool(repo, [path.join(repo, "tools", "photos.py"), "--web"], body);
+          send(res, reply.status, reply.json);
           return;
         }
         const match = url.pathname.match(/^\/import\/([a-z0-9_]+)$/);

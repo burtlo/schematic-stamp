@@ -3,7 +3,7 @@
     python tools/open_viewer.py [--headless]
 
 Serves only web/dist, plus the same import routes as the dev viewer (web/import.server.ts):
-GET /import/info?category=NAME, POST /import/NAME, POST /import/category, POST /import/swap, and GET /events, which tells open
+GET /import/info?category=NAME, POST /import/NAME, POST /import/category, POST /import/swap, GET and POST /photos, and GET /events, which tells open
 pages when the catalog changes. The inbox watcher (tools/watch_stamps.py) runs alongside.
 """
 from __future__ import annotations
@@ -36,9 +36,9 @@ def catalog_changed() -> None:
         CATALOG.notify_all()
 
 
-def run_tool(args: list[str], data: bytes = b"") -> tuple[int, bytes]:
-    """Run add_stamps.py; returns the HTTP status and the JSON it printed last."""
-    proc = subprocess.run([sys.executable, str(REPO / "tools/add_stamps.py"), *args],
+def run_tool(args: list[str], data: bytes = b"", tool: str = "add_stamps.py") -> tuple[int, bytes]:
+    """Run a tool; returns the HTTP status and the JSON it printed last."""
+    proc = subprocess.run([sys.executable, str(REPO / "tools" / tool), *args],
                           input=data, cwd=REPO, capture_output=True, env={**os.environ, "PYTHONUTF8": "1"})
     lines = [line for line in proc.stdout.decode("utf8", "replace").splitlines() if line.startswith("{")]
     if not lines:
@@ -55,6 +55,8 @@ class Viewer(SimpleHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/events":
             return self.events()
+        if self.path == "/photos":
+            return self.reply(*run_tool(["--web"], tool="photos.py"))
         if self.path.startswith("/import/info"):
             return self.info()
         return super().do_GET()
@@ -98,6 +100,9 @@ class Viewer(SimpleHTTPRequestHandler):
         if (self.headers.get("Origin") != origin or self.headers.get("Host") != "%s:%d" % self.server.server_address
                 or self.headers.get("X-Stamp-Import") != "1"):
             return self.send_error(403)
+        if self.path == "/photos":
+            size = int(self.headers.get("Content-Length", 0))
+            return self.reply(*run_tool(["--web"], self.rfile.read(size), "photos.py")) if 0 < size <= 1024**2 else self.send_error(413)
         category = self.path.removeprefix("/import/")
         if not self.path.startswith("/import/") or "/" in category:
             return self.send_error(404)

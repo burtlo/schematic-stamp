@@ -6,6 +6,7 @@
  * Arrows move, Page Up / Page Down go a screen at a time, Enter opens the stamp in 3D, Esc goes back.
  */
 import { icon } from "../icons/icons";
+import { mountPhotoButton, type PhotoButton } from "./photos";
 import type { Stamp } from "./stampBook";
 import { createVirtualGrid, type VirtualGrid } from "./virtualGrid";
 
@@ -148,6 +149,7 @@ export function mountBookView(source: BookSource): BookView {
   let focus = 0;
   let preview = 0;
   let gallery: VirtualGrid | null = null;
+  let photos: PhotoButton | null = null;
 
   function build(): HTMLElement {
     const node = document.createElement("section");
@@ -165,6 +167,7 @@ export function mountBookView(source: BookSource): BookView {
           <button type="button" data-book-layout="list" title="Two columns with descriptions (B switches)">☰ List</button>
         </span>
         <span class="book-count" aria-live="polite"></span>
+        <button type="button" class="book-photos" hidden></button>
         <span class="hud-size book-size" role="group" aria-label="Size of the stamps">
           <button type="button" data-book-size="-1" title="Smaller" aria-label="Smaller">${icon("grid", 12)}</button>
           <input type="range" min="0" max="${BOOK_SIZES.pictures.length - 1}" step="1" title="Size of the stamps" aria-label="Size">
@@ -210,6 +213,7 @@ export function mountBookView(source: BookSource): BookView {
     if (layoutBtn) return setLayout(layoutBtn.dataset.bookLayout as BookLayout);
     const step = target.closest<HTMLElement>("[data-book-size]");
     if (step) return setSize(sizes[layout] + Number(step.dataset.bookSize));
+    if (target.closest("[data-photo]") && stamps[focus]) return photos?.take([stamps[focus]]);
     if (target.closest(".book-filters") && source.onFilterClick(target)) {
       focus = 0;
       return refresh();
@@ -389,6 +393,7 @@ export function mountBookView(source: BookSource): BookView {
         <button type="button" class="primary" data-open title="Open it in the 3D view (Enter)">Open in 3D</button>
         <button type="button" data-star class="${starred ? "on" : ""}" aria-pressed="${starred}" title="${starred ? "Remove from" : "Add to"} Favorites (F)">${icon("star", 16)}</button>
         <button type="button" data-collect title="Add to a collection (C)">${icon("folderPlus", 16)}<span>Collect</span></button>
+        ${photos?.free() ? `<button type="button" data-photo title="${stamp.photos ? "Take its photos again" : "Take photos of it"} in the real game, with your shaders">${icon("camera", 16)}</button>` : ""}
       </div>
       ${materials.length ? `<ol class="book-materials">${materials.map((row) => `<li>${source.iconHtml(row.id)}<span class="count">${row.count}</span><span>${esc(row.name)}</span></li>`).join("")}</ol>` : `<p class="book-meta book-loading">Loading the shopping list…</p>`}`;
     for (const img of details.querySelectorAll("img")) if (img.complete && img.naturalWidth) img.classList.add("loaded");
@@ -417,6 +422,7 @@ export function mountBookView(source: BookSource): BookView {
     el!.querySelector(".book-count")!.textContent = stamps.length
       ? `${stamps.length.toLocaleString("en-US")} ${stamps.length === 1 ? "stamp" : "stamps"}`
       : "No stamps";
+    photos?.update(stamps);
     const size = sizes[layout];
     el!.querySelector<HTMLInputElement>(".book-size input")!.value = String(size);
     for (const btn of el!.querySelectorAll<HTMLButtonElement>("[data-book-size]")) {
@@ -536,6 +542,9 @@ export function mountBookView(source: BookSource): BookView {
     if (facing !== null) facing = facingWidth(facing, body.clientWidth);
     applyFacing(body);
     gallery = mountGallery(el);
+    photos = mountPhotoButton(el.querySelector<HTMLButtonElement>(".book-photos")!, () => {
+      if (el) renderFacing();
+    });
     gallery.setItems(stamps.length);
     renderHead();
     renderFacing();
@@ -553,6 +562,8 @@ export function mountBookView(source: BookSource): BookView {
     const node = el;
     el = null;
     gallery = null;
+    photos?.close();
+    photos = null;
     window.removeEventListener("keydown", onKey, true);
     window.removeEventListener("resize", onResize);
     document.querySelector(".collect-menu")?.remove();

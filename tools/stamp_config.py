@@ -97,6 +97,11 @@ def voice_profiles() -> list[Path]:
     return [Path(os.path.expandvars(os.path.expanduser(str(value).strip()))) for value in values if str(value).strip()]
 
 
+def photo_profile() -> Path | None:
+    """The game folder whose shaders and resource packs photos of stamps are taken with (tools/photos.py)."""
+    return _setting("STAMP_PHOTO_PROFILE", "photoProfile")
+
+
 def profile_dir(name: str) -> Path | None:
     """A folder inside the configured game profile, or None."""
     profile = game_profile()
