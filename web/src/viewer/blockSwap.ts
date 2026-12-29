@@ -225,13 +225,22 @@ function placedState(block: SwapBlock, state: string, catalog: SwapCatalog, join
 
 export type SwappedCells = { to: string; cells: number[] };
 
+/** The lower half of a door or tall plant, or the foot of a bed, so both halves take the same block. */
+function mainCell(volume: SchematicVolume, cell: number): number {
+  const { half, part, facing } = parseState(volume.palette[volume.blocks[cell]]).props;
+  if (half === "upper") return cell - volume.width * volume.length;
+  if (part !== "head" || !(facing in SIDES)) return cell;
+  const [dx, , dz] = SIDES[facing as keyof typeof SIDES];
+  return cell - dx - dz * volume.width;
+}
+
 /** The cells of one kind that change, by the block they change to: its swap, with its texture's blocks mixed in. */
 function targets(volume: SchematicVolume, source: SwapSource, choice: SwapChoice, textures: TextureChoice, catalog: SwapCatalog): { block: SwapBlock; cells: number[] }[] {
   const swap = choice[source.id];
   const texture = textures[source.id];
   const cells = swap?.held ? [...source.cells, ...source.held] : source.cells;
   const base = catalog.blocks.get(swap?.to);
-  const which = texture?.mix.length ? textureCells(cells, volume.width, volume.length, texture) : null;
+  const which = texture?.mix.length ? textureCells(source.twoCells ? cells.map((cell) => mainCell(volume, cell)) : cells, volume.width, volume.length, texture) : null;
   if (!which) return base && base.id !== source.id ? [{ block: base, cells }] : [];
   const byBlock = new Map<SwapBlock, number[]>();
   cells.forEach((cell, i) => {

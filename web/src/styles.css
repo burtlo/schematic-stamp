@@ -2070,17 +2070,29 @@ button.save-as { padding: 0.15rem 0.6rem; font-size: 0.8rem; white-space: nowrap
 .design-icons .item-icon, .design-row .item-icon { width: 24px !important; height: 24px !important; min-width: 24px; min-height: 24px; flex: 0 0 24px; }
 .design-palettes { display: grid; grid-template-columns: repeat(auto-fill, minmax(7.2rem, 1fr)); gap: 0.35rem; }
 .design-palettes button { display: grid; justify-items: center; gap: 0.1rem; padding: 0.3rem 0.2rem; font-size: 0.75rem; }
-.design-icons { display: flex; }
+.design-icons { display: flex; align-items: center; }
+.design-icons small { padding-left: 0.2rem; color: var(--muted); }
+/* A palette of your own can be deleted. */
+.design-own { position: relative; display: grid; }
+.design-own [data-forget] { position: absolute; top: 3px; right: 3px; display: grid; place-items: center; width: 1.35rem; height: 1.35rem; padding: 0; border-color: transparent; background: rgba(var(--panel-rgb), 0.85); color: var(--muted); line-height: 1; opacity: 0; }
+.design-own:is(:hover, :focus-within) [data-forget] { opacity: 1; }
+@media (hover: none) { .design-own [data-forget] { opacity: 1; } }
+.hud-design .design-undo { padding: 0.05rem 0.5rem; font-size: 0.78rem; }
+.design-name { display: flex; gap: 0.35rem; margin-top: 0.5rem; }
+.design-name input { flex: 1 1 auto; min-width: 0; }
+.design-name button { flex: 0 0 auto; padding: 0.3rem 0.6rem; font-size: 0.82rem; }
+.design-name [type="submit"] { border-color: var(--gold); color: var(--gold); }
 .design-mix { display: grid; gap: 0.15rem; margin-top: 0.6rem; }
 .design-row { display: grid; grid-template-columns: 24px minmax(0, 1fr) 2.6rem 1.6rem; align-items: center; gap: 0.5rem; }
 .design-row label { display: grid; font-size: 0.78rem; line-height: 1.2; }
 .design-row b { font-size: 0.8rem; text-align: right; color: var(--gold); }
 .design-row button { width: 1.6rem; height: 1.6rem; padding: 0; line-height: 1; }
 .hud-design input[type="range"] { width: 100%; margin: 0; accent-color: var(--accent); }
-.design-add, .design-remove { width: 100%; margin-top: 0.5rem !important; padding: 0.35rem; font-size: 0.82rem !important; }
+.design-add, .design-keep, .design-remove { width: 100%; margin-top: 0.5rem !important; padding: 0.35rem; font-size: 0.82rem !important; }
 .hud-design .design-more { padding: 0.3rem 0; border: none; background: none; font-size: 0.78rem; color: var(--gold); }
 .design-find { margin-top: 0.4rem; }
-.design-find .swap-grid { max-height: 12rem; overflow-y: auto; margin-top: 0.4rem; }
+.design-found { max-height: 12rem; overflow-y: auto; margin-top: 0.4rem; }
+.design-found h4 { margin: 0.6rem 0 0.3rem; font-size: 0.75rem; font-weight: 500; color: var(--muted); }
 .hud-design .design-shuffle { padding: 0.15rem 0.7rem; font-size: 0.78rem; font-weight: 500; letter-spacing: 0; text-transform: none; }
 .design-patterns { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0.3rem; margin-bottom: 0.5rem; }
 .design-patterns button { display: grid; justify-items: center; gap: 0.2rem; padding: 0.3rem 0.1rem; font-size: 0.68rem; line-height: 1.1; }

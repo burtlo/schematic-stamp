@@ -49,7 +49,7 @@ import {
   type SwapChoice,
   type SwapSource,
 } from "./viewer/blockSwap";
-import { mixable, palettesFor, type Texture, type TextureChoice } from "./viewer/texture";
+import { mixable, otherShapes, palettesFor, type Texture, type TextureChoice } from "./viewer/texture";
 import { mountSlicesPanel } from "./viewer/slicesPanel";
 import { icon } from "./icons/icons";
 import { installHotkeys, type Hotkey } from "./viewer/hotkeys";
@@ -280,10 +280,12 @@ function showLists(stamp: Stamp): void {
     stampId: stamp.id,
     blockName: (id) => swapBlocks.blocks.get(id)?.name ?? titleCaseId(id),
     mixable: (id) => mixable(swapBlocks, id),
+    otherShapes: (id) => otherShapes(swapBlocks, id),
+    palettes: (id, saved) => palettesFor(swapBlocks, id, saved),
     items: sources.flatMap((source) => {
       const { id, cells, held } = source;
       const swap = swaps[id] ?? { to: id };
-      if (!cells.length || mixable(swapBlocks, id).length < 2) return [];
+      if (!cells.length) return [];
       const texture = textures[id] ?? null;
       return {
         id,
@@ -291,7 +293,6 @@ function showLists(stamp: Stamp): void {
         count: cells.length + (swap.held ? held.length : 0),
         held: swap.held ? 0 : held.length,
         texture,
-        palettes: palettesFor(swapBlocks, id, swap.to),
         warnings: [...new Set(texture?.mix.flatMap((other) => swapWarnings(original, source, { to: other.id }, swapBlocks).map((text) => text.replace(/^This (block )?/, `${swapBlocks.blocks.get(other.id)?.name}: this $1`))) ?? [])],
       };
     }),

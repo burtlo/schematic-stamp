@@ -139,15 +139,32 @@ export function shares(texture: Texture): number[] {
   return weights.map((weight) => (total ? Math.round((weight / total) * 100) : 0));
 }
 
-/** Full blocks that the catalog lists as shapes of their own. */
-const FULL = /^(solid|grass_block|mycelium|concrete_powder|packed_ice|blue_ice)$/;
+/** Shapes that fill their whole space, so any of them can stand among the others. */
+const FULL = new RegExp(`^(${[
+  "solid", "grass_block", "mycelium", "concrete_powder", "packed_ice", "blue_ice", "ice", "crimson_nylium", "warped_nylium", "soul_sand", "mud",
+  "lodestone", "glowstone", "sea_lantern", "shroomlight", "froglight", "redstone_lamp", "magma_block", "jack_o_lantern", "carved_pumpkin", "bulb",
+  "crafting_table", "cartography_table", "fletching_table", "smithing_table", "loom", "barrel", "furnace", "jukebox", "note_block", "chiseled_bookshelf",
+  "bee_nest", "beehive", "honeycomb_block", "sponge", "wet_sponge", "(brain|bubble|fire|horn|tube)_coral_block", "(brown|red)_mushroom_block", "mushroom_stem",
+  "budding_amethyst", "sculk_catalyst", "reinforced_deepslate", "bedrock", "respawn_anchor", "creaking_heart", "suspicious_(sand|gravel)", "mangrove_roots",
+  "(deepslate_)?redstone_ore", "redstone_block", "target", "tnt", "dispenser", "observer", "crafter", "(chiseled_|polished_|potent_)?sulfur",
+].join("|")})$`);
+const isFull = (block: SwapBlock | undefined) => FULL.test(shapeOf(block?.family));
 
-/** Blocks that can be mixed into `from`: its own shape, or any full block for a full one. */
-export function mixable(catalog: SwapCatalog, from: string): SwapBlock[] {
-  const source = catalog.blocks.get(from);
-  if (!source || source.twoCells) return [];
+/** Blocks that take the place of `shown` neatly: its own shape, or any full block for a full one. Doors and beds keep to their own kind. */
+export function mixable(catalog: SwapCatalog, shown: string): SwapBlock[] {
+  const source = catalog.blocks.get(shown);
+  if (!source) return [];
+  const all = [...catalog.blocks.values()];
+  if (source.twoCells) return all.filter((block) => block.family === source.family);
   const shape = shapeOf(source.family);
-  return [...catalog.blocks.values()].filter((block) => shapeOf(block.family) === shape || (FULL.test(shape) && FULL.test(shapeOf(block.family))));
+  return all.filter((block) => !block.twoCells && (shapeOf(block.family) === shape || (isFull(source) && isFull(block))));
+}
+
+/** Every other block that can still stand there. */
+export function otherShapes(catalog: SwapCatalog, shown: string): SwapBlock[] {
+  if (catalog.blocks.get(shown)?.twoCells) return [];
+  const fits = new Set(mixable(catalog, shown));
+  return [...catalog.blocks.values()].filter((block) => !block.twoCells && !fits.has(block));
 }
 
 /** Blocks that look good together, from the plainest to the one that stands out most. */
@@ -166,25 +183,109 @@ export const PALETTES: { id: string; name: string; blocks: string[] }[] = [
   { id: "worn-wood", name: "Worn wood", blocks: ["spruce_planks", "stripped_spruce_wood", "dark_oak_planks", "oak_planks"] },
   { id: "frost", name: "Frost", blocks: ["snow_block", "white_concrete", "calcite", "packed_ice"] },
   { id: "nether", name: "Nether", blocks: ["netherrack", "nether_bricks", "cracked_nether_bricks", "red_nether_bricks"] },
+  { id: "carved-stone", name: "Carved stone", blocks: ["lodestone", "chiseled_stone_bricks", "stone_bricks", "smooth_stone"] },
+  { id: "obsidian", name: "Obsidian", blocks: ["obsidian", "crying_obsidian", "blackstone", "polished_blackstone"] },
+  { id: "end", name: "The End", blocks: ["end_stone", "end_stone_bricks", "cobblestone", "purpur_block"] },
+  { id: "glow", name: "Glow", blocks: ["glowstone", "shroomlight", "ochre_froglight", "pearlescent_froglight"] },
 ];
 
+/** A palette someone saved: every block in it and how much of each. */
+export type SavedPalette = { name: string; blocks: { id: string; weight: number }[] };
+
 /** The same material as stairs, a slab and so on: stone_bricks makes stone_brick_stairs. */
-const inShape = (block: string, shape: string) => (shape === "solid" ? block : `${block.replace(/(brick|tile)s$/, "$1").replace(/_planks$/, "")}_${shape}`);
+const inShape = (block: string, shape: string) => `${block.replace(/(brick|tile)s$/, "$1").replace(/_(planks|block)$/, "")}_${shape}`;
 
-export type PaletteOffer = { id: string; name: string; blocks: string[] };
-
-/** The palettes that have something to mix into `from` (shown as `base`), the ones made for that block first. */
-export function palettesFor(catalog: SwapCatalog, from: string, base = from): PaletteOffer[] {
-  const can = new Set(mixable(catalog, from).map((block) => block.id));
-  const shape = shapeOf(catalog.blocks.get(from)?.family);
-  const offers = PALETTES.map(({ id, name, blocks }) => {
-    const ids = blocks.map((block) => `minecraft:${FULL.test(shape) ? block : inShape(block, shape)}`).filter((block) => can.has(block));
-    return { id, name, own: ids.includes(base), blocks: ids.filter((block) => block !== base) };
-  }).filter((offer) => offer.blocks.length > 0);
-  return offers.sort((a, b) => Number(b.own) - Number(a.own)).map(({ id, name, blocks }) => ({ id, name, blocks }));
+/** The full block a shaped one is made of: stone_brick_stairs is stone_bricks. */
+function material(catalog: SwapCatalog, block: SwapBlock): string | undefined {
+  const stem = block.id.replace(new RegExp(`_${shapeOf(block.family)}$`), "");
+  return [stem, `${stem}s`, `${stem}_planks`, `${stem}_block`].find((id) => id !== block.id && isFull(catalog.blocks.get(id)));
 }
 
-/** The texture with a palette's blocks in place of its own, less of each one further along. */
+/** `id`, or the same material in the shape of `shown`; undefined when there is no such block. */
+function fitted(catalog: SwapCatalog, id: string, shown: string, fits: Set<string>): string | undefined {
+  if (fits.has(id)) return id;
+  const block = catalog.blocks.get(id);
+  if (!block) return undefined;
+  const full = isFull(block) ? id : material(catalog, block);
+  if (!full) return undefined;
+  const target = catalog.blocks.get(shown);
+  const to = isFull(target) ? full : inShape(full, shapeOf(target?.family));
+  return fits.has(to) ? to : undefined;
+}
+
+/** A palette on offer. A saved one brings its own amounts, `base` being how much of the block itself stays. */
+export type PaletteOffer = { id: string; name: string; blocks: string[]; weights?: number[]; base?: number; saved?: true };
+
+/** Someone's own palette for `shown`, in its shape where there is one. */
+function savedOffer(catalog: SwapCatalog, palette: SavedPalette, shown: string, fits: Set<string>): PaletteOffer | null {
+  const known = palette.blocks.filter(({ id }) => catalog.blocks.has(id));
+  let rows = known.flatMap(({ id, weight }) => {
+    const to = fitted(catalog, id, shown, fits);
+    return to ? [{ id: to, weight }] : [];
+  });
+  // No block of it comes in this shape, so it goes in as it was saved.
+  if (!rows.length && !catalog.blocks.get(shown)?.twoCells) rows = known.filter(({ id }) => !catalog.blocks.get(id)!.twoCells);
+  const amounts = new Map<string, number>();
+  for (const { id, weight } of rows) amounts.set(id, (amounts.get(id) ?? 0) + weight);
+  const base = amounts.get(shown) ?? 0;
+  amounts.delete(shown);
+  if (!amounts.size) return null;
+  return { id: `own:${palette.name}`, name: palette.name, blocks: [...amounts.keys()], weights: [...amounts.values()], base, saved: true };
+}
+
+/** The palettes that have something to mix into `shown`: someone's own, then the ones made for that block, then the rest. */
+export function palettesFor(catalog: SwapCatalog, shown: string, saved: SavedPalette[] = []): PaletteOffer[] {
+  const fits = new Set(mixable(catalog, shown).map((block) => block.id));
+  const offers = PALETTES.map(({ id, name, blocks }) => {
+    const ids = blocks.flatMap((block) => fitted(catalog, `minecraft:${block}`, shown, fits) ?? []);
+    return { id, name, own: ids.includes(shown), blocks: ids.filter((block) => block !== shown) };
+  }).filter((offer) => offer.blocks.length > 0);
+  return [
+    ...saved.flatMap((palette) => savedOffer(catalog, palette, shown, fits) ?? []),
+    ...offers.sort((a, b) => Number(b.own) - Number(a.own)).map(({ id, name, blocks }) => ({ id, name, blocks })),
+  ];
+}
+
+/** The texture with a palette's blocks in place of its own: in the amounts saved, or less of each one further along. */
 export function withPalette(texture: Texture, palette: PaletteOffer): Texture {
-  return { ...texture, base: 5, mix: palette.blocks.slice(0, MAX_MIX).map((id, i) => ({ id, weight: Math.max(1, 3 - i) })) };
+  const { blocks, weights, base = 5 } = palette;
+  if (weights) return { ...texture, base, mix: blocks.map((id, i) => ({ id, weight: weights[i] })) };
+  return { ...texture, base, mix: blocks.slice(0, MAX_MIX).map((id, i) => ({ id, weight: Math.max(1, 3 - i) })) };
+}
+
+/** What a texture on `shown` saves as: the blocks that show at all. */
+export function toPalette(name: string, shown: string, texture: Texture): SavedPalette {
+  return { name, blocks: [{ id: shown, weight: texture.base }, ...texture.mix].filter(({ weight }) => weight > 0) };
+}
+
+const PALETTES_KEY = "stamp-book:palettes";
+
+export function readPalettes(storage: Pick<Storage, "getItem"> = localStorage): SavedPalette[] {
+  try {
+    const list: unknown = JSON.parse(storage.getItem(PALETTES_KEY) ?? "[]");
+    if (!Array.isArray(list)) return [];
+    return list.flatMap((item): SavedPalette[] => {
+      if (typeof item?.name !== "string" || !Array.isArray(item.blocks)) return [];
+      const blocks = item.blocks.filter((row: { id?: unknown; weight?: unknown } | null) => typeof row?.id === "string" && typeof row.weight === "number" && row.weight > 0);
+      return blocks.length ? [{ name: item.name, blocks }] : [];
+    });
+  } catch {
+    return [];
+  }
+}
+
+export function writePalettes(list: SavedPalette[], storage: Pick<Storage, "setItem"> = localStorage): void {
+  try {
+    storage.setItem(PALETTES_KEY, JSON.stringify(list));
+  } catch {
+    /* keeps them for this visit */
+  }
+}
+
+const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+export const findPalette = (list: SavedPalette[], name: string) => list.find((palette) => sameName(palette.name, name));
+
+/** The list with this palette first or, if its name is taken, in that one's place. */
+export function putPalette(list: SavedPalette[], palette: SavedPalette): SavedPalette[] {
+  return findPalette(list, palette.name) ? list.map((other) => (sameName(other.name, palette.name) ? palette : other)) : [palette, ...list];
 }

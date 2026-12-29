@@ -1,5 +1,5 @@
 import { searchBlocks, type SwapBlock } from "../viewer/blockSwap";
-import { MAX_MIX, MAX_SIZE, newTexture, PATTERNS, shares, textureCells, withPalette, type PaletteOffer, type Pattern, type Texture } from "../viewer/texture";
+import { findPalette, MAX_MIX, MAX_SIZE, newTexture, PATTERNS, putPalette, readPalettes, shares, textureCells, toPalette, withPalette, writePalettes, type PaletteOffer, type Pattern, type SavedPalette, type Texture } from "../viewer/texture";
 
 /** One kind of block in the open stamp that others can be mixed into. */
 export type DesignItem = {
@@ -10,15 +10,17 @@ export type DesignItem = {
   /** How many touch a piston and stay as built. */
   held: number;
   texture: Texture | null;
-  palettes: PaletteOffer[];
   warnings: string[];
 };
 
 export type DesignInfo = {
   stampId: string;
   items: DesignItem[];
-  /** Every block that can be mixed into one of the stamp's. */
+  /** Blocks that take the place of this one neatly, and every other block that can stand there. */
   mixable: (id: string) => SwapBlock[];
+  otherShapes: (id: string) => SwapBlock[];
+  /** Palettes for this block, someone's own first. */
+  palettes: (id: string, saved: SavedPalette[]) => PaletteOffer[];
   blockName: (id: string) => string;
 };
 
@@ -42,6 +44,8 @@ const PICTURE = 30;
 const MAX_WEIGHT = 10;
 /** Palettes shown before asking for more. */
 const FEW = 4;
+/** Blocks of other shapes found at a time. */
+const MAX_OTHERS = 60;
 
 /** The Design tab: choose a block, a palette to mix into it and the pattern that places it. */
 export function mountDesignPanel(root: HTMLElement, { iconHtml, layoutButtons, onTexture }: DesignPanelOptions): DesignPanel {
@@ -56,12 +60,19 @@ export function mountDesignPanel(root: HTMLElement, { iconHtml, layoutButtons, o
         <h3>Palette</h3>
         <div class="design-palettes" role="group" aria-label="Palettes"></div>
         <button type="button" class="design-more"></button>
+        <p class="meta design-forgot" role="status" hidden></p>
         <div class="design-mix"></div>
         <button type="button" class="design-add" aria-expanded="false">Add a block</button>
         <div class="design-find" hidden>
           <input type="search" class="design-search" placeholder="Find a block to mix in…" aria-label="Find a block to mix in" autocomplete="off" spellcheck="false">
-          <div class="swap-grid"></div>
+          <div class="design-found"></div>
         </div>
+        <button type="button" class="design-keep" aria-expanded="false">Save as palette</button>
+        <form class="design-name" hidden>
+          <input type="text" maxlength="40" placeholder="Name this palette" aria-label="Name this palette" autocomplete="off" spellcheck="false" required>
+          <button type="submit">Save</button>
+          <button type="button" class="design-cancel">Cancel</button>
+        </form>
         <div class="swap-warning" role="status"></div>
       </section>
       <section class="design-pattern" aria-label="Pattern">
@@ -81,6 +92,18 @@ export function mountDesignPanel(root: HTMLElement, { iconHtml, layoutButtons, o
   let info: DesignInfo | null = null;
   let source = "";
   let allPalettes = false;
+  let saved = readPalettes();
+  let forgotten: SavedPalette[] | null = null;
+  const keepButton = $<HTMLButtonElement>(".design-keep");
+  const nameForm = $<HTMLFormElement>(".design-name");
+  const nameInput = $<HTMLInputElement>(".design-name input");
+  const offersFor = (own: DesignItem) => info!.palettes(own.shown.id, saved);
+  /** The palette in use: the one with these blocks, in these amounts if there are several. */
+  function offerOn(own: DesignItem, offers: PaletteOffer[]): PaletteOffer | undefined {
+    const mix = own.texture?.mix ?? [];
+    const same = offers.filter((offer) => mix.length && offer.blocks.join() === mix.map(({ id }) => id).join());
+    return same.find((offer) => offer.base === own.texture!.base && offer.weights?.join() === mix.map(({ weight }) => weight).join()) ?? same[0];
+  }
   /** What the mix rows were drawn for; dragging a slider changes only their numbers. */
   let drawnMix = "";
 
@@ -100,16 +123,52 @@ export function mountDesignPanel(root: HTMLElement, { iconHtml, layoutButtons, o
   }
 
   function renderPalettes(own: DesignItem): void {
-    const now = own.texture?.mix.map(({ id }) => id).join();
-    const isOn = (offer: PaletteOffer) => offer.blocks.join() === now;
+    const offers = offersFor(own);
+    const on = offerOn(own, offers);
+    const ready = offers.filter((offer) => !offer.saved);
     const more = $(".design-more");
-    more.hidden = own.palettes.length <= FEW;
-    more.textContent = allPalettes ? "Fewer palettes" : `${own.palettes.length - FEW} more palettes`;
-    $(".design-palettes").innerHTML = own.palettes
-      .filter((offer, i) => allPalettes || i < FEW || isOn(offer))
-      .map((offer) =>
-        `<button type="button" data-palette="${offer.id}" aria-pressed="${isOn(offer)}"><span class="design-icons">${offer.blocks.map(iconHtml).join("")}</span><span>${esc(offer.name)}</span></button>`)
+    more.hidden = ready.length <= FEW;
+    more.textContent = allPalettes ? "Fewer palettes" : `${ready.length - FEW} more palettes`;
+    $(".design-palettes").innerHTML = offers
+      .filter((offer) => offer.saved || allPalettes || ready.indexOf(offer) < FEW || offer === on)
+      .map((offer) => {
+        const icons = offer.blocks.length > 4 ? [...offer.blocks.slice(0, 3).map(iconHtml), `<small>+${offer.blocks.length - 3}</small>`] : offer.blocks.map(iconHtml);
+        const button = `<button type="button" data-palette="${esc(offer.id)}" aria-pressed="${offer === on}"><span class="design-icons">${icons.join("")}</span><span>${esc(offer.name)}</span></button>`;
+        return offer.saved
+          ? `<span class="design-own">${button}<button type="button" data-forget="${esc(offer.name)}" title="Delete ${esc(offer.name)}" aria-label="Delete ${esc(offer.name)}">×</button></span>`
+          : button;
+      })
       .join("");
+  }
+
+  function openName(open: boolean): void {
+    nameForm.hidden = !open;
+    keepButton.hidden = open || !item()?.texture;
+    keepButton.setAttribute("aria-expanded", String(open));
+    if (!open) return;
+    const own = item()!;
+    const on = offerOn(own, offersFor(own));
+    nameInput.value = on?.saved ? on.name : "";
+    labelSave();
+    nameInput.focus({ preventScroll: true });
+    nameInput.select();
+    nameForm.scrollIntoView({ block: "nearest" });
+  }
+
+  function labelSave(): void {
+    nameForm.querySelector("[type=submit]")!.textContent = findPalette(saved, nameInput.value.trim()) ? "Replace" : "Save";
+  }
+
+  function setSaved(next: SavedPalette[]): void {
+    saved = next;
+    writePalettes(saved);
+    render();
+  }
+
+  function sayForgot(name: string): void {
+    const line = $(".design-forgot");
+    line.hidden = !name;
+    line.innerHTML = name ? `Deleted ${esc(name)}. <button type="button" class="design-undo">Undo</button>` : "";
   }
 
   function renderMix(own: DesignItem): void {
@@ -166,10 +225,16 @@ export function mountDesignPanel(root: HTMLElement, { iconHtml, layoutButtons, o
     const own = item();
     if (find.hidden || !own || !info) return;
     const used = new Set([own.shown.id, ...(own.texture?.mix.map(({ id }) => id) ?? [])]);
-    const found = searchBlocks(info.mixable(own.id).filter((block) => !used.has(block.id)), search.value.trim());
-    find.querySelector(".swap-grid")!.innerHTML =
-      found.map((block) => `<button type="button" class="swap-tile" data-add="${esc(block.id)}" title="${esc(block.name)}">${iconHtml(block.id)}<span>${esc(block.name)}</span></button>`).join("") ||
-      `<p class="meta">No block matches “${esc(search.value.trim())}”.</p>`;
+    const text = search.value.trim();
+    const free = (blocks: SwapBlock[]) => searchBlocks(blocks.filter((block) => !used.has(block.id)), text);
+    const fits = free(info.mixable(own.shown.id));
+    // Other shapes are many, so they wait for a word to look for, unless there is nothing else.
+    const others = text || !fits.length ? free(info.otherShapes(own.shown.id)).slice(0, MAX_OTHERS) : [];
+    const tiles = (blocks: SwapBlock[]) =>
+      `<div class="swap-grid">${blocks.map((block) => `<button type="button" class="swap-tile" data-add="${esc(block.id)}" title="${esc(block.name)}">${iconHtml(block.id)}<span>${esc(block.name)}</span></button>`).join("")}</div>`;
+    find.querySelector(".design-found")!.innerHTML =
+      (fits.length ? tiles(fits) : "") + (others.length ? `<h4>Other shapes</h4>${tiles(others)}` : "") ||
+      `<p class="meta">No block matches “${esc(text)}”.</p>`;
   }
 
   function openFind(open: boolean): void {
@@ -187,7 +252,7 @@ export function mountDesignPanel(root: HTMLElement, { iconHtml, layoutButtons, o
     const focused = root.contains(document.activeElement) ? { ...(document.activeElement as HTMLElement).dataset } : {};
     draw();
     // Blocks and palettes were drawn again: keep the keyboard where it was.
-    const again = focused.designBlock ? `[data-design-block="${CSS.escape(focused.designBlock)}"]` : focused.palette ? `[data-palette="${focused.palette}"]` : "";
+    const again = focused.designBlock ? `[data-design-block="${CSS.escape(focused.designBlock)}"]` : focused.palette ? `[data-palette="${CSS.escape(focused.palette)}"]` : "";
     if (again) root.querySelector<HTMLElement>(again)?.focus({ preventScroll: true });
   }
 
@@ -203,6 +268,8 @@ export function mountDesignPanel(root: HTMLElement, { iconHtml, layoutButtons, o
     if (own.texture) renderPatterns(own.texture);
     addButton.hidden = (own.texture?.mix.length ?? 0) >= MAX_MIX;
     if (addButton.hidden) openFind(false);
+    if (!own.texture) nameForm.hidden = true;
+    keepButton.hidden = !own.texture || !nameForm.hidden;
     $(".swap-warning").innerHTML = [
       ...own.warnings,
       own.texture && own.held ? `${own.held} touching a piston stay${own.held === 1 ? "s" : ""} as built.` : "",
@@ -213,6 +280,7 @@ export function mountDesignPanel(root: HTMLElement, { iconHtml, layoutButtons, o
     if (id === item()?.id || !info?.items.some((other) => other.id === id)) return;
     source = id;
     openFind(false);
+    openName(false);
     render();
     root.querySelector('[data-design-block].picked')?.scrollIntoView({ block: "nearest" });
   }
@@ -221,15 +289,25 @@ export function mountDesignPanel(root: HTMLElement, { iconHtml, layoutButtons, o
     const button = (event.target as HTMLElement).closest<HTMLElement>("button, li");
     const own = item();
     if (!button || !own) return;
-    const { designBlock, palette, pattern, drop, add } = button.dataset;
+    const { designBlock, palette, pattern, drop, add, forget } = button.dataset;
     const texture = own.texture ?? newTexture();
     if (designBlock) choose(designBlock);
-    else if (palette) onTexture(own.id, withPalette(texture, own.palettes.find((offer) => offer.id === palette)!));
+    else if (palette) onTexture(own.id, withPalette(texture, offersFor(own).find((offer) => offer.id === palette)!));
     else if (pattern) set({ pattern: pattern as Pattern });
     else if (drop) {
       const mix = texture.mix.filter((_, i) => i !== Number(drop) - 1);
       onTexture(own.id, mix.length ? { ...texture, mix } : null);
     } else if (add) set({ mix: [...texture.mix, { id: add, weight: 2 }] });
+    else if (forget) {
+      forgotten = saved;
+      sayForgot(forget);
+      setSaved(saved.filter((other) => other.name !== forget));
+    } else if (button.matches(".design-undo")) {
+      sayForgot("");
+      if (forgotten) setSaved(forgotten);
+      forgotten = null;
+    } else if (button === keepButton) openName(true);
+    else if (button.matches(".design-cancel")) openName(false);
     else if (button === addButton) openFind(find.hidden);
     else if (button.matches(".design-more")) {
       allPalettes = !allPalettes;
@@ -248,6 +326,7 @@ export function mountDesignPanel(root: HTMLElement, { iconHtml, layoutButtons, o
     const input = event.target as HTMLInputElement;
     const texture = item()?.texture;
     if (input === search) renderFind();
+    else if (input === nameInput) labelSave();
     else if (!texture) return;
     else if (input.dataset.set) set({ [input.dataset.set]: Number(input.value) });
     else if (input.dataset.weight) {
@@ -255,6 +334,23 @@ export function mountDesignPanel(root: HTMLElement, { iconHtml, layoutButtons, o
       const weight = Number(input.value);
       set(at ? { mix: texture.mix.map((row, i) => (i === at - 1 ? { ...row, weight } : row)) } : { base: weight });
     }
+  });
+  nameForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const own = item();
+    const name = nameInput.value.trim();
+    if (!own?.texture || !name) return;
+    sayForgot("");
+    nameForm.hidden = true;
+    setSaved(putPalette(saved, toPalette(name, own.shown.id, own.texture)));
+    keepButton.focus({ preventScroll: true });
+    root.querySelector(`[data-palette="${CSS.escape(`own:${name}`)}"]`)?.scrollIntoView({ block: "nearest" });
+  });
+  nameForm.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+    event.stopPropagation();
+    openName(false);
+    keepButton.focus({ preventScroll: true });
   });
   find.addEventListener("keydown", (event) => {
     if (event.key === "Escape") {
@@ -273,6 +369,8 @@ export function mountDesignPanel(root: HTMLElement, { iconHtml, layoutButtons, o
         source = "";
         find.hidden = true;
         openFind(false);
+        nameForm.hidden = true;
+        sayForgot("");
       }
       const mixBefore = item()?.texture?.mix.map(({ id }) => id).join();
       const hadIcons = Boolean(root.querySelector(".design-row .item-sprite"));

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { SchematicVolume } from "../schem/parseSchem";
 import { swapCatalog, swapCells, swapMaterials, swappedRows, swapSources, swapVolume } from "./blockSwap";
-import { mixable, newTexture, palettesFor, PATTERNS, shares, textureCells, withPalette, type Pattern, type Texture } from "./texture";
+import { findPalette, mixable, newTexture, otherShapes, palettesFor, PATTERNS, putPalette, readPalettes, shares, textureCells, toPalette, withPalette, writePalettes, type Pattern, type SavedPalette, type Texture } from "./texture";
 
 const [W, H, L] = [20, 12, 20];
 const cells = Array.from({ length: W * H * L }, (_, i) => i);
@@ -17,9 +17,12 @@ const catalog = swapCatalog({
   solids: names.map((id) => [`minecraft:${id}`, id, 1]),
   blocks: [
     ...names.map((id): [string, string, string, string] => [`minecraft:${id}`, `minecraft:${id}`, id, "solid"]),
+    ["minecraft:lodestone", "minecraft:lodestone", "lodestone", "lodestone"],
+    ["minecraft:lever", "minecraft:lever", "lever", "lever"],
+    ...["oak_door", "spruce_door"].map((id): [string, string, string, string] => [`minecraft:${id}`, `minecraft:${id}`, id, "door"]),
     ...["stone_stairs", "cobblestone_stairs", "andesite_stairs"].map((id): [string, string, string, string] => [`minecraft:${id}`, `minecraft:${id}`, id, "stairs"]),
   ],
-  families: { solid: { props: {}, usual: {} }, stairs: { props: { facing: ["north", "east"] }, usual: { facing: "north" } } },
+  families: { solid: { props: {}, usual: {} }, lodestone: { props: {}, usual: {} }, lever: { props: {}, usual: {} }, door: { props: { half: ["lower", "upper"] }, usual: { half: "lower" } }, stairs: { props: { facing: ["north", "east"] }, usual: { facing: "north" } } },
   looks: ["solid", "stairs"],
 });
 
@@ -62,6 +65,50 @@ describe("textures", () => {
     assert.deepEqual(palettesFor(catalog, "minecraft:stone")[0], { id: "rough-stone", name: "Rough stone", blocks: ["minecraft:andesite", "minecraft:cobblestone", "minecraft:tuff"] });
     assert.deepEqual(palettesFor(catalog, "minecraft:stone_stairs")[0].blocks, ["minecraft:andesite_stairs", "minecraft:cobblestone_stairs"]);
   });
+
+  it("gives every block something: lodestone mixes with other full blocks, and the rest take other shapes", () => {
+    assert.ok(palettesFor(catalog, "minecraft:lodestone").some((offer) => offer.id === "rough-stone"));
+    assert.ok(mixable(catalog, "minecraft:stone").some((block) => block.id === "minecraft:lodestone"));
+    assert.ok(otherShapes(catalog, "minecraft:lever").some((block) => block.id === "minecraft:stone"));
+    assert.deepEqual(mixable(catalog, "minecraft:oak_door").map((block) => block.name), ["oak_door", "spruce_door"]);
+    assert.deepEqual(otherShapes(catalog, "minecraft:oak_door"), []);
+    assert.ok(!otherShapes(catalog, "minecraft:lever").some((block) => block.twoCells));
+  });
+});
+
+describe("palettes of your own", () => {
+  const mine: SavedPalette = { name: "Mine", blocks: [{ id: "minecraft:stone", weight: 6 }, { id: "minecraft:cobblestone", weight: 2 }] };
+
+  it("come first, in the amounts saved; a block outside the palette is replaced by it", () => {
+    const [onStone] = palettesFor(catalog, "minecraft:stone", [mine]);
+    assert.equal(onStone.name, "Mine");
+    assert.deepEqual(withPalette(newTexture(), onStone), { ...newTexture(), base: 6, mix: [{ id: "minecraft:cobblestone", weight: 2 }] });
+    const onLodestone = withPalette(newTexture(), palettesFor(catalog, "minecraft:lodestone", [mine])[0]);
+    assert.equal(onLodestone.base, 0);
+    assert.deepEqual(onLodestone.mix, mine.blocks);
+  });
+
+  it("turn into the block's shape, and back", () => {
+    assert.deepEqual(palettesFor(catalog, "minecraft:andesite_stairs", [mine])[0].blocks, ["minecraft:stone_stairs", "minecraft:cobblestone_stairs"]);
+    const stairs = { name: "Stairs", blocks: [{ id: "minecraft:stone_stairs", weight: 1 }] };
+    assert.deepEqual(palettesFor(catalog, "minecraft:lodestone", [stairs])[0].blocks, ["minecraft:stone"]);
+    assert.deepEqual(palettesFor(catalog, "minecraft:lever", [mine])[0].blocks, ["minecraft:stone", "minecraft:cobblestone"], "as saved when there is no such shape");
+    assert.equal(palettesFor(catalog, "minecraft:oak_door", [mine]).some((offer) => offer.saved), false);
+  });
+
+  it("are saved without what does not show, one to a name", () => {
+    const made = toPalette("Mine", "minecraft:lodestone", { ...newTexture(), base: 0, mix: mine.blocks });
+    assert.deepEqual(made, mine);
+    const list = putPalette(putPalette([], mine), { name: "Other", blocks: mine.blocks });
+    assert.deepEqual(list.map((palette) => palette.name), ["Other", "Mine"]);
+    assert.deepEqual(putPalette(list, { ...mine, name: "mine" }).map((palette) => palette.name), ["Other", "mine"]);
+    assert.equal(findPalette(list, "OTHER")?.name, "Other");
+    let kept = "";
+    writePalettes(list, { setItem: (_, value) => void (kept = value) });
+    assert.deepEqual(readPalettes({ getItem: () => kept }), list);
+    assert.deepEqual(readPalettes({ getItem: () => "[1,{\"name\":\"x\"}]" }), []);
+    assert.deepEqual(readPalettes({ getItem: () => "{" }), []);
+  });
 });
 
 describe("a textured build", () => {
@@ -87,6 +134,16 @@ describe("a textured build", () => {
     const built = tally(swapVolume(volume, swapCells(volume, sources, { [S]: { to: "minecraft:oak_planks" } }, catalog, rough), catalog));
     assert.equal(built[S], undefined);
     assert.ok(built["minecraft:oak_planks"] > 1000 && built["minecraft:tuff"] > 100);
+  });
+
+  it("gives both halves of a door the same block", () => {
+    const door = (half: string) => `minecraft:oak_door[half=${half}]`;
+    const doors: SchematicVolume = { width: 20, height: 2, length: 20, palette: [door("lower"), door("upper")], blocks: Uint16Array.from({ length: 800 }, (_, i) => (i < 400 ? 0 : 1)) } as SchematicVolume;
+    const mix = { "minecraft:oak_door": { ...newTexture(), mix: [{ id: "minecraft:spruce_door", weight: 5 }] } };
+    const built = swapVolume(doors, swapCells(doors, swapSources(doors, () => false), {}, catalog, mix), catalog);
+    const wood = (cell: number) => built.palette[built.blocks[cell]].split("[")[0];
+    assert.ok(new Set(Array.from({ length: 400 }, (_, i) => wood(i))).size === 2);
+    for (let i = 0; i < 400; i++) assert.equal(wood(i), wood(i + 400));
   });
 
   it("keeps the way stairs face", () => {

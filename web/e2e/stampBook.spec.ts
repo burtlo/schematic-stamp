@@ -674,6 +674,51 @@ test("design: mix a palette into a block, change its pattern, save it, take it o
   expect(errors.filter((text) => !text.startsWith("Failed to load resource"))).toEqual([]);
 });
 
+test("design: save a palette, use it on another block, replace it, delete it and undo", async ({ page }) => {
+  const errors = watchErrors(page);
+  await openLoaded(page, `/#/redstone/${andGate.id}`);
+  await page.locator('[data-list="design"]').click();
+  const rows = page.locator("#hud-design-blocks li");
+  const count = await rows.count();
+  expect(count, "every kind of block is listed").toBeGreaterThan(1);
+  const own = page.locator('[data-palette="own:My rock"]');
+  const keep = page.locator(".design-keep");
+  await expect(keep).toBeHidden();
+
+  await page.locator("[data-palette]").first().click();
+  await page.locator('[data-weight="1"]').fill("7");
+  await keep.click();
+  await page.locator(".design-name input").fill("My rock");
+  await page.locator(".design-name input").press("Enter");
+  await expect(own).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("[data-palette]").first()).toHaveAttribute("data-palette", "own:My rock");
+  await expect(page.locator('[data-palette][aria-pressed="true"]')).toHaveCount(1);
+
+  // It is still there after a reload, for the other blocks too, in the amounts saved.
+  await page.reload();
+  await expect(page.locator("#hud-slice-list .hud-slice").first()).toBeAttached({ timeout: 20_000 });
+  await page.locator('[data-list="design"]').click();
+  await own.click();
+  await expect(page.locator('[data-weight="1"]')).toHaveValue("7");
+  await rows.nth(1).click();
+  await expect(own).toHaveAttribute("aria-pressed", "false");
+  await own.click();
+  await expect(own).toHaveAttribute("aria-pressed", "true");
+
+  await keep.click();
+  await expect(page.locator(".design-name input")).toHaveValue("My rock");
+  await expect(page.locator(".design-name [type=submit]")).toHaveText("Replace");
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".design-name")).toBeHidden();
+
+  await own.hover();
+  await page.locator('[data-forget="My rock"]').click();
+  await expect(own).toHaveCount(0);
+  await page.locator(".design-undo").click();
+  await expect(own).toHaveCount(1);
+  expect(errors.filter((text) => !text.startsWith("Failed to load resource"))).toEqual([]);
+});
+
 test("layers: save the ones shown as a new stamp, with the block being tried", async ({ page }) => {
   const errors = watchErrors(page);
   await openLoaded(page, `/#/redstone/${andGate.id}`);
