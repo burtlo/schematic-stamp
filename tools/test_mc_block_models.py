@@ -302,5 +302,15 @@ class McBlockModelTests(unittest.TestCase):
         self.assertAlmostEqual(red, 0.3)
         self.assertEqual((green, blue), (0.0, 0.0))
 
+    def test_only_leaves_the_game_tints_are_tinted(self) -> None:
+        def tint(tree: str) -> tuple:
+            return self.assets.bake_quads(f"minecraft:{tree}_leaves[distance=1,persistent=true,waterlogged=false]")[0]["tint"]
+
+        self.assertEqual(tint("cherry"), (1.0, 1.0, 1.0))
+        self.assertEqual(tint("pale_oak"), (1.0, 1.0, 1.0))
+        self.assertEqual(tint("oak"), tint("jungle"))
+        self.assertEqual(len({tint("oak"), tint("spruce"), tint("birch"), tint("cherry")}), 4)
+
+
 if __name__ == "__main__":
     unittest.main()
