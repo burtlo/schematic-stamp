@@ -313,7 +313,7 @@ export type StampHudHandle = {
   showBlockInfo: (html: string | null) => void;
   /** Open or close the menu that puts the open stamp in collections. */
   toggleCollections: () => void;
-  /** Browse the stamps full screen, a page at a time. */
+  /** Browse the stamps full screen. */
   openBook: () => void;
 };
 
@@ -1512,7 +1512,7 @@ export function mountStampHud(
           <h2 id="hud-library-title">Stamps</h2>
           <span class="hud-nav-count" id="hud-library-count"></span>
         </div>
-        <button type="button" class="panel-corner hud-book-open" id="hud-book-open" title="Browse full screen, a page at a time (O)" aria-label="Browse full screen">${icon("maximize", 15)}</button>
+        <button type="button" class="panel-corner hud-book-open" id="hud-book-open" title="Browse full screen (O)" aria-label="Browse full screen">${icon("maximize", 15)}</button>
         <input id="hud-search" type="search" placeholder="Search stamps or blocks" autocomplete="off">
         <div class="hud-block-filter" id="hud-block-filter" hidden></div>
         <div class="hud-library-tools">

@@ -386,6 +386,8 @@ test("layers: numbered squares per axis; click, drag a range, walk it back, All"
 
   // The squares stay where they are as layers are hidden, whatever the line under the title says.
   await expect(page.locator(".save-changes")).toHaveText("As built");
+  // The panel eases open, so wait for it to settle before measuring.
+  await page.waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== "running" || animation.effect?.getTiming().iterations === Infinity));
   const before = await square(0).boundingBox();
   await square(0).click();
   await expect(square(0)).toHaveClass(/hidden/);
@@ -892,7 +894,7 @@ test("book: O opens full screen on the open stamp; arrows, pages, Enter opens it
   await expect(book.locator(".book-place")).toHaveValue("redstone");
   await expect(book.locator(".book-tile.focus")).toHaveAttribute("title", andGate.name);
   await expect(book.locator(".book-facing h2")).toHaveText(andGate.name);
-  await expect(book.locator(".book-page-no")).toContainText(`${redstone.length} stamps`);
+  await expect(book.locator(".book-count")).toHaveText(`${redstone.length} stamps`);
 
   // The camera keys wait while the book is open: D moves nothing, arrows move the focus.
   const before = await book.locator(".book-tile.focus").getAttribute("data-index");
@@ -902,13 +904,14 @@ test("book: O opens full screen on the open stamp; arrows, pages, Enter opens it
   const next = await book.locator(".book-facing h2").innerText();
   expect(next).not.toBe(andGate.name);
 
-  const perPage = await book.locator(".book-grid > [data-index]").count();
-  if (redstone.length > perPage) {
-    await page.keyboard.press("PageDown");
-    await expect(book.locator(".book-page-no")).toContainText("Page 2");
-    await page.keyboard.press("PageUp");
-    await expect(book.locator(".book-page-no")).toContainText("Page 1");
-  }
+  await page.keyboard.press("Home");
+  await expect(book.locator(".book-tile.focus")).toHaveAttribute("data-index", "0");
+  await page.keyboard.press("End");
+  await expect(book.locator(".book-tile.focus")).toHaveAttribute("data-index", String(redstone.length - 1));
+  await expect(book.locator(".book-tile.focus")).toBeInViewport({ ratio: 0.95 });
+  await page.keyboard.press("Home");
+  for (let i = 0; i < Number(after); i++) await page.keyboard.press("ArrowRight");
+  await expect(book.locator(".book-facing h2")).toHaveText(next);
 
   await page.keyboard.press("b");
   await expect(book.locator(".book-grid")).toHaveClass(/as-list/);
@@ -923,7 +926,57 @@ test("book: O opens full screen on the open stamp; arrows, pages, Enter opens it
   await expect(book).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(book).toHaveCount(0);
-  expect(errors).toEqual([]);
+  // An imported circuit may have no file of its own ports yet, which the browser logs.
+  expect(errors.filter((text) => !text.startsWith("Failed to load resource"))).toEqual([]);
+});
+
+test("book: scrolls through a whole category, and both the pictures and the details can be resized", async ({ page }) => {
+  const errors = watchErrors(page);
+  await openLoaded(page, `/#/redstone/${andGate.id}`);
+  await page.keyboard.press("o");
+  const book = page.locator(".book-view");
+  const scroller = book.locator(".book-pages");
+  await page.keyboard.press("Home");
+
+  // One scroll holds every stamp, but only the rows near the view are drawn.
+  const drawn = book.locator(".book-grid > [data-index]");
+  await expect.poll(() => scroller.evaluate((el) => el.scrollHeight > el.clientHeight * 1.5)).toBe(true);
+  expect(await drawn.count()).toBeLessThan(redstone.length);
+  await scroller.hover();
+  await page.mouse.wheel(0, 100_000);
+  await expect(book.locator(`[data-index="${redstone.length - 1}"]`)).toBeInViewport({ ratio: 0.95 });
+  await page.mouse.wheel(0, -100_000);
+  await expect(book.locator('[data-index="0"]')).toBeInViewport({ ratio: 0.95 });
+
+  const tile = async () => (await book.locator('[data-index="0"]').boundingBox())!.width;
+  const usual = await tile();
+  await book.locator('[data-book-size="1"]').click();
+  await expect.poll(tile).toBeGreaterThan(usual);
+  const larger = await tile();
+
+  const details = async () => (await book.locator(".book-facing").boundingBox())!.width;
+  const wide = await details();
+  const grip = (await book.locator(".book-divider").boundingBox())!;
+  await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(grip.x + grip.width / 2 - 200, grip.y + grip.height / 2, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(async () => Math.round((await details()) - wide)).toBe(200);
+
+  // Both sizes are kept for the next visit.
+  const sized = await tile();
+  await page.reload();
+  await expect(page.locator("#hud-slice-list .hud-slice").first()).toBeVisible({ timeout: 20_000 });
+  await page.keyboard.press("o");
+  await page.keyboard.press("Home");
+  await expect.poll(async () => Math.round((await details()) - wide)).toBe(200);
+  expect(Math.round(await tile())).toBe(Math.round(sized));
+
+  await book.locator(".book-divider").dblclick();
+  await expect.poll(async () => Math.round(await details())).toBe(Math.round(wide));
+  expect(Math.round(await tile())).toBe(Math.round(larger));
+  // An imported circuit may have no file of its own ports yet, which the browser logs.
+  expect(errors.filter((text) => !text.startsWith("Failed to load resource"))).toEqual([]);
 });
 
 test("dragging over the category heading or the view never selects text", async ({ page }) => {

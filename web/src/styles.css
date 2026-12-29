@@ -1699,7 +1699,7 @@ kbd {
 
 .hud-library-foot { gap: 0.35rem; }
 
-/* The Book: the stamps full screen, a page at a time, with the one you are on open large beside them. */
+/* The Book: the stamps full screen in one scroll, with the one you are on open large beside them. */
 .book-view {
   position: fixed;
   inset: 0;
@@ -1738,18 +1738,33 @@ kbd {
 .book-layout button:first-child { border-radius: 7px 0 0 7px; }
 .book-layout button:last-child { border-radius: 0 7px 7px 0; border-left: 0; }
 .book-layout button[aria-pressed="true"] { background: rgba(var(--accent-rgb), 0.18); border-color: var(--gold); color: var(--gold); }
-.book-pager { display: inline-flex; align-items: center; gap: 0.4rem; margin-left: auto; }
-.book-pager button { width: 2.1rem; padding: 0.3rem 0; font-size: 1.1rem; line-height: 1; }
-.book-page-no { min-width: 11rem; text-align: center; color: var(--muted); font-variant-numeric: tabular-nums; }
+.book-count { min-width: 6rem; margin-left: auto; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+.book-head .hud-size { flex: 0 1 12rem; min-width: 9rem; margin-right: 0; }
+.book-head .hud-size button { height: auto; padding: 0.2rem 0; border: 0; background: transparent; }
+.book-head .hud-size input { padding: 0; border: 0; background: transparent; }
 .book-filters { display: flex; flex-wrap: wrap; gap: 0.3rem; align-items: center; }
 .book-body {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) clamp(300px, 32vw, 460px);
-  gap: 1.1rem;
+  grid-template-columns: minmax(0, 1fr) 1.1rem var(--facing, clamp(300px, 32vw, 460px));
 }
-.book-pages { min-width: 0; min-height: 0; overflow: hidden; }
+/* Room at the edges for the ring around the stamp in focus. */
+.book-pages { min-width: 0; min-height: 0; margin: -4px 0 0 -4px; padding: 4px; overflow: hidden auto; scrollbar-gutter: stable; overflow-anchor: none; }
+.book-divider { position: relative; cursor: col-resize; touch-action: none; outline: none; }
+.book-divider::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 4px;
+  height: 3.5rem;
+  border-radius: 2px;
+  background: rgba(var(--fg-rgb), 0.28);
+  transform: translate(-50%, -50%);
+  transition: height 0.15s ease, background 0.15s ease;
+}
+.book-divider:is(:hover, .dragging, :focus-visible)::before { height: 7rem; background: var(--gold); }
 .book-grid {
   display: grid;
   gap: 12px;
@@ -1758,6 +1773,7 @@ kbd {
 .book-tile,
 .book-row {
   position: relative;
+  scroll-margin: 6px;
   display: flex;
   min-width: 0;
   padding: 0;
@@ -1770,7 +1786,7 @@ kbd {
   cursor: pointer;
   transition: border-color 0.12s ease, transform 0.12s ease, box-shadow 0.12s ease;
 }
-.book-tile { flex-direction: column; }
+.book-tile { flex-direction: column; overflow: hidden; }
 .book-tile:hover, .book-row:hover { border-color: rgba(var(--fg-rgb), 0.35); }
 .book-tile.focus, .book-row.focus {
   border-color: var(--gold);
@@ -1807,8 +1823,8 @@ kbd {
 }
 .book-facts { display: block; padding: 0 0.5rem 0.35rem; color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .book-star { position: absolute; top: 6px; right: 8px; color: var(--gold); text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6); }
-.book-grid.as-list .book-row { height: 92px; align-items: center; gap: 0.7rem; padding-right: 1.6rem; }
-.book-grid.as-list .book-pic { flex: 0 0 90px; height: 90px; border-radius: 9px 0 0 9px; }
+.book-grid.as-list .book-row { height: var(--row); align-items: center; gap: 0.7rem; padding-right: 1.6rem; }
+.book-grid.as-list .book-pic { flex: 0 0 calc(var(--row) - 2px); height: calc(var(--row) - 2px); border-radius: 9px 0 0 9px; }
 .book-row-text { display: flex; flex-direction: column; gap: 0.15rem; min-width: 0; }
 .book-row-text b { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .book-row-line {
@@ -1837,6 +1853,8 @@ kbd {
   background: var(--thumb-bg) center / cover no-repeat;
 }
 .book-shots { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; width: min(100%, 40vh); margin: 6px auto 0.6rem; }
+/* Once you size the details, the picture grows with them. */
+.book-body.sized :is(.book-shot, .book-shots) { width: min(100%, 70vh); }
 .book-shots button {
   padding: 0;
   border: 1px solid var(--line);
@@ -1885,7 +1903,8 @@ kbd {
   border-radius: 4px;
 }
 @media (max-width: 820px) {
-  .book-body { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr) auto; }
+  .book-body { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr) auto; gap: 1.1rem; }
+  .book-divider { display: none; }
   .book-facing { max-height: 40vh; }
 }
 @media (prefers-reduced-motion: reduce) {
