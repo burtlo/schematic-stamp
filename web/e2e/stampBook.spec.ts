@@ -776,6 +776,36 @@ test("design: quick changes all count, and a palette saved right after them has 
   await expect(page.locator('[data-weight="2"]')).toHaveValue("9");
 });
 
+test("design: a stamp saved right after a change is saved with it", async ({ page }) => {
+  await openLoaded(page, `/#/redstone/${andGate.id}`);
+  const sent: unknown[] = [];
+  await page.route("**/import/swap", (route) => {
+    sent.push((route.request().postDataJSON() as { swaps: unknown }).swaps);
+    return route.fulfill({ status: 400, json: { error: "Not in a test." } });
+  });
+  await page.locator('[data-list="design"]').click();
+  const palettes = page.locator('[aria-label="Materials"] [data-palette]');
+  const save = async (count: number) => {
+    await page.locator(".save-form button[type=submit]").click();
+    await expect.poll(() => sent.length).toBe(count);
+    await expect(page.locator(".save-form [role=status]")).toHaveText("Not in a test.");
+  };
+  await palettes.first().click();
+  await expect(page.locator("#hud-save")).toContainText("textured");
+  await page.locator("#hud-save-new").click();
+  await save(1);
+  // Another palette, and saved before the build can be drawn again.
+  await page.evaluate(() => {
+    document.querySelectorAll<HTMLButtonElement>('[aria-label="Materials"] [data-palette]')[1].click();
+    document.querySelector<HTMLFormElement>(".save-form")!.requestSubmit();
+  });
+  await expect.poll(() => sent.length).toBe(2);
+  await page.waitForTimeout(700);
+  await save(3);
+  expect(sent[1]).not.toEqual(sent[0]);
+  expect(sent[1]).toEqual(sent[2]);
+});
+
 test("design: a color gradient, and deleting a ready-made palette and bringing it back", async ({ page }) => {
   const errors = watchErrors(page);
   await openLoaded(page, `/#/redstone/${andGate.id}`);

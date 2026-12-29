@@ -716,7 +716,7 @@ async function main(): Promise<void> {
     onRowHover,
     onListView,
     { filter: blockFilter, onChange: onBlocksChanged },
-    { pick: pickSwap, held: holdSwap, texture: setTexture, cells: () => (loaded ? swapCells(loaded.original, sources, swaps, swapBlocks, textures) : []) },
+    { pick: pickSwap, held: holdSwap, texture: setTexture, cells: () => (loaded ? swapCells(loaded.original, sources, swaps, swapBlocks, ownTextures.get(viewingId)) : []) },
     { onSave: saveShown, onUndo: undoChanges },
   );
   const visibilityTab = hudRoot.querySelector<HTMLElement>("#hud-visibility")!;
