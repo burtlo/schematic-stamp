@@ -15,6 +15,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.Biomes;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.Heightmap;
@@ -244,7 +245,10 @@ public final class StampPhotos implements ClientModInitializer {
 		var site = sites.computeIfAbsent(job.ground(), name -> find(level, name));
 		int x = site.x - (min[0] + max[0]) / 2, z = site.z - (min[2] + max[2]) / 2;
 		int y = site.y - min[1] + (job.place.endsWith("-air") ? 5 : job.place.equals("water") ? -1 : 0);
-		if (!job.place.endsWith("-air") && !job.place.startsWith("water")) level(level, x + min[0], x + max[0], z + min[2], z + max[2], site.y);
+		if (!job.place.endsWith("-air") && !job.place.startsWith("water")) {
+			boolean badlands = job.ground().equals("badlands");
+			level(level, x + min[0], x + max[0], z + min[2], z + max[2], site.y, badlands ? Blocks.RED_SAND : Blocks.GRASS_BLOCK, badlands ? Blocks.TERRACOTTA : Blocks.DIRT);
+		}
 		for (var cell : cells) put(level, new BlockPos(x + cell[0], y + cell[1], z + cell[2]), states.get(cell[3]));
 		for (var f : extras) {
 			if (f[0].equals("data")) run(server, "data merge block " + (x + Integer.parseInt(f[1])) + " " + (y + Integer.parseInt(f[2])) + " " + (z + Integer.parseInt(f[3])) + " " + f[4]);
@@ -261,16 +265,16 @@ public final class StampPhotos implements ClientModInitializer {
 	}
 
 	/** Makes the ground even under a build and eases it into the land around, so it seems to have been built there. */
-	private void level(ServerLevel level, int x0, int x1, int z0, int z1, int y) {
+	private void level(ServerLevel level, int x0, int x1, int z0, int z1, int y, Block top, Block below) {
 		for (int x = x0 - EASE; x <= x1 + EASE; x++) for (int z = z0 - EASE; z <= z1 + EASE; z++) {
 			int away = Math.max(Math.max(x0 - x, x - x1), Math.max(z0 - z, z - z1));
 			int slope = Math.max(0, away - 3) / 3;
-			int top = height(level, x, z), ground = ground(level, x, z);
+			int highest = height(level, x, z), ground = ground(level, x, z);
 			int wanted = Math.max(y - slope, Math.min(y + slope, ground));
 			if (wanted == ground && away > 3) continue;
-			for (int h = top; h >= wanted; h--) put(level, new BlockPos(x, h, z), Blocks.AIR.defaultBlockState());
-			for (int h = Math.min(ground, wanted) - 1; h < wanted - 1; h++) put(level, new BlockPos(x, h, z), Blocks.DIRT.defaultBlockState());
-			put(level, new BlockPos(x, wanted - 1, z), Blocks.GRASS_BLOCK.defaultBlockState());
+			for (int h = highest; h >= wanted; h--) put(level, new BlockPos(x, h, z), Blocks.AIR.defaultBlockState());
+			for (int h = Math.min(ground, wanted) - 1; h < wanted - 1; h++) put(level, new BlockPos(x, h, z), below.defaultBlockState());
+			put(level, new BlockPos(x, wanted - 1, z), top.defaultBlockState());
 		}
 	}
 
