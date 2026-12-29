@@ -67,6 +67,8 @@ The left column chooses a stamp: categories, then a category's previews; search 
 
 Colors, corner shading and light follow the plain game without shaders, at its usual brightness setting. Light from lamps spreads block by block, over the ground too, and hiding a layer lets light in, as taking it away would.
 
+The top toolbar and the pictures/list switch show just icons; `M`, or the box in the shortcuts window (`?`), adds their names.
+
 **Pretty** (the sparkle button, or `P`) trades the game's exact look for one like a shader pack's: soft sun shadows, a pale sky with haze, dark water with thin ripples, and lamps that glow in their own colors, blue for soul lanterns and red for redstone torches. Press it again for the accurate view.
 
 **Rulers** (the ruler button, or `G`) lie on the ground one block outside the build, with a tick for every block along X and Z, and one for the height stands at the corner on its left. The numbers match the layer numbers, and the last one is the build's size.

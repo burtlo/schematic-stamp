@@ -749,6 +749,26 @@ test("corner: theme, shortcuts and credits stay in the bottom left, whether the 
   await works();
 });
 
+test("button names: icons alone at first; M or the box in the shortcuts window shows names, and it stays", async ({ page }) => {
+  await page.setViewportSize({ width: 1700, height: 900 });
+  await openLoaded(page, `/#/redstone/${andGate.id}`);
+  const names = [page.locator('[data-cam="left"] > span'), page.locator("[data-pretty] > span"), page.locator('.hud-layout [data-layout="grid"] b')];
+  const shown = async (on: boolean) => { for (const name of names) await expect(name).toBeVisible({ visible: on }); };
+  await shown(false);
+  await expect(page.getByRole("button", { name: "Pictures" })).toBeVisible();
+  await page.keyboard.press("m");
+  await shown(true);
+  await page.reload();
+  await shown(true);
+  await page.locator('[data-extra="help"]').click();
+  const box = page.locator("#show-names");
+  await expect(box).toBeChecked();
+  await box.click();
+  await shown(false);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toBeHidden();
+});
+
 test("design: quick changes all count, and a palette saved right after them has them", async ({ page }) => {
   await openLoaded(page, `/#/redstone/${andGate.id}`);
   await page.locator('[data-list="design"]').click();

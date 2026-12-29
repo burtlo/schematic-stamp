@@ -1,6 +1,7 @@
 /**
  * Hotkey help and About & credits dialogs, opened from the corner buttons or their hotkeys.
  */
+import { namesShown, onNamesChange, showNames } from "./buttonNames";
 import { hotkeyGroups, type Hotkey } from "./hotkeys";
 
 type Credit = { name: string; detail: string; license: string; url?: string };
@@ -103,7 +104,13 @@ export function mountHotkeyHelp(bindings: Hotkey[]): Dialog {
       </section>`,
     )
     .join("");
-  return makeDialog("hotkeys", "Keyboard shortcuts", body + `<p class="dialog-note">Shortcuts pause while you type in the search box.</p>`);
+  const names = `<label class="dialog-switch"><input type="checkbox" id="show-names">Show names on the buttons <kbd>M</kbd></label>`;
+  const dialog = makeDialog("hotkeys", "Keyboard shortcuts", names + body + `<p class="dialog-note">Shortcuts pause while you type in the search box.</p>`);
+  const box = document.getElementById("show-names") as HTMLInputElement;
+  box.checked = namesShown();
+  box.addEventListener("change", () => showNames(box.checked));
+  onNamesChange((on) => (box.checked = on));
+  return dialog;
 }
 
 function creditList(title: string, items: Credit[]): string {

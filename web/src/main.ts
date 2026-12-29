@@ -55,6 +55,7 @@ import { mountSlicesPanel } from "./viewer/slicesPanel";
 import { icon } from "./icons/icons";
 import { installHotkeys, type Hotkey } from "./viewer/hotkeys";
 import { closeOpenDialog, mountAbout, mountHotkeyHelp } from "./viewer/overlays";
+import { namesShown, restoreNames, showNames } from "./viewer/buttonNames";
 import { createPrettyView } from "./viewer/prettyView";
 import { isPretty } from "./viewer/daylight";
 import { bindSceneTheme, getTheme, onThemeChange, toggleTheme } from "./viewer/theme";
@@ -64,6 +65,7 @@ const hudRoot = document.getElementById("hud-root")!;
 const cameraRoot = document.getElementById("camera-root")!;
 const statusEl = document.getElementById("status")!;
 
+restoreNames();
 const ctx = initScene(world);
 const RULERS_KEY = "schematic-stamp-rulers";
 const rulers = createRulers(ctx.scene, ctx.renderer, localStorage.getItem(RULERS_KEY) === "on", getTheme());
@@ -666,6 +668,7 @@ function mountShortcutsAndExtras(): void {
     { group: "Panels", keys: ["5"], match: ["5"], label: "Open the Design tab: mix blocks in a pattern", run: () => hud?.openListView("design") },
     { group: "Panels", keys: ["L"], match: ["l"], label: "Next tab: visibility, list, block setup, design", run: () => hud?.toggleListView() },
     { group: "Look", keys: ["P"], match: ["p"], label: "Pretty: sun shadows, glowing lamps, shiny water and glass", run: () => camera.togglePretty() },
+    { group: "Look", keys: ["M"], match: ["m"], label: "Names on the buttons, or just icons", run: () => showNames(!namesShown()) },
     { group: "Look", keys: ["T"], match: ["t"], label: "Switch light / dark mode", run: toggleTheme },
     { group: "Look", keys: ["?"], match: ["?"], label: "Show these shortcuts", run: () => help.toggle() },
     { group: "Look", keys: ["I"], match: ["i"], label: "About & credits", run: () => about.toggle() },

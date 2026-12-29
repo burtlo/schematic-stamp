@@ -1534,8 +1534,8 @@ export function mountStampHud(
         <div class="hud-block-filter" id="hud-block-filter" hidden></div>
         <div class="hud-library-tools">
           <span class="hud-layout" role="group" aria-label="Show as">
-            <button type="button" data-layout="grid" title="Show as pictures (B switches)"><span aria-hidden="true">▦</span>Pictures</button>
-            <button type="button" data-layout="list" title="Show as a list with names (B switches)"><span aria-hidden="true">☰</span>List</button>
+            <button type="button" data-layout="grid" title="Show as pictures (B switches)" aria-label="Pictures"><span aria-hidden="true">▦</span><b>Pictures</b></button>
+            <button type="button" data-layout="list" title="Show as a list with names (B switches)" aria-label="List"><span aria-hidden="true">☰</span><b>List</b></button>
           </span>
           <select id="hud-sort" class="hud-sort" aria-label="Sort stamps" title="Sort by: Smallest/Largest = ground area the build covers; types = different blocks it uses">
             ${LIBRARY_SORTS.map((option) => `<option value="${option.value}">${esc(option.label)}</option>`).join("")}

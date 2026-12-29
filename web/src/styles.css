@@ -752,6 +752,7 @@ h2.collapsible-head { display: flex; align-items: center; min-height: var(--hud-
   transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 .hud-layout button span { font-size: 0.95rem; font-weight: 400; }
+.hud-layout button b { font-weight: inherit; }
 .hud-layout button:hover { color: var(--text); background: rgba(var(--fg-rgb), 0.08); }
 .hud-layout button[aria-pressed="true"] { color: var(--gold); border-color: var(--gold); background: rgba(var(--accent-rgb), 0.14); }
 .hud-sort {
@@ -780,6 +781,11 @@ h2.collapsible-head { display: flex; align-items: center; min-height: var(--hud-
 .hud-sort:hover, .hud-sort:focus-visible { border-color: rgba(var(--fg-rgb), 0.35); color: var(--text); }
 .hud-sort option { color: var(--text); }
 .has-sort .hud-layout { flex-basis: 54%; }
+/* Just icons: the switch takes only the room it needs. */
+:root:not([data-names="on"]) .hud-layout { flex: 0 0 auto; }
+:root:not([data-names="on"]) .hud-layout button { flex: 0 0 2.2rem; min-width: 0; }
+:root:not([data-names="on"]) .hud-layout button b { display: none; }
+:root:not([data-names="on"]) .has-sort .hud-sort { flex: 1 1 0%; }
 .has-sort .hud-sort {
   flex-basis: 46%;
   margin-left: 0.4rem;
@@ -1033,6 +1039,8 @@ h2.collapsible-head { display: flex; align-items: center; min-height: var(--hud-
   font-size: 0.85rem;
   line-height: 1.4;
 }
+.dialog-switch { display: flex; align-items: center; gap: 0.5rem; cursor: pointer; }
+.dialog-switch input { accent-color: var(--gold); }
 .dialog-section h3 {
   margin: 12px 0 6px;
   font-size: 0.75rem;
@@ -1081,7 +1089,10 @@ kbd {
   pointer-events: none;
 }
 #camera-root > * { pointer-events: auto; }
-@container (max-width: 1010px) {
+/* Names are asked for (viewer/buttonNames.ts), and shown where they fit on one row. */
+:root:not([data-names="on"]) .camera-toolbar button > span { display: none; }
+:root:not([data-names="on"]) .camera-toolbar button { padding: 0.4rem; }
+@container (max-width: 830px) {
   .camera-toolbar button > span { display: none; }
   .camera-toolbar button { padding: 0.4rem; }
 }

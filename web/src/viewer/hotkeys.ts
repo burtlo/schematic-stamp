@@ -16,6 +16,7 @@ export type Hotkey = {
 export function isTyping(target: EventTarget | null): boolean {
   const el = target as HTMLElement | null;
   if (!el || !el.tagName) return false;
+  if ((el as HTMLInputElement).type === "checkbox") return false;
   return el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName);
 }
 
