@@ -968,8 +968,6 @@ h2.collapsible-head { display: flex; align-items: center; min-height: var(--hud-
   margin: 0 0.15rem;
   border-left: 1px solid rgba(var(--fg-rgb), 0.15);
 }
-.toolbar-extras { display: inline-flex; gap: 6px; }
-.toolbar-extras button { padding: 0.35rem; border-radius: 50%; }
 
 /* Panels: softer shadow and focus rings that follow the theme. */
 .hud-left, .hud-library, .hud-materials, .hud-settings {
@@ -1087,7 +1085,7 @@ kbd {
   .camera-toolbar button > span { display: none; }
   .camera-toolbar button { padding: 0.4rem; }
 }
-@container (max-width: 580px) {
+@container (max-width: 400px) {
   .camera-toolbar { flex-wrap: wrap; justify-content: center; }
 }
 .hotkey-list { grid-template-columns: 8.5rem 1fr; }
@@ -1273,6 +1271,31 @@ kbd {
   margin: 0.45rem 0.45rem 0 0;
 }
 .hud-library-foot[hidden] { display: none; }
+/* Theme, shortcuts and credits: over the bottom row of the Stamps panel, and in the same spot when it is folded. */
+.hud-corner {
+  position: absolute;
+  left: calc(0.75rem + 1px);
+  bottom: calc(0.5rem + 1px);
+  z-index: 5;
+  display: flex;
+  gap: 0.3rem;
+}
+.hud-corner button {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  border-radius: 7px;
+  border: 1px solid rgba(var(--fg-rgb), 0.15);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.hud-corner button:hover { color: var(--text); border-color: rgba(var(--fg-rgb), 0.35); }
+.hud-library.collapsed ~ .hud-corner button { background: var(--panel); }
+.hud-library-foot { padding-left: 7.1rem; }
+.hud-library .hud-share-bar { margin-bottom: 2.4rem; }
 .hud-share-toggle {
   display: grid;
   place-items: center;

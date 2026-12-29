@@ -31,8 +31,6 @@ export type CameraHandle = {
   toggleRulers: () => void;
   toggleNumbers: () => void;
   togglePretty: () => void;
-  /** Where extra buttons (theme, help, about) go, after a divider. */
-  extras: HTMLElement;
 };
 
 const BUTTONS: { action: CameraAction; icon: IconName; label: string; title: string }[] = [
@@ -84,8 +82,6 @@ export function mountCameraToolbar(
       <button type="button" data-rulers aria-pressed="false" title="Rulers around the build, one tick per block (G)" aria-label="Rulers (G)">${icon("ruler")}<span>Rulers</span></button>
       <button type="button" data-numbers aria-pressed="false" title="Redstone numbers: dust power, repeater delay (N)" aria-label="Redstone numbers (N)">${icon("hash")}<span>Numbers</span></button>
       <button type="button" data-pretty aria-pressed="false" title="Pretty: sun shadows, glowing lamps, shiny water and glass (P)" aria-label="Pretty (P)">${icon("sparkles")}<span>Pretty</span></button>
-      <span class="toolbar-divider" aria-hidden="true"></span>
-      <span class="toolbar-extras"></span>
     </div>
   `;
 
@@ -227,6 +223,5 @@ export function mountCameraToolbar(
     toggleRulers,
     toggleNumbers,
     togglePretty,
-    extras: root.querySelector<HTMLElement>(".toolbar-extras")!,
   };
 }

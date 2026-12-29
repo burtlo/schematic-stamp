@@ -29,6 +29,7 @@ import { keepSavedNote, mountSaveAs, type SaveAsOptions } from "./saveAs";
 import type { StampChanges } from "./saveOffer";
 import { mountSwapPicker, rowSources, type SwapInfo } from "./swapPicker";
 import { mountDesignPanel, type DesignInfo } from "./designPanel";
+import { isDialogOpen } from "../viewer/overlays";
 import type { Texture } from "../viewer/texture";
 import { swapMaterials, type SwappedCells, type SwappedRow } from "../viewer/blockSwap";
 
@@ -1566,6 +1567,7 @@ export function mountStampHud(
         </div>
       </div>
     </aside>
+    <div class="hud-corner" role="group" aria-label="App"></div>
     </div>
     <div class="hud-col hud-col-right">
     <aside class="hud-materials" id="hud-materials" hidden aria-label="Stamp lists">
@@ -1895,7 +1897,8 @@ export function mountStampHud(
     afterPicking();
   });
   document.addEventListener("keydown", (event) => {
-    if (sharing && event.key === "Escape" && !packing) {
+    // With a window open over it, Esc closes that and keeps the picks.
+    if (sharing && event.key === "Escape" && !packing && !isDialogOpen()) {
       event.preventDefault();
       setSharing(false);
     }

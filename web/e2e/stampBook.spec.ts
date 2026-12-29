@@ -719,6 +719,36 @@ test("design: save a palette, use it on another block, replace it, delete it and
   expect(errors.filter((text) => !text.startsWith("Failed to load resource"))).toEqual([]);
 });
 
+test("corner: theme, shortcuts and credits stay in the bottom left, whether the panel is open, sharing or folded", async ({ page }) => {
+  await openLoaded(page, `/#/redstone/${andGate.id}`);
+  const corner = page.locator(".hud-corner");
+  await expect(page.locator(".camera-toolbar [data-extra]")).toHaveCount(0);
+  await expect(corner.locator("button")).toHaveCount(3);
+  const spot = await corner.boundingBox();
+  /** Nothing else lies over the buttons, and each one works. */
+  const works = async () => {
+    expect(await corner.boundingBox()).toEqual(spot);
+    const theme = () => page.evaluate(() => document.documentElement.dataset.theme);
+    const before = await theme();
+    await corner.locator('[data-extra="theme"]').click();
+    expect(await theme()).not.toBe(before);
+    for (const extra of ["help", "about"]) {
+      await corner.locator(`[data-extra="${extra}"]`).click();
+      await expect(page.getByRole("dialog")).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("dialog")).toBeHidden();
+    }
+  };
+  await works();
+  await page.locator("#hud-share-toggle").click();
+  await expect(page.locator("#hud-share-go")).toBeVisible();
+  await works();
+  await page.locator("#hud-share-clear").click();
+  await page.keyboard.press("1");
+  await expect(page.locator(".hud-library")).toHaveClass(/collapsed/);
+  await works();
+});
+
 test("design: quick changes all count, and a palette saved right after them has them", async ({ page }) => {
   await openLoaded(page, `/#/redstone/${andGate.id}`);
   await page.locator('[data-list="design"]').click();

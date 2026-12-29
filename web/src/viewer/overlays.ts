@@ -78,6 +78,8 @@ function makeDialog(id: string, title: string, body: string): Dialog {
 }
 
 /** Close whichever dialog is open; false when none was. */
+export const isDialogOpen = (): boolean => openDialog !== null;
+
 export function closeOpenDialog(): boolean {
   if (!openDialog) return false;
   openDialog.close();

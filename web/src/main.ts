@@ -635,7 +635,7 @@ function foldPanel(selector: string): void {
   document.querySelector<HTMLButtonElement>(`${selector} .panel-fold`)?.click();
 }
 
-/** Theme, hotkey help and credits buttons on the camera toolbar, and every keyboard shortcut. */
+/** Theme, hotkey help and credits buttons in the bottom left corner, and every keyboard shortcut. */
 function mountShortcutsAndExtras(): void {
   const bindings: Hotkey[] = [
     { group: "Camera", keys: ["A"], match: ["a"], label: "Rotate left 45°", run: () => camera.act("left") },
@@ -675,11 +675,12 @@ function mountShortcutsAndExtras(): void {
   const about = mountAbout();
   void blockAssets.then((ready) => about.setTextures(ready.assets.packName)).catch(() => {});
 
-  camera.extras.innerHTML = `
+  const corner = hudRoot.querySelector<HTMLElement>(".hud-corner")!;
+  corner.innerHTML = `
     <button type="button" data-extra="theme"></button>
     <button type="button" data-extra="help" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts (?)">${icon("keyboard")}</button>
     <button type="button" data-extra="about" title="About & credits (I)" aria-label="About and credits (I)">${icon("info")}</button>`;
-  const themeBtn = camera.extras.querySelector<HTMLButtonElement>('[data-extra="theme"]')!;
+  const themeBtn = corner.querySelector<HTMLButtonElement>('[data-extra="theme"]')!;
   const syncThemeButton = () => {
     const bright = getTheme() === "bright";
     themeBtn.innerHTML = icon(bright ? "moon" : "sun");
@@ -689,8 +690,8 @@ function mountShortcutsAndExtras(): void {
   syncThemeButton();
   onThemeChange(syncThemeButton);
   themeBtn.addEventListener("click", toggleTheme);
-  camera.extras.querySelector('[data-extra="help"]')!.addEventListener("click", () => help.toggle());
-  camera.extras.querySelector('[data-extra="about"]')!.addEventListener("click", () => about.toggle());
+  corner.querySelector('[data-extra="help"]')!.addEventListener("click", () => help.toggle());
+  corner.querySelector('[data-extra="about"]')!.addEventListener("click", () => about.toggle());
 
   installHotkeys(bindings);
   document.addEventListener("keydown", (event) => {
