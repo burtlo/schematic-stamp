@@ -1154,36 +1154,6 @@ test("dragging over the category heading or the view never selects text", async 
   await expect(page.locator("#hud-search")).toHaveValue("lamp");
 });
 
-test("night: the M key or the lamp button darkens the scene, and it stays that way after a reload", async ({ page }) => {
-  const errors = watchErrors(page);
-  await openLoaded(page, `/#/redstone/${andGate.id}`);
-  const night = () => page.evaluate(() => (window as unknown as { __stampDebug: { snapshot(): { night: boolean } } }).__stampDebug.snapshot().night);
-  const button = page.locator("button[data-night]");
-  const brightness = async () => {
-    const png = await page.locator("#world canvas").screenshot();
-    return page.evaluate(async (data) => {
-      const image = new Image();
-      image.src = `data:image/png;base64,${data}`;
-      await image.decode();
-      const canvas = Object.assign(document.createElement("canvas"), { width: 64, height: 64 });
-      const context = canvas.getContext("2d")!;
-      context.drawImage(image, 0, 0, 64, 64);
-      return context.getImageData(0, 0, 64, 64).data.reduce((sum, value, i) => sum + (i % 4 === 3 ? 0 : value), 0);
-    }, png.toString("base64"));
-  };
-  await expect(button).toHaveAttribute("aria-pressed", "false");
-  const day = await brightness();
-  await page.keyboard.press("m");
-  await expect(button).toHaveAttribute("aria-pressed", "true");
-  expect(await night()).toBe(true);
-  await expect.poll(brightness).toBeLessThan(day);
-  await page.reload();
-  await expect(button).toHaveAttribute("aria-pressed", "true");
-  await button.click();
-  expect(await night()).toBe(false);
-  expect(errors).toEqual([]);
-});
-
 test("viewer: a still view stops drawing, and a stamp reads only its own blocks", async ({ page }) => {
   const errors = watchErrors(page);
   const read = new Set<string>();
@@ -1234,4 +1204,25 @@ test("pretty: the P key or its button changes the light, survives a reload, and 
   await page.reload();
   await expect(button).toHaveAttribute("aria-pressed", "true");
   expect(errors).toEqual([]);
+});
+
+test("pretty: a page that starts with it on still shows the build after switching off and on", async ({ page }) => {
+  const problems: string[] = [];
+  page.on("console", (message) => /GL_INVALID|INVALID_OPERATION|Shader Error/.test(message.text()) && problems.push(message.text()));
+  await page.addInitScript(() => localStorage.setItem("schematic-stamp-pretty", "on"));
+  await openLoaded(page, `/#/redstone/${andGate.id}`);
+  const picture = async () => {
+    await page.mouse.move(700, 880);
+    await page.waitForTimeout(700);
+    return (await page.locator("#world canvas").screenshot()).toString("base64");
+  };
+  const first = await picture();
+  await page.keyboard.press("p");
+  const plain = await picture();
+  expect(plain).not.toBe(first);
+  await page.keyboard.press("p");
+  expect(await picture()).toBe(first);
+  await page.keyboard.press("p");
+  expect(await picture()).toBe(plain);
+  expect(problems).toEqual([]);
 });

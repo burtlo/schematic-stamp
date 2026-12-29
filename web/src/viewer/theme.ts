@@ -3,16 +3,15 @@
  * Same names and storage shape as the character editor's theme.
  */
 import * as THREE from "three";
-import { prettyUniforms } from "./prettyLight";
-import { isNight, onNightChange } from "./daylight";
+import { setPrettyDim } from "./prettyLight";
 
 export type Theme = "bright" | "dark";
 
 const STORAGE_KEY = "stamp-book:theme";
 
-const SCENE: Record<Theme, { background: number; night: number; ground: number }> = {
-  bright: { background: 0xcfe6ff, night: 0x0d1430, ground: 0x9fcf86 },
-  dark: { background: 0x050710, night: 0x050710, ground: 0x1b1f3b },
+const SCENE: Record<Theme, { background: number; ground: number }> = {
+  bright: { background: 0xcfe6ff, ground: 0x9fcf86 },
+  dark: { background: 0x050710, ground: 0x1b1f3b },
 };
 
 function stored(): Theme {
@@ -42,14 +41,11 @@ export function onThemeChange(fn: (theme: Theme) => void): void {
 function paintScene(): void {
   if (!sceneTarget) return;
   const colors = SCENE[current];
-  const backdrop = new THREE.Color(isNight() ? colors.night : colors.background);
-  sceneTarget.scene.background = backdrop;
-  prettyUniforms.backdropColor.value.copy(backdrop);
+  sceneTarget.scene.background = new THREE.Color(colors.background);
+  setPrettyDim(current === "dark");
   const material = sceneTarget.ground.material as THREE.MeshStandardMaterial;
   material.color.setHex(colors.ground);
 }
-
-onNightChange(paintScene);
 
 export function setTheme(theme: Theme): void {
   current = theme;

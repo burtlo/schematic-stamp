@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { lampTone, WARM } from "./lampColors";
 import { GROUND_REACH, groundLight, spreadLight } from "./light";
 import type { McAssets } from "./meshBuild";
 
@@ -80,5 +81,39 @@ describe("light on the ground", () => {
     assert.deepEqual([at(1, 0), at(0, 0), at(-5, 0), at(1, 6)], [15, 14, 9, 9]);
     assert.equal(at(2, 0), 15);
     assert.equal(at(-GROUND_REACH, 0, 1), 15);
+  });
+});
+
+describe("colors of lamp light", () => {
+  const lamps: McAssets = {
+    empty: ["minecraft:air"],
+    atlas: "",
+    states: { "minecraft:lantern": { opaque: false, light: [15, 0, 0, 0, 0], quads: [] }, "minecraft:soul_lantern[hanging=true]": { opaque: false, light: [10, 0, 0, 0, 0], quads: [] } },
+  };
+  const row = (...blocks: number[]) => spreadLight(blocks.length, 1, 1, new Uint16Array(blocks), ["minecraft:air", "minecraft:lantern", "minecraft:soul_lantern[hanging=true]"], lamps);
+  const toneAt = (grid: ReturnType<typeof row>, x: number) => [0, 1, 2].map((k) => grid.tones![grid.cell(x, 0, 0) * 3 + k]);
+
+  it("knows blocks by name, with any namespace, and calls the rest warm", () => {
+    assert.equal(lampTone("minecraft:glowstone"), WARM);
+    assert.equal(lampTone("minecraft:candle"), WARM);
+    assert.ok(lampTone("minecraft:soul_torch")[2] > lampTone("minecraft:soul_torch")[0]);
+    assert.notEqual(lampTone("other:blue_candle"), lampTone("minecraft:red_candle_cake"));
+    assert.equal(lampTone("minecraft:red_candle"), lampTone("minecraft:red_candle_cake"));
+  });
+
+  it("needs no colors per cell while all lamps are alike", () => {
+    const grid = row(2, 0, 2);
+    assert.equal(grid.tones, null);
+    assert.equal(grid.tone, lampTone("minecraft:soul_lantern"));
+    assert.equal(row(0, 0).tone, WARM);
+  });
+
+  it("goes from one lamp's color to the other's between them", () => {
+    const grid = row(1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2);
+    const blue = [0, 5, 10].map((x) => toneAt(grid, x)[2]);
+    assert.ok(blue[0] < blue[1] && blue[1] < blue[2], blue.join());
+    // Brightness is the plain game's, whatever the colors.
+    assert.equal(grid.block[grid.cell(0, 0, 0)], 15);
+    assert.equal(grid.block[grid.cell(5, 0, 0)], 10);
   });
 });

@@ -23,6 +23,7 @@ function geometryFromArrays(mesh: MeshArrays, origin: MeshArrays): THREE.BufferG
   geometry.setAttribute("color", new THREE.BufferAttribute(mesh.colors, 3));
   geometry.setAttribute("light", new THREE.BufferAttribute(mesh.lights, 2));
   geometry.setAttribute("surface", new THREE.BufferAttribute(mesh.surfaces, 2));
+  geometry.setAttribute("tone", new THREE.BufferAttribute(mesh.tones, 4, true));
   geometry.translate(-origin.center[0], -origin.min[1], -origin.center[2]);
   const total = mesh.positions.length / 3;
   const opaque = mesh.opaqueVertices ?? total;

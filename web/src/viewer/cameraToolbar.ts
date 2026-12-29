@@ -30,7 +30,6 @@ export type CameraHandle = {
   act: (action: CameraAction) => void;
   toggleRulers: () => void;
   toggleNumbers: () => void;
-  toggleNight: () => void;
   togglePretty: () => void;
   /** Where extra buttons (theme, help, about) go, after a divider. */
   extras: HTMLElement;
@@ -53,9 +52,6 @@ export type CameraToolbarOptions = {
   /** Redstone numbers (dust power, repeater delay) on or off; starts as `numbersOn`. */
   onNumbersToggle?: (on: boolean) => void;
   numbersOn?: boolean;
-  /** Night, with only the build's own lights and the moon, or day; starts as `nightOn`. */
-  onNightToggle?: (on: boolean) => void;
-  nightOn?: boolean;
   /** Sun shadows, glow and reflections, or the plain game's look; starts as `prettyOn`. */
   onPrettyToggle?: (on: boolean) => void;
   prettyOn?: boolean;
@@ -87,7 +83,6 @@ export function mountCameraToolbar(
       <span class="toolbar-divider" aria-hidden="true"></span>
       <button type="button" data-rulers aria-pressed="false" title="Rulers around the build, one tick per block (G)" aria-label="Rulers (G)">${icon("ruler")}<span>Rulers</span></button>
       <button type="button" data-numbers aria-pressed="false" title="Redstone numbers: dust power, repeater delay (N)" aria-label="Redstone numbers (N)">${icon("hash")}<span>Numbers</span></button>
-      <button type="button" data-night aria-pressed="false" title="Night: see the build by its own lights (M)" aria-label="Night (M)">${icon("lamp")}<span>Night</span></button>
       <button type="button" data-pretty aria-pressed="false" title="Pretty: sun shadows, glowing lamps, shiny water and glass (P)" aria-label="Pretty (P)">${icon("sparkles")}<span>Pretty</span></button>
       <span class="toolbar-divider" aria-hidden="true"></span>
       <span class="toolbar-extras"></span>
@@ -180,7 +175,6 @@ export function mountCameraToolbar(
   }
   const toggleRulers = toggleButton("rulers", options.rulersOn, options.onRulersToggle);
   const toggleNumbers = toggleButton("numbers", options.numbersOn, options.onNumbersToggle);
-  const toggleNight = toggleButton("night", options.nightOn, options.onNightToggle);
   const togglePretty = toggleButton("pretty", options.prettyOn, options.onPrettyToggle);
 
   root.addEventListener("click", (event) => {
@@ -232,7 +226,6 @@ export function mountCameraToolbar(
     act,
     toggleRulers,
     toggleNumbers,
-    toggleNight,
     togglePretty,
     extras: root.querySelector<HTMLElement>(".toolbar-extras")!,
   };

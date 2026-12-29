@@ -65,9 +65,9 @@ The left column chooses a stamp: categories, then a category's previews; search 
 
 **Photos** (**Take photos** at the top of the full-screen book, or the camera in a stamp's details) show stamps as they look in the game. A Minecraft of its own opens in the background, builds each stamp in a throwaway world with your shaders and resource packs, and photographs two sides by day and the lights at night. Every photo is kept as it is taken, so you can stop and go on later. Photos then stand in for the drawn pictures; the 3D view stays as it is. It needs Java 25 and `photoProfile` in `stamp.config.json`, the game folder whose look to use; that folder is only read. From a terminal: `npm run stamp -- photos --category rings`.
 
-**Night** (the lamp button, or `M`) shows the build by moonlight and by its own lamps, whose light spreads block by block as in the game, over the ground too; press it again for day. Colors, corner shading and light follow the plain game without shaders, at its usual brightness setting. Hiding a layer lets light in, as taking it away would.
+Colors, corner shading and light follow the plain game without shaders, at its usual brightness setting. Light from lamps spreads block by block, over the ground too, and hiding a layer lets light in, as taking it away would.
 
-**Pretty** (the sparkle button, or `P`) trades the game's exact look for a nicer one: the sun or moon casts soft shadows, lamps glow, and water and glass reflect the sky. It works by day and by night; press it again for the accurate view.
+**Pretty** (the sparkle button, or `P`) trades the game's exact look for one like a shader pack's: soft sun shadows, a pale sky with haze, dark water with thin ripples, and lamps that glow in their own colors, blue for soul lanterns and red for redstone torches. Press it again for the accurate view.
 
 **Rulers** (the ruler button, or `G`) lie on the ground one block outside the build, with a tick for every block along X and Z, and one for the height stands at the corner on its left. The numbers match the layer numbers, and the last one is the build's size.
 

@@ -46,6 +46,8 @@ export type MeshArrays = {
   lights: Float32Array;
   /** For the pretty view, two numbers at each corner: light given off, 0 to 15, and what it is made of (see `WATER`). */
   surfaces: Uint8Array;
+  /** For the pretty view: color of the block light at each corner, four numbers of which the last is unused. */
+  tones: Uint8Array;
   grid: LightGrid;
   center: [number, number, number];
   min: [number, number, number];
@@ -119,7 +121,7 @@ const SELF_CULLING = /^minecraft:(water|ice|frosted_ice|slime_block|honey_block|
 /** How much light a face corner keeps by how many of the cells around it are open (Minecraft's smooth lighting). */
 export const AO_LEVELS = [0.4, 0.6, 0.8, 1];
 
-type CornerLight = { shade: number; block: number; sky: number };
+type CornerLight = { shade: number; block: number; sky: number; /** Color of the block light, when it differs around the build. */ tone?: number[] };
 
 /** What stays the same for every copy of a quad: which way it looks, and how near each corner is to its block's. */
 type QuadShape = { axis: number; t1: number; t2: number; out: number; outside: boolean; weights: number[][] };
@@ -158,6 +160,19 @@ function blend(a: number, b: number, c: number, middle: number, fill: boolean): 
 const cornerShade = [0, 0, 0, 0];
 const cornerBlock = [0, 0, 0, 0];
 const cornerSky = [0, 0, 0, 0];
+const cornerTone = [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]];
+
+/** Color of the light at a corner: that of the cells around it, by how brightly each is lit. */
+function mixTones(into: number[], cells: number[], tones: Uint8Array, block: Uint8Array): void {
+  let total = 0;
+  into.fill(0);
+  for (const at of cells) {
+    const level = block[at] + 0.01;
+    total += level;
+    for (let k = 0; k < 3; k++) into[k] += tones[at * 3 + k] * level;
+  }
+  for (let k = 0; k < 3; k++) into[k] /= total;
+}
 
 /**
  * Light and shade at each corner of a quad, as the game's smooth lighting has it: a face on the outside of its block
@@ -165,14 +180,14 @@ const cornerSky = [0, 0, 0, 0];
  */
 export function quadLight(quad: Quad, x: number, y: number, z: number, grid: LightGrid): CornerLight[] {
   const { axis, t1, t2, out, outside, weights } = shapeOf(quad);
-  const { block, sky, dark, lamp, solid, steps } = grid;
+  const { block, sky, dark, lamp, solid, steps, tones } = grid;
   const own = grid.cell(x, y, z);
   const front = out * steps[axis];
   const moved = outside || solid[own] === 1;
   const base = moved ? own + front : own;
   const glow = quad.glow ?? 0;
   if (quad.flat || lamp[own]) {
-    const flat = { shade: 1, block: Math.max(block[base], glow), sky: Math.max(sky[base], glow) };
+    const flat = { shade: 1, block: Math.max(block[base], glow), sky: Math.max(sky[base], glow), tone: tones ? [tones[base * 3], tones[base * 3 + 1], tones[base * 3 + 2]] : undefined };
     return weights.map(() => flat);
   }
   // Beyond the ring of cells kept around the build there is only open air.
@@ -192,12 +207,14 @@ export function quadLight(quad: Quad, x: number, y: number, z: number, grid: Lig
     const diagonal = boxed ? side1 : side1 + side2 - base;
     cornerShade[i] = AO_LEVELS[3 - dark[side1] - dark[side2] - dark[diagonal]];
     cornerBlock[i] = blend(block[side1], block[side2], block[diagonal], block[base], fill);
+    if (tones) mixTones(cornerTone[i], [base, side1, side2, diagonal], tones, block);
     cornerSky[i] = blend(sky[side1], sky[side2], sky[diagonal], sky[base], fill);
   }
   return weights.map(([a, b, c, d]) => ({
     shade: cornerShade[0] * a + cornerShade[1] * b + cornerShade[2] * c + cornerShade[3] * d,
     block: Math.max(glow, cornerBlock[0] * a + cornerBlock[1] * b + cornerBlock[2] * c + cornerBlock[3] * d),
     sky: Math.max(glow, cornerSky[0] * a + cornerSky[1] * b + cornerSky[2] * c + cornerSky[3] * d),
+    tone: tones ? [0, 1, 2].map((k) => cornerTone[0][k] * a + cornerTone[1][k] * b + cornerTone[2][k] * c + cornerTone[3][k] * d) : undefined,
   }));
 }
 
@@ -238,8 +255,8 @@ export function buildSchematicMesh(
   hidden?: VoxelHidden,
 ): MeshArrays {
   const empty = new Set(assets.empty);
-  const opaque = { positions: [] as number[], uvs: [] as number[], colors: [] as number[], lights: [] as number[], surfaces: [] as number[] };
-  const glass = { positions: [] as number[], uvs: [] as number[], colors: [] as number[], lights: [] as number[], surfaces: [] as number[] };
+  const opaque = { positions: [] as number[], uvs: [] as number[], colors: [] as number[], lights: [] as number[], surfaces: [] as number[], tones: [] as number[] };
+  const glass = { positions: [] as number[], uvs: [] as number[], colors: [] as number[], lights: [] as number[], surfaces: [] as number[], tones: [] as number[] };
   const grid = spreadLight(width, height, length, blocks, palette, assets, hidden);
   const lifted = new Map<Quad, number[][]>();
   const stateAt = (x: number, y: number, z: number): string =>
@@ -254,7 +271,7 @@ export function buildSchematicMesh(
         if (!baked) continue;
         const block = state.split("[", 1)[0];
         const clear = TRANSLUCENT.test(block);
-        const { positions, uvs, colors, lights, surfaces } = clear ? glass : opaque;
+        const { positions, uvs, colors, lights, surfaces, tones } = clear ? glass : opaque;
         const given = lightNumbers(state, assets)[0];
         const made = block === "minecraft:water" ? WATER : clear ? GLASS : 0;
         for (const quad of baked.quads) {
@@ -277,6 +294,8 @@ export function buildSchematicMesh(
               colors.push(tr * light, tg * light, tb * light);
               lights.push(lit[k].block, lit[k].sky);
               surfaces.push(Math.max(given, quad.glow ?? 0), made);
+              const tone = lit[k].tone ?? grid.tone;
+              tones.push(tone[0], tone[1], tone[2], 0);
             }
           }
         }
@@ -292,6 +311,7 @@ export function buildSchematicMesh(
       colors: new Float32Array(),
       lights: new Float32Array(),
       surfaces: new Uint8Array(),
+      tones: new Uint8Array(),
       grid,
       center: [width / 2, height / 2, length / 2],
       min: [0, 0, 0],
@@ -324,6 +344,7 @@ export function buildSchematicMesh(
     colors: new Float32Array(opaque.colors.concat(glass.colors)),
     lights: new Float32Array(opaque.lights.concat(glass.lights)),
     surfaces: new Uint8Array(opaque.surfaces.concat(glass.surfaces)),
+    tones: new Uint8Array(opaque.tones.concat(glass.tones)),
     grid,
     opaqueVertices: opaque.positions.length / 3,
     center,

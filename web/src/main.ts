@@ -56,7 +56,7 @@ import { icon } from "./icons/icons";
 import { installHotkeys, type Hotkey } from "./viewer/hotkeys";
 import { closeOpenDialog, mountAbout, mountHotkeyHelp } from "./viewer/overlays";
 import { createPrettyView } from "./viewer/prettyView";
-import { isNight, isPretty, onNightChange, setNight } from "./viewer/daylight";
+import { isPretty } from "./viewer/daylight";
 import { bindSceneTheme, getTheme, onThemeChange, toggleTheme } from "./viewer/theme";
 
 const world = document.getElementById("world")!;
@@ -70,15 +70,9 @@ const rulers = createRulers(ctx.scene, ctx.renderer, localStorage.getItem(RULERS
 onThemeChange((theme) => rulers.setTheme(theme));
 const NUMBERS_KEY = "schematic-stamp-numbers";
 const redstoneLabels = createRedstoneLabels(ctx.scene, localStorage.getItem(NUMBERS_KEY) !== "off");
-const NIGHT_KEY = "schematic-stamp-night";
 const PRETTY_KEY = "schematic-stamp-pretty";
-const view = createPrettyView(ctx.renderer, ctx.scene, ctx.camera);
+const view = createPrettyView(ctx.renderer, ctx.scene, ctx.camera, ctx.controls.target);
 const camera = mountCameraToolbar(cameraRoot, ctx.camera, ctx.controls, {
-  nightOn: localStorage.getItem(NIGHT_KEY) === "on",
-  onNightToggle(on) {
-    setNight(on);
-    localStorage.setItem(NIGHT_KEY, on ? "on" : "off");
-  },
   prettyOn: localStorage.getItem(PRETTY_KEY) === "on",
   onPrettyToggle(on) {
     view.toggle(on);
@@ -104,7 +98,6 @@ let listView: ListView = "visibility";
 let heldBlock: { x: number; y: number; z: number } | null = null;
 bindSceneTheme(ctx.scene, ctx.ground);
 const renderLoop = startLoop(ctx, view);
-onNightChange(renderLoop.requestRender);
 
 const raycaster = new THREE.Raycaster();
 const ndc = new THREE.Vector2();
@@ -166,7 +159,6 @@ if (import.meta.env.DEV) {
         swaps: Object.fromEntries(Object.entries(swaps).map(([from, swap]) => [from, swap.to])),
         textures,
         rulers: rulers.enabled(),
-        night: isNight(),
         pretty: isPretty(),
         hiddenBlocks: loaded ? [...new Set(loaded.volume.palette.filter((_, i) => hiddenPalette[i]).map(itemIdFromState))] : [],
         sliceRebuilds,
@@ -672,7 +664,6 @@ function mountShortcutsAndExtras(): void {
     { group: "Panels", keys: ["4"], match: ["4"], label: "Fold or open block info", run: () => foldPanel(".hud-info") },
     { group: "Panels", keys: ["5"], match: ["5"], label: "Open the Design tab: mix blocks in a pattern", run: () => hud?.openListView("design") },
     { group: "Panels", keys: ["L"], match: ["l"], label: "Next tab: visibility, list, block setup, design", run: () => hud?.toggleListView() },
-    { group: "Look", keys: ["M"], match: ["m"], label: "Night: see the build by its own lights", run: () => camera.toggleNight() },
     { group: "Look", keys: ["P"], match: ["p"], label: "Pretty: sun shadows, glowing lamps, shiny water and glass", run: () => camera.togglePretty() },
     { group: "Look", keys: ["T"], match: ["t"], label: "Switch light / dark mode", run: toggleTheme },
     { group: "Look", keys: ["?"], match: ["?"], label: "Show these shortcuts", run: () => help.toggle() },

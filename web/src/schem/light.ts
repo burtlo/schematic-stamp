@@ -2,6 +2,7 @@
  * Minecraft's light, worked out for one build standing on open ground: block light spreading from lanterns and the
  * like, and sky light falling in from above and from the sides.
  */
+import { lampTone, WARM, type Tone } from "./lampColors";
 import { baseName, idxXyz, type McAssets, type VoxelHidden } from "./meshBuild";
 
 /** Light given off, light lost passing through, darkens corners, quarters of faces that stop light, always bright. */
@@ -21,6 +22,9 @@ export type LightGrid = {
   lamp: Uint8Array;
   /** 1 where a block lets no light through. */
   solid: Uint8Array;
+  /** Color of the block light in each cell, three numbers from 0 to 255; null when it is `tone` everywhere. */
+  tones: Uint8Array | null;
+  tone: Tone;
   width: number;
   height: number;
   length: number;
@@ -65,16 +69,24 @@ export function spreadLight(
   solid.fill(1, 0, layer);
   const always: number[] = [];
   const sources: number[] = [];
+  const lamps = new Map<Tone, { at: number; level: number }[]>();
+  const colors = palette.map((state) => lampTone(baseName(state)));
   for (let y = 0; y < height; y++) {
     for (let z = 0; z < length; z++) {
       for (let x = 0; x < width; x++) {
-        const found = numbers[blocks[idxXyz(x, y, z, width, length)]] ?? CLEAR;
+        const index = blocks[idxXyz(x, y, z, width, length)];
+        const found = numbers[index] ?? CLEAR;
         if (found === CLEAR || hidden?.(x, y, z)) continue;
         const at = cell(x, y, z);
         [block[at], dim[at], dark[at], faces[at]] = found;
         solid[at] = Number(found[1] >= FULL);
         lamp[at] = Number(found[0] > 0);
-        if (found[0]) sources.push(at);
+        if (found[0]) {
+          sources.push(at);
+          const same = lamps.get(colors[index]);
+          if (same) same.push({ at, level: found[0] });
+          else lamps.set(colors[index], [{ at, level: found[0] }]);
+        }
         if (found[4]) always.push(at);
       }
     }
@@ -113,6 +125,26 @@ export function spreadLight(
   // Brightest first, so few cells are visited twice.
   spread(block, sources.sort((a, b) => block[b] - block[a]));
 
+  let tones: Uint8Array | null = null;
+  if (lamps.size > 1) {
+    // Each color by itself, then mixed by how strongly it reaches a cell.
+    tones = new Uint8Array(count * 3);
+    const strength = new Float32Array(count);
+    const mixed = new Float32Array(count * 3);
+    for (const [color, group] of lamps) {
+      const reached = new Uint8Array(count);
+      for (const { at, level } of group) reached[at] = level;
+      spread(reached, group.sort((a, b) => b.level - a.level).map(({ at }) => at));
+      for (let at = 0; at < count; at++) {
+        if (!reached[at]) continue;
+        const part = reached[at] * reached[at];
+        strength[at] += part;
+        for (let k = 0; k < 3; k++) mixed[at * 3 + k] += color[k] * part;
+      }
+    }
+    for (let at = 0; at < count; at++) for (let k = 0; k < 3; k++) tones[at * 3 + k] = strength[at] ? mixed[at * 3 + k] / strength[at] : WARM[k];
+  }
+
   const open: number[] = [];
   for (let column = 0; column < layer; column++) {
     let above = column + count - layer;
@@ -127,7 +159,7 @@ export function spreadLight(
   }
   spread(sky, open);
   for (const at of always) block[at] = sky[at] = FULL;
-  return { block, sky, dark, lamp, solid, width, height, length, cell, steps: [1, layer, w] };
+  return { block, sky, dark, lamp, solid, tones, tone: lamps.keys().next().value ?? WARM, width, height, length, cell, steps: [1, layer, w] };
 }
 
 /** How far block light reaches over the ground around a build. */
@@ -137,10 +169,11 @@ export const GROUND_REACH = 14;
  * Light on the ground in and around a build, as red (block) and green (sky) from 0 to 255, seen from above with x to
  * the right and z down. Cells under a solid block take their brightest neighbour, so walls have no dark rim.
  */
-export function groundLight(grid: LightGrid): { data: Uint8Array<ArrayBuffer>; width: number; length: number } {
+export function groundLight(grid: LightGrid): { data: Uint8Array<ArrayBuffer>; colors: Uint8Array<ArrayBuffer>; width: number; length: number } {
   const { width, length, cell } = grid;
   const [w, l] = [width + 2 * GROUND_REACH, length + 2 * GROUND_REACH];
   const data = new Uint8Array(w * l * 4);
+  const colors = new Uint8Array(w * l * 4);
   const levels = new Int8Array(w * l * 2);
   const inside = (x: number, z: number) => x >= -1 && z >= -1 && x <= width && z <= length;
   const each = (visit: (x: number, z: number, at: number) => void) => {
@@ -159,8 +192,11 @@ export function groundLight(grid: LightGrid): { data: Uint8Array<ArrayBuffer>; w
     levels[at] = Math.max(0, grid.block[cell(nearX, 0, nearZ)] - Math.abs(x - nearX) - Math.abs(z - nearZ));
     levels[at + 1] = FULL;
   });
-  each((_x, _z, at) => {
+  each((x, z, at) => {
     const out = at * 2;
+    const from = cell(Math.min(Math.max(x, -1), width), 0, Math.min(Math.max(z, -1), length)) * 3;
+    for (let k = 0; k < 3; k++) colors[out + k] = grid.tones ? grid.tones[from + k] : grid.tone[k];
+    colors[out + 3] = 255;
     for (const k of [0, 1]) {
       let level = levels[at + k];
       if (level < 0) {
@@ -171,5 +207,5 @@ export function groundLight(grid: LightGrid): { data: Uint8Array<ArrayBuffer>; w
     }
     data[out + 3] = 255;
   });
-  return { data, width: w, length: l };
+  return { data, colors, width: w, length: l };
 }
