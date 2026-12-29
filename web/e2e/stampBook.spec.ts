@@ -719,6 +719,24 @@ test("design: save a palette, use it on another block, replace it, delete it and
   expect(errors.filter((text) => !text.startsWith("Failed to load resource"))).toEqual([]);
 });
 
+test("save as: says what to say in the game, until another stamp is opened", async ({ page }) => {
+  const errors = watchErrors(page);
+  await openLoaded(page, `/#/redstone/${andGate.id}`);
+  const note = page.locator(".saved-note");
+  await expect(note).toBeHidden();
+  await page.locator('[data-list="design"]').click();
+  await page.locator("[data-palette]").first().click();
+  // Answered here, so the test leaves the library and the game alone; the page then opens the stamp named.
+  await page.route("**/import/swap", (route) => route.fulfill({ json: { added: 1, skipped: 0, category: "redstone", id: andGate.id, say: "rocky gate" } }));
+  await page.locator("#hud-save-new").click();
+  await page.locator(".save-form button[type=submit]").click();
+  await expect(note).toHaveText("Also in your game. Say “show me rocky gate”.", { timeout: 20_000 });
+  await page.reload();
+  await expect(page.locator("#hud-slice-list .hud-slice").first()).toBeAttached({ timeout: 20_000 });
+  await expect(note).toBeHidden();
+  expect(errors.filter((text) => !text.startsWith("Failed to load resource"))).toEqual([]);
+});
+
 test("layers: save the ones shown as a new stamp, with the block being tried", async ({ page }) => {
   const errors = watchErrors(page);
   await openLoaded(page, `/#/redstone/${andGate.id}`);

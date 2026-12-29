@@ -24,7 +24,7 @@ import {
 } from "./collections";
 import { loadBlockIndex, stampsUsingAll, suggestBlocks, type BlockIndex } from "./blockSearch";
 import { mountBookView, type BookView } from "./bookView";
-import { mountSaveAs, type SaveAsOptions } from "./saveAs";
+import { keepSavedNote, mountSaveAs, type SaveAsOptions } from "./saveAs";
 import type { StampChanges } from "./saveOffer";
 import { mountSwapPicker, rowSources, type SwapInfo } from "./swapPicker";
 import { mountDesignPanel, type DesignInfo } from "./designPanel";
@@ -1624,7 +1624,8 @@ export function mountStampHud(
   async function saveAsNew(stampId: string, name: string, layers?: KeptLayers): Promise<void> {
     const stamp = byId.get(stampId);
     if (!stamp) return;
-    const id = await saveSwapped({ category: stamp.category, id: stamp.id, name, swaps: swapping.cells(), layers });
+    const { id, note } = await saveSwapped({ category: stamp.category, id: stamp.id, name, swaps: swapping.cells(), layers });
+    keepSavedNote(id, note);
     reopenAt(STORE, stamp.category, id);
   }
   /** What the picker shows for the open stamp, kept to draw again once the block pictures arrive. */

@@ -1,6 +1,7 @@
 {
   "minecraftJar": "C:/Users/YOU/AppData/Roaming/ModrinthApp/meta/versions/26.2-0.19.3/26.2-0.19.3.jar",
   "gameProfile": "C:/Users/YOU/AppData/Roaming/ModrinthApp/profiles/Survival with Audrey",
+  "voiceProfiles": ["C:/Users/YOU/AppData/Roaming/ModrinthApp/profiles/Survival with Audrey"],
   "resourcePack": "Redstone Tweaks 2.5.6.zip",
   "sources": {
     "girl-powers": "C:/Users/YOU/AppData/Roaming/ModrinthApp/profiles/Girl Powers II 1.0.0/schematics"

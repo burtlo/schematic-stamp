@@ -7,6 +7,20 @@ export type SaveAsOptions = {
   onUndo: () => void;
 };
 
+const NOTE_KEY = "stamp-book:saved-note";
+
+/** Shows a line under this stamp's title once the page has reloaded with it. */
+export function keepSavedNote(stampId: string, note: string): void {
+  if (note) sessionStorage.setItem(NOTE_KEY, JSON.stringify({ stampId, note }));
+}
+
+/** The line kept for after the reload, once. */
+function takeSavedNote(): { stampId: string; note: string } | null {
+  const kept = sessionStorage.getItem(NOTE_KEY);
+  sessionStorage.removeItem(NOTE_KEY);
+  return kept ? JSON.parse(kept) : null;
+}
+
 /**
  * Saving the open stamp as a new one while it differs from its file: `saveButton` beside its title, and `root`
  * under the title with what changed, a way back, and the name box. The line stays when nothing has changed, so
@@ -15,6 +29,7 @@ export type SaveAsOptions = {
 export function mountSaveAs(root: HTMLElement, saveButton: HTMLButtonElement, { onSave, onUndo }: SaveAsOptions): (changes: StampChanges | null) => void {
   root.innerHTML = `
     <p class="save-line"><span class="save-changes" role="status"></span><button type="button" id="hud-save-undo" title="Show the stamp as built, with every layer">Undo all</button></p>
+    <p class="meta saved-note" role="status" hidden></p>
     <form class="save-form" hidden>
       <label for="hud-save-name">Name for the new stamp</label>
       <input id="hud-save-name" type="text" maxlength="120" required autocomplete="off">
@@ -31,6 +46,8 @@ export function mountSaveAs(root: HTMLElement, saveButton: HTMLButtonElement, { 
   const cutRow = $(".save-cut");
   const cutBox = $<HTMLInputElement>("#hud-save-cut");
   const status = $("form [role=status]");
+  const noteLine = $(".saved-note");
+  const saved = takeSavedNote();
   let changes: StampChanges | null = null;
   let suggested = "";
   let busy = false;
@@ -100,6 +117,8 @@ export function mountSaveAs(root: HTMLElement, saveButton: HTMLButtonElement, { 
     changes = next;
     const changed = Boolean(next && hasChanges(next));
     root.hidden = !next;
+    noteLine.hidden = !saved || next?.stampId !== saved.stampId || changed;
+    noteLine.textContent = noteLine.hidden ? "" : saved!.note;
     root.classList.toggle("changed", changed);
     undoButton.hidden = !changed;
     saveButton.hidden = !changed || Boolean(problem);

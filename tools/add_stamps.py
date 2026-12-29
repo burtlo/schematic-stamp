@@ -21,8 +21,10 @@ import zipfile
 from pathlib import Path
 
 from extract_library import write_stamp_files
+from game_copy import copy_to_games
 from litematic_to_schem import DEFAULT_JAR, convert, save_stamp
 from schem_io import load_schem
+from stamp_config import voice_profiles
 from stamp_lock import exclusive
 from stamp_variant import Layers, save_swapped
 
@@ -168,7 +170,19 @@ def save_swap(request: dict) -> dict:
     print("Building the new stamp...", flush=True)
     # Every block a swap can use is already in the web assets (tools/swap_blocks.py).
     build(category, [dest], web_assets=False)
-    return dict(added=1, skipped=0, category=category, id=dest.name)
+    return dict(added=1, skipped=0, category=category, id=dest.name, **send_to_games(dest, name))
+
+
+def send_to_games(stamp: Path, name: str) -> dict:
+    """Copy a new stamp into the voice mod's game folders, if any are set. The stamp is saved by now, so a problem
+    here is only reported."""
+    profiles = voice_profiles()
+    if not profiles:
+        return {}
+    try:
+        return dict(say=copy_to_games(stamp, BUILT / stamp.relative_to(LIB) / "preview_0.png", name, profiles))
+    except (ValueError, OSError) as error:
+        return dict(gameProblem=str(error))
 
 
 def import_batch(data: bytes, category: str) -> dict:

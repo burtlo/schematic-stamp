@@ -78,16 +78,18 @@ export async function createCategory(title: string): Promise<string> {
 /** The layers to keep along one axis, numbered as in the stamp they come from. */
 export type KeptLayers = { axis: "x" | "y" | "z"; shown: number[] };
 
-/** Save a stamp as a new one with the given cells changed, only the given layers, or both; returns the new stamp's id. */
+/** Save a stamp as a new one with the given cells changed, only the given layers, or both; returns the new stamp's id
+ *  and, when it was copied to the game too, what to say there. */
 export async function saveSwapped(request: {
   category: string;
   id: string;
   name: string;
   swaps: { to: string; cells: number[] }[];
   layers?: KeptLayers;
-}): Promise<string> {
+}): Promise<{ id: string; note: string }> {
   const result = await post("/import/swap", JSON.stringify(request), true);
-  return String(result.id);
+  const note = result.say ? `Also in your game. Say “show me ${result.say}”.` : result.gameProblem ? `Saved here, but not copied to the game: ${result.gameProblem}` : "";
+  return { id: String(result.id), note };
 }
 
 export function mountImport(options: ImportOptions): void {
