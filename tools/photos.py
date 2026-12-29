@@ -69,8 +69,12 @@ def place_for(category: str, stamp_id: str, share: dict[str, float]) -> str:
     return "water" if category == "boats" else "meadow"
 
 
-def angles(width: int, length: int, glows: bool) -> list[str]:
-    """The camera for each photo as around:up:time, from the side the drawn previews start with."""
+def angles(width: int, length: int, glows: bool, outlined: bool = False) -> list[str]:
+    """The camera for each photo as around:up:time, from the side the drawn previews start with.
+
+    `outlined` builds were drawn from the front, so they are shown nearly straight on."""
+    if outlined:
+        return [f"8:5:{MORNING}", f"222:16:{AFTERNOON}", f"98:5:{NOON}"]
     if min(width, length) < 0.4 * max(width, length):
         front, other = (22, -30) if length < width else (68, 120)
         return [f"{front}:9:{MORNING}", f"{other}:14:{AFTERNOON}", f"{front}:9:{NIGHT}" if glows else f"{180 - front}:9:{NOON}"]
@@ -114,7 +118,7 @@ def write_job(stamp: Path, name: str) -> str | None:
     (JOBS / f"{name}.tsv").write_text("\n".join(lines) + "\n", encoding="utf-8")
     total = sum(counts.values())
     place = place_for(stamp.parent.name, stamp.name, {block: n / total for block, n in counts.items()})
-    return "\t".join([name, place, *angles(size[0], size[2], any(GLOWS.search(block) for block in counts))])
+    return "\t".join([name, place, *angles(size[0], size[2], any(GLOWS.search(block) for block in counts), stamp.name.startswith("wild-"))])
 
 
 def java_home() -> str:

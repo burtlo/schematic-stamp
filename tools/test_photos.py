@@ -43,6 +43,7 @@ class PhotosTest(unittest.TestCase):
         self.assertTrue(photos.angles(3, 20, True)[0].startswith("68:"))
         self.assertTrue(photos.angles(9, 9, True)[2].endswith(str(photos.DUSK)))
         self.assertTrue(photos.angles(9, 9, False)[2].endswith(str(photos.NOON)))
+        self.assertTrue(photos.angles(9, 9, False, outlined=True)[0].startswith("8:"))
 
     def test_photos_reach_the_catalog_even_while_the_viewer_has_it_open(self):
         catalog = self.root / "web/public/catalog.json"
