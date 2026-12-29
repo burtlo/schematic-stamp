@@ -298,7 +298,8 @@ function showLists(stamp: Stamp): void {
       const { id, cells, held } = source;
       const swap = swaps[id] ?? { to: id };
       if (!cells.length) return [];
-      const texture = textures[id] ?? null;
+      // The latest, which may be newer than what is drawn: the panel goes on from it.
+      const texture = ownTextures.get(stamp.id)?.[id] ?? null;
       return {
         id,
         shown: { id: swap.to, name: swapBlocks.blocks.get(swap.to)?.name ?? titleCaseId(id) },

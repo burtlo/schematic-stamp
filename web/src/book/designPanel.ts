@@ -113,9 +113,20 @@ export function mountDesignPanel(root: HTMLElement, { iconHtml, layoutButtons, o
 
   const item = () => info?.items.find((other) => other.id === source) ?? info?.items[0];
 
+  /** Take a change on at once: the build is drawn later, and saving or the next change must not start from the old texture. */
+  function apply(own: DesignItem, texture: Texture | null): void {
+    const ids = (from: Texture | null) => from?.mix.map(({ id }) => id).join();
+    const same = ids(own.texture) === ids(texture);
+    own.texture = texture;
+    onTexture(own.id, texture);
+    if (same) return;
+    render();
+    renderFind();
+  }
+
   function set(change: Partial<Texture>): void {
     const own = item();
-    if (own) onTexture(own.id, { ...(own.texture ?? newTexture()), ...change });
+    if (own) apply(own, { ...(own.texture ?? newTexture()), ...change });
   }
 
   function renderBlocks(): void {
@@ -311,12 +322,12 @@ export function mountDesignPanel(root: HTMLElement, { iconHtml, layoutButtons, o
       const offer = offersFor(own).find((other) => other.id === palette)!;
       // A gradient shows best from top to bottom, or along a flat build in clean steps, until another pattern is chosen.
       const start: Partial<Texture> = own.flat ? { pattern: "along", grit: 0 } : { pattern: "rise" };
-      onTexture(own.id, withPalette(own.texture || !offer.gradient ? texture : { ...texture, ...start }, offer));
+      apply(own, withPalette(own.texture || !offer.gradient ? texture : { ...texture, ...start }, offer));
     }
     else if (pattern) set({ pattern: pattern as Pattern });
     else if (drop) {
       const mix = texture.mix.filter((_, i) => i !== Number(drop) - 1);
-      onTexture(own.id, mix.length ? { ...texture, mix } : null);
+      apply(own, mix.length ? { ...texture, mix } : null);
     } else if (add) set({ mix: [...texture.mix, { id: add, weight: 2 }] });
     else if (forget) {
       const offer = offersFor(own).find((other) => other.id === forget)!;
@@ -340,7 +351,7 @@ export function mountDesignPanel(root: HTMLElement, { iconHtml, layoutButtons, o
       root.querySelector<HTMLElement>(`[data-group="${group}"]`)?.focus({ preventScroll: true });
     }
     else if (button.matches(".design-shuffle")) set({ seed: texture.seed + 1 });
-    else if (button.matches(".design-remove")) onTexture(own.id, null);
+    else if (button.matches(".design-remove")) apply(own, null);
   });
   $("#hud-design-blocks").addEventListener("keydown", (event) => {
     const row = (event.target as HTMLElement).closest<HTMLElement>("li");

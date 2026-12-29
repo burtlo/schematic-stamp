@@ -719,6 +719,33 @@ test("design: save a palette, use it on another block, replace it, delete it and
   expect(errors.filter((text) => !text.startsWith("Failed to load resource"))).toEqual([]);
 });
 
+test("design: quick changes all count, and a palette saved right after them has them", async ({ page }) => {
+  await openLoaded(page, `/#/redstone/${andGate.id}`);
+  await page.locator('[data-list="design"]').click();
+  await page.locator("[data-palette]").first().click();
+  await expect(page.locator('[data-weight="2"]')).toBeAttached();
+  // All before the build can be drawn again.
+  await page.evaluate(() => {
+    const move = (i: number, value: string) => {
+      const slider = document.querySelector<HTMLInputElement>(`[data-weight="${i}"]`)!;
+      slider.value = value;
+      slider.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    move(1, "7");
+    move(2, "9");
+    document.querySelector<HTMLButtonElement>(".design-keep")!.click();
+    const form = document.querySelector<HTMLFormElement>(".design-name")!;
+    form.querySelector("input")!.value = "Quick";
+    form.requestSubmit();
+  });
+  const saved = await page.evaluate(() => (JSON.parse(localStorage.getItem("stamp-book:palettes")!) as { blocks: { weight: number }[] }[])[0].blocks.map(({ weight }) => weight));
+  expect(saved).toContain(7);
+  expect(saved).toContain(9);
+  await expect(page.locator(".design-row b").nth(1)).not.toHaveText("13%");
+  await expect(page.locator('[data-weight="1"]')).toHaveValue("7");
+  await expect(page.locator('[data-weight="2"]')).toHaveValue("9");
+});
+
 test("design: a color gradient, and deleting a ready-made palette and bringing it back", async ({ page }) => {
   const errors = watchErrors(page);
   await openLoaded(page, `/#/redstone/${andGate.id}`);
