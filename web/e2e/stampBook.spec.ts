@@ -634,7 +634,7 @@ test("design: mix a palette into a block, change its pattern, save it, take it o
     await expect(rows.nth(1)).toHaveAttribute("aria-checked", "true");
     await rows.first().click();
   }
-  const palette = page.locator("[data-palette]").first();
+  const palette = page.locator('[aria-label="Materials"] [data-palette]').first();
   await palette.click();
   await expect(palette).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator("#hud-save")).toContainText("textured");
@@ -712,10 +712,44 @@ test("design: save a palette, use it on another block, replace it, delete it and
   await expect(page.locator(".design-name")).toBeHidden();
 
   await own.hover();
-  await page.locator('[data-forget="My rock"]').click();
+  await page.locator('[data-forget="own:My rock"]').click();
   await expect(own).toHaveCount(0);
   await page.locator(".design-undo").click();
   await expect(own).toHaveCount(1);
+  expect(errors.filter((text) => !text.startsWith("Failed to load resource"))).toEqual([]);
+});
+
+test("design: a color gradient, and deleting a ready-made palette and bringing it back", async ({ page }) => {
+  const errors = watchErrors(page);
+  await openLoaded(page, `/#/redstone/${andGate.id}`);
+  await page.locator('[data-list="design"]').click();
+  const colors = page.locator('[aria-label="Color gradients"] [data-palette]');
+  await expect(colors).toHaveCount(4);
+  await page.locator('[data-group="colors"]').click();
+  expect(await colors.count()).toBeGreaterThan(40);
+  const sunset = page.locator('[data-palette="color-sunset"]');
+  await sunset.click();
+  await expect(sunset).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator('[data-pattern="rise"]')).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".design-row b").nth(1)).toHaveText("13%");
+
+  const ocean = page.locator('[data-palette="color-ocean"]');
+  await ocean.hover();
+  await page.locator('[data-forget="color-ocean"]').click();
+  await expect(ocean).toHaveCount(0);
+  await page.locator(".design-undo").click();
+  await expect(ocean).toHaveCount(1);
+  await ocean.hover();
+  await page.locator('[data-forget="color-ocean"]').click();
+  await page.reload();
+  await expect(page.locator("#hud-slice-list .hud-slice").first()).toBeAttached({ timeout: 20_000 });
+  await page.locator('[data-list="design"]').click();
+  await page.locator('[data-group="colors"]').click();
+  await expect(sunset).toHaveCount(1);
+  await expect(ocean).toHaveCount(0);
+  await expect(page.locator(".design-back")).toHaveText("Bring back 1 deleted palette");
+  await page.locator(".design-back").click();
+  await expect(ocean).toHaveCount(1);
   expect(errors.filter((text) => !text.startsWith("Failed to load resource"))).toEqual([]);
 });
 

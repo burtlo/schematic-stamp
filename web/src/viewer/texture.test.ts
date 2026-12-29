@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { SchematicVolume } from "../schem/parseSchem";
 import { swapCatalog, swapCells, swapMaterials, swappedRows, swapSources, swapVolume } from "./blockSwap";
-import { findPalette, mixable, newTexture, otherShapes, palettesFor, PATTERNS, putPalette, readPalettes, shares, textureCells, toPalette, withPalette, writePalettes, type Pattern, type SavedPalette, type Texture } from "./texture";
+import { findPalette, GRADIENTS, MAX_MIX, mixable, newTexture, otherShapes, palettesFor, PALETTES, PATTERNS, putPalette, readDeleted, readPalettes, shares, textureCells, toPalette, withPalette, writeDeleted, writePalettes, type Pattern, type SavedPalette, type Texture } from "./texture";
 
 const [W, H, L] = [20, 12, 20];
 const cells = Array.from({ length: W * H * L }, (_, i) => i);
@@ -108,6 +108,43 @@ describe("palettes of your own", () => {
     assert.deepEqual(readPalettes({ getItem: () => kept }), list);
     assert.deepEqual(readPalettes({ getItem: () => "[1,{\"name\":\"x\"}]" }), []);
     assert.deepEqual(readPalettes({ getItem: () => "{" }), []);
+  });
+});
+
+describe("color gradients", () => {
+  const blocks = GRADIENTS.find(({ id }) => id === "color-white-to-black")!.blocks;
+  const colors = swapCatalog({
+    solids: [...blocks, "dirt"].map((id) => [`minecraft:${id}`, id, 1]),
+    blocks: [...blocks, "dirt"].map((id): [string, string, string, string] => [`minecraft:${id}`, `minecraft:${id}`, id, "solid"]),
+    families: { solid: { props: {}, usual: {} } },
+    looks: ["solid"],
+  });
+  const offer = (shown: string) => palettesFor(colors, `minecraft:${shown}`).find(({ id }) => id === "color-white-to-black")!;
+
+  it("have names and blocks of their own, and fit in one texture", () => {
+    const all = [...PALETTES, ...GRADIENTS];
+    assert.equal(new Set(all.map(({ id }) => id)).size, all.length);
+    assert.equal(new Set(all.map(({ name }) => name)).size, all.length);
+    for (const { name, blocks: own } of GRADIENTS) assert.ok(new Set(own).size === own.length && own.length <= MAX_MIX && own.length >= 5, name);
+  });
+
+  it("take the block's place in equal parts, and keep their order when it is one of them", () => {
+    const ids = blocks.map((id) => `minecraft:${id}`);
+    assert.deepEqual([offer("dirt").base, offer("dirt").blocks], [0, ids]);
+    assert.deepEqual([offer("stone").base, offer("stone").blocks], [0, ids], "in the middle");
+    assert.deepEqual([offer(blocks[0]).base, offer(blocks[0]).blocks], [2, ids.slice(1)], "at the start");
+    assert.deepEqual(new Set(shares(withPalette(newTexture(), offer("dirt")))), new Set([0, 13]));
+  });
+
+  it("are left out where too few of the blocks come in that shape", () => {
+    assert.equal(palettesFor(catalog, "minecraft:stone_stairs").some((other) => other.gradient), false);
+  });
+
+  it("stay deleted", () => {
+    let kept = "";
+    writeDeleted(["color-ocean"], { setItem: (_, value) => void (kept = value) });
+    assert.deepEqual(readDeleted({ getItem: () => kept }), ["color-ocean"]);
+    assert.deepEqual(readDeleted({ getItem: () => "{" }), []);
   });
 });
 

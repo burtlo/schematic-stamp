@@ -2073,7 +2073,13 @@ button.save-as { padding: 0.15rem 0.6rem; font-size: 0.8rem; white-space: nowrap
 .design-palettes button { display: grid; justify-items: center; gap: 0.1rem; padding: 0.3rem 0.2rem; font-size: 0.75rem; }
 .design-icons { display: flex; align-items: center; }
 .design-icons small { padding-left: 0.2rem; color: var(--muted); }
-/* A palette of your own can be deleted. */
+.design-groups h4 { margin: 0.6rem 0 0.3rem; font-size: 0.75rem; font-weight: 500; color: var(--muted); }
+.design-groups h4:first-child { margin-top: 0; }
+/* A gradient shows a slice of each block, side by side. */
+.design-strip { display: flex; width: 100%; height: 24px; overflow: hidden; border-radius: 4px; }
+.design-strip > span { position: relative; flex: 1 1 0; min-width: 0; overflow: hidden; }
+.design-strip .item-icon { position: absolute; top: 0; left: 50%; width: 24px; height: 24px; margin-left: -12px; transform: scale(1.8); }
+/* Any palette can be deleted. */
 .design-own { position: relative; display: grid; }
 .design-own [data-forget] { position: absolute; top: 3px; right: 3px; display: grid; place-items: center; width: 1.35rem; height: 1.35rem; padding: 0; border-color: transparent; background: rgba(var(--panel-rgb), 0.85); color: var(--muted); line-height: 1; opacity: 0; }
 .design-own:is(:hover, :focus-within) [data-forget] { opacity: 1; }
