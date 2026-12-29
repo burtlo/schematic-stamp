@@ -119,7 +119,11 @@ def layout_states(layout: Layout) -> np.ndarray:
 
 
 def build(layout: Layout) -> nbtlib.File:
-    states = layout_states(layout)
+    return build_states(layout_states(layout), layout.header.get("name", ""), layout.header.get("author", ""))
+
+
+def build_states(states: np.ndarray, name: str, author: str = "") -> nbtlib.File:
+    """A schematic of a (y, z, x) array of block state strings."""
     names = [AIR]
     lookup = {AIR: 0}
     vol = np.zeros(states.shape, dtype=np.int64)
@@ -138,8 +142,8 @@ def build(layout: Layout) -> nbtlib.File:
         names,
         entities,
         data_version=STATE_DATA_VERSION,
-        name=layout.header.get("name", ""),
-        author=layout.header.get("author", ""),
+        name=name,
+        author=author,
         created_by="layout_to_stamp.py",
     )
 

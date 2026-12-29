@@ -77,6 +77,14 @@ SEE_THROUGH_HINTS = (
 
 PLAINS_GRASS = (0.57, 0.74, 0.35)
 PLAINS_FOLIAGE = (0.47, 0.67, 0.18)
+# These leaves are the same color in every biome.
+LEAF_COLORS = {
+    "minecraft:spruce_leaves": (0x61 / 255, 0x99 / 255, 0x61 / 255),
+    "minecraft:birch_leaves": (0x80 / 255, 0xA7 / 255, 0x55 / 255),
+    "minecraft:mangrove_leaves": (0x92 / 255, 0xC6 / 255, 0x48 / 255),
+    "minecraft:cherry_leaves": (1.0, 1.0, 1.0),
+    "minecraft:pale_oak_leaves": (1.0, 1.0, 1.0),
+}
 WATER_TINT = (0.25, 0.46, 0.89)
 
 
@@ -409,8 +417,9 @@ class MinecraftAssets:
                 and sorted(quads[0]["verts"]) == sorted(quads[1]["verts"])
                 and sorted(q["shade"] for q in quads) == [FACE_SHADE["down"], FACE_SHADE["up"]]):
             quads = [q for q in quads if q["shade"] == FACE_SHADE["up"]]
-        if state.startswith("minecraft:redstone_wire"):
-            color = redstone_wire_color(state)
+        base = state.partition("[")[0]
+        if base == "minecraft:redstone_wire" or base.endswith("_leaves"):
+            color = LEAF_COLORS.get(base, PLAINS_FOLIAGE) if base.endswith("_leaves") else redstone_wire_color(state)
             for quad in quads:
                 if quad["tint"] != (1.0, 1.0, 1.0):
                     quad["tint"] = color

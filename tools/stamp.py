@@ -5,7 +5,7 @@ One entry point for the whole pipeline: `npm run stamp -- <command>` (or `python
     sources             list import/sources.json and which sources are on disk and imported
     fetch [id ...|--all] download sources that offer their files; say where to get the rest (no ids: just list)
     import [id ...]     turn sources into library stamps (skips ones already imported; --force redoes them)
-    generate [name ...] make our own circuits, brewer variants and gradient rows from code (in order; skips steps whose input is missing)
+    generate [name ...] make our own circuits, brewer variants, gradient rows and trees from code (in order; skips steps whose input is missing)
     build               previews -> thumbnails -> catalog and guides -> web assets (only what changed)
     photos              photograph stamps in the real game, to use as their pictures (tools/photos.py --help)
     check [--browser]   redstone lint and every test; --browser adds the Playwright tests
@@ -257,6 +257,7 @@ GENERATORS: list[tuple[str, str, list[str], str | None]] = [
     ("silver-call", "sculk_bays.py", [], None),
     ("brewer-notes", "brewer_setup.py", [], "redstone/redstone-brewing-tower"),
     ("gradients", "gradient_rows.py", [], None),
+    ("trees", "trees.py", [], None),
 ]
 
 

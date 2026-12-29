@@ -38,6 +38,7 @@ Our own stamps, made from code, in dependency order (`--list` shows it):
 4. `silver_call*.py`, `silver_row_tubes.py`, `sculk_bays.py`: brewer variants built on an imported brewer (skipped when the base brewer is not in the library).
 5. `brewer_setup.py`: setup steps and block notes for every brewer.
 6. `gradient_rows.py`: one row of blocks for each color gradient in the Design tab, in the Color Gradients category.
+7. `trees.py`: seventeen kinds of tree in three sizes, in the Trees category. The yellow, orange and red poplar leaves need a 26.4 `minecraftJar`.
 
 These rewrite their stamps. Run them after changing a generator, not routinely.
 
