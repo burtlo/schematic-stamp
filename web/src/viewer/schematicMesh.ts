@@ -1,11 +1,15 @@
 import * as THREE from "three";
 import { buildSchematicMesh, type McAssets, type MeshArrays, type VoxelHidden } from "../schem/meshBuild";
+import { groundLight, type LightGrid } from "../schem/light";
+import { gameLit, setGroundLight } from "./daylight";
 import { parseSchematicBytes, type SchematicVolume } from "../schem/parseSchem";
 
 export type LoadedSchematic = {
   group: THREE.Group;
   display: THREE.Mesh;
   mesh: MeshArrays;
+  /** Light in the blocks shown now. */
+  grid: LightGrid;
   /** What is drawn: the schematic, or a copy with other blocks. */
   volume: SchematicVolume;
   /** The schematic as built. */
@@ -17,6 +21,8 @@ function geometryFromArrays(mesh: MeshArrays, origin: MeshArrays): THREE.BufferG
   geometry.setAttribute("position", new THREE.BufferAttribute(mesh.positions, 3));
   geometry.setAttribute("uv", new THREE.BufferAttribute(mesh.uvs, 2));
   geometry.setAttribute("color", new THREE.BufferAttribute(mesh.colors, 3));
+  geometry.setAttribute("light", new THREE.BufferAttribute(mesh.lights, 2));
+  geometry.setAttribute("surface", new THREE.BufferAttribute(mesh.surfaces, 2));
   geometry.translate(-origin.center[0], -origin.min[1], -origin.center[2]);
   const total = mesh.positions.length / 3;
   const opaque = mesh.opaqueVertices ?? total;
@@ -29,11 +35,18 @@ export async function loadMcAssets(): Promise<{ assets: McAssets; texture: THREE
   const root = "/mc-assets";
   const res = await fetch(root + "/states.json");
   if (!res.ok) throw new Error("Missing " + root + "/states.json — run tools/export_web_assets.py");
-  const assets = (await res.json()) as McAssets;
-  const texture = await new THREE.TextureLoader().loadAsync(root + "/atlas.png");
-  texture.colorSpace = THREE.SRGBColorSpace;
+  const about = (await res.json()) as Omit<McAssets, "states"> & Partial<McAssets>;
+  const assets: McAssets = { ...about, states: about.states ?? {} };
+  const loader = new THREE.TextureLoader();
+  const [texture, ...smaller] = await Promise.all(["atlas.png", ...(assets.mips ?? [])].map((name) => loader.loadAsync(`${root}/${name}`)));
+  // The game multiplies shade, tint and light into the sRGB values as they are, so nothing converts them here.
+  texture.colorSpace = THREE.NoColorSpace;
   texture.magFilter = THREE.NearestFilter;
-  texture.minFilter = THREE.NearestFilter;
+  if (smaller.length) {
+    // Made by the exporter: ones made here would blend each texture with its neighbours in the atlas.
+    texture.mipmaps = [texture, ...smaller].map((each) => each.image as HTMLImageElement);
+    texture.minFilter = THREE.NearestMipmapLinearFilter;
+  } else texture.minFilter = THREE.NearestFilter;
   texture.generateMipmaps = false;
   texture.flipY = false;
   return { assets, texture };
@@ -74,25 +87,25 @@ export async function loadSchematicMesh(
   const t3 = performance.now();
   lastLoadPhases = { fetchMs: Math.round(t1 - t0), parseMs: Math.round(t2 - t1), meshMs: Math.round(t3 - t2) };
   // Front faces only, as in game: back-to-back faces of touching blocks would otherwise fight for the same pixels.
-  const material = new THREE.MeshBasicMaterial({
+  const material = gameLit(new THREE.MeshBasicMaterial({
     map: texture,
     vertexColors: true,
     alphaTest: 0.08,
     side: THREE.FrontSide,
-  });
-  const display = new THREE.Mesh(geometryFromArrays(mesh, mesh), [material, new THREE.MeshBasicMaterial({
+  }));
+  const display = new THREE.Mesh(geometryFromArrays(mesh, mesh), [material, gameLit(new THREE.MeshBasicMaterial({
     map: texture,
     vertexColors: true,
     transparent: true,
     depthWrite: false,
     alphaTest: 0.08,
     side: THREE.FrontSide,
-  })]);
+  }))]);
   display.castShadow = true;
   const group = new THREE.Group();
   group.name = "schematic";
   group.add(display);
-  return { group, display, mesh, volume, original };
+  return { group, display, mesh, grid: mesh.grid, volume, original };
 }
 
 /** Rebuild display geometry for the current slice mask, keeping the original world offset. */
@@ -109,6 +122,14 @@ export function applySliceMask(loaded: LoadedSchematic, assets: McAssets, hidden
   );
   display.geometry.dispose();
   display.geometry = geometryFromArrays(built, origin);
+  loaded.grid = built.grid;
+  lightGround(loaded);
+}
+
+/** Light the ground around a build from its lamps, and shade it under the build. */
+export function lightGround(loaded: LoadedSchematic): void {
+  const { center } = loaded.mesh;
+  setGroundLight(groundLight(loaded.grid), loaded.volume.width / 2 - center[0], loaded.volume.length / 2 - center[2]);
 }
 
 export function schematicFocus(mesh: MeshArrays): { center: THREE.Vector3; extent: number } {

@@ -311,6 +311,15 @@ class McBlockModelTests(unittest.TestCase):
         self.assertEqual(tint("oak"), tint("jungle"))
         self.assertEqual(len({tint("oak"), tint("spruce"), tint("birch"), tint("cherry")}), 4)
 
+    def test_flowers_and_torches_are_shaded_as_if_they_look_up(self) -> None:
+        for state in ("minecraft:poppy", "minecraft:torch"):
+            quads = self.assets.bake_quads(state)
+            self.assertEqual({quad["shade"] for quad in quads}, {1.0}, state)
+            self.assertTrue(all(quad["flat"] for quad in quads), state)
+        stone = self.assets.bake_quads("minecraft:stone")
+        self.assertEqual(sorted({quad["shade"] for quad in stone}), [0.5, 0.6, 0.8, 1.0])
+        self.assertFalse(any(quad["flat"] for quad in stone))
+
 
 if __name__ == "__main__":
     unittest.main()

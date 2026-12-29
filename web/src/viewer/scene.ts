@@ -3,6 +3,7 @@
  * Camera and lighting follow the character editor viewer, without character/skin tools.
  */
 import * as THREE from "three";
+import { groundLit } from "./daylight";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 
 export type SceneContext = {
@@ -74,11 +75,11 @@ export function addLights(scene: THREE.Scene): void {
 
 export function addGround(scene: THREE.Scene): THREE.Mesh {
   const geo = new THREE.CircleGeometry(40, 64);
-  const mat = new THREE.MeshStandardMaterial({
+  const mat = groundLit(new THREE.MeshStandardMaterial({
     color: 0x1b1f3b,
     metalness: 0.0,
     roughness: 0.8,
-  });
+  }));
   const ground = new THREE.Mesh(geo, mat);
   ground.rotation.x = -Math.PI / 2;
   ground.receiveShadow = true;
@@ -86,11 +87,52 @@ export function addGround(scene: THREE.Scene): THREE.Mesh {
   return ground;
 }
 
-export function startLoop(ctx: SceneContext): void {
-  const tick = () => {
-    ctx.controls.update();
-    ctx.renderer.render(ctx.scene, ctx.camera);
-    requestAnimationFrame(tick);
+/** With nothing changing, the view is still redrawn this often, in case a change did not ask for a frame. */
+const IDLE_REDRAW_MS = 500;
+/** Frames drawn per request, so a change made later in the same frame (another rAF callback) still shows. */
+const FRAMES_PER_REQUEST = 2;
+/** Any of these may change what is on screen: a hover, a toggle, a slice, the theme. */
+const INPUT_EVENTS = ["pointerdown", "pointermove", "pointerup", "wheel", "keydown", "keyup", "click", "input", "change"];
+
+export type RenderLoop = {
+  /** Draw the next frames; call after changing the scene outside a user input event. */
+  requestRender(): void;
+  /** Frames drawn since the loop started. */
+  frames(): number;
+};
+
+/**
+ * Draws a frame only when something may have changed: the camera moved or is still settling, the user did
+ * something, a resize, or requestRender. A still view costs almost nothing instead of a full shadowed,
+ * antialiased redraw on every display refresh.
+ */
+export function startLoop(ctx: SceneContext, view: { draw(now: number): void; due(sinceLastMs: number): boolean }): RenderLoop {
+  let pending = FRAMES_PER_REQUEST;
+  let frames = 0;
+  let lastDraw = 0;
+  const lastView = new THREE.Matrix4();
+  const lastProjection = new THREE.Matrix4();
+  const requestRender = () => {
+    pending = FRAMES_PER_REQUEST;
   };
-  tick();
+  ctx.controls.addEventListener("change", requestRender);
+  window.addEventListener("resize", requestRender);
+  for (const type of INPUT_EVENTS) window.addEventListener(type, requestRender, { capture: true, passive: true });
+
+  const tick = (now: number) => {
+    requestAnimationFrame(tick);
+    const settling = ctx.controls.update();
+    ctx.camera.updateMatrixWorld();
+    const cameraMoved =
+      !lastView.equals(ctx.camera.matrixWorld) || !lastProjection.equals(ctx.camera.projectionMatrix);
+    if (!settling && !cameraMoved && pending === 0 && now - lastDraw < IDLE_REDRAW_MS && !view.due(now - lastDraw)) return;
+    if (pending > 0) pending--;
+    lastDraw = now;
+    lastView.copy(ctx.camera.matrixWorld);
+    lastProjection.copy(ctx.camera.projectionMatrix);
+    view.draw(now);
+    frames++;
+  };
+  requestAnimationFrame(tick);
+  return { requestRender, frames: () => frames };
 }

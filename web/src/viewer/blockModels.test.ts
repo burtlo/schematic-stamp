@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { matchingState } from "./blockModels";
+import { fileName, matchingState } from "./blockModels";
 
 describe("finding a state's model in its block file", () => {
   it("ignores settings that are not drawn, and accepts ones left out", () => {
@@ -9,5 +9,15 @@ describe("finding a state's model in its block file", () => {
     assert.equal(matchingState(states, "minecraft:oak_slab"), states[0]);
     assert.equal(matchingState(["minecraft:sand"], "minecraft:sand"), "minecraft:sand");
     assert.equal(matchingState([], "minecraft:sand"), undefined);
+  });
+
+  it("prefers the very same state over an earlier one that names less", () => {
+    const states = ["minecraft:candle[lit=true]", "minecraft:candle[lit=true,waterlogged=true]"];
+    assert.equal(matchingState(states, states[1]), states[1]);
+  });
+
+  it("keeps other mods' blocks apart from the game's", () => {
+    assert.equal(fileName("minecraft:oak_slab"), "oak_slab.json");
+    assert.equal(fileName("create:oak_slab"), "create__oak_slab.json");
   });
 });

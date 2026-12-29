@@ -1083,11 +1083,11 @@ kbd {
   pointer-events: none;
 }
 #camera-root > * { pointer-events: auto; }
-@container (max-width: 760px) {
+@container (max-width: 1010px) {
   .camera-toolbar button > span { display: none; }
   .camera-toolbar button { padding: 0.4rem; }
 }
-@container (max-width: 400px) {
+@container (max-width: 580px) {
   .camera-toolbar { flex-wrap: wrap; justify-content: center; }
 }
 .hotkey-list { grid-template-columns: 8.5rem 1fr; }

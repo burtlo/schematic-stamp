@@ -1,13 +1,21 @@
+import { lightNumbers, spreadLight, type LightGrid, type LightNumbers } from "./light";
+
 export type Quad = {
   verts: number[][];
   uvs: number[][];
   shade: number;
   tint: number[];
   cull?: string;
+  /** 1 when the model has no soft corner shading: plants, torches. */
+  flat?: number;
+  /** Light the face shows whatever falls on it, 0 to 15. */
+  glow?: number;
 };
 
 export type BakedState = {
   opaque: boolean;
+  /** Left out for a plain solid block, and for a clear one that gives no light. */
+  light?: LightNumbers;
   quads: Quad[];
 };
 
@@ -15,7 +23,10 @@ export type McAssets = {
   empty: string[];
   atlas: string;
   packName?: string;
+  /** The states read so far; `loadModels` adds a stamp's before it is drawn. */
   states: Record<string, BakedState>;
+  /** Smaller copies of the atlas for blocks seen from afar, largest first. */
+  mips?: string[];
   /** Full solid blocks on offer to build with: [state, name, 1 when ordinary]; absent in older exports. */
   solids?: [string, string, number][];
   /** Every block on offer: [item id, block id, name, family]. This and the rest are absent in older exports. */
@@ -29,7 +40,13 @@ export type MeshArrays = {
   opaqueVertices?: number;
   positions: Float32Array;
   uvs: Float32Array;
+  /** Tint and shade as the game multiplies them into the texture: sRGB values, not linear ones. */
   colors: Float32Array;
+  /** Block and sky light at each corner, 0 to 15. */
+  lights: Float32Array;
+  /** For the pretty view, two numbers at each corner: light given off, 0 to 15, and what it is made of (see `WATER`). */
+  surfaces: Uint8Array;
+  grid: LightGrid;
   center: [number, number, number];
   min: [number, number, number];
   max: [number, number, number];
@@ -99,51 +116,89 @@ function neighborOk(
 /** Clear blocks that hide the faces they share with the same block, as glass and water do in game. */
 const SELF_CULLING = /^minecraft:(water|ice|frosted_ice|slime_block|honey_block|glass|tinted_glass|[a-z_]+_stained_glass)$/;
 
-/** Brightness of a face corner by how many of its three outside neighbours are solid (Minecraft's smooth lighting). */
-export const AO_LEVELS = [0.58, 0.72, 0.86, 1];
+/** How much light a face corner keeps by how many of the cells around it are open (Minecraft's smooth lighting). */
+export const AO_LEVELS = [0.4, 0.6, 0.8, 1];
 
-/** Corner shade from the two edge neighbours and the diagonal one: 3 = open, 0 = boxed in. */
-export function aoLevel(side1: boolean, side2: boolean, corner: boolean): number {
-  if (side1 && side2) return 0;
-  return 3 - Number(side1) - Number(side2) - Number(corner);
+type CornerLight = { shade: number; block: number; sky: number };
+
+/** What stays the same for every copy of a quad: which way it looks, and how near each corner is to its block's. */
+type QuadShape = { axis: number; t1: number; t2: number; out: number; outside: boolean; weights: number[][] };
+
+const shapes = new WeakMap<Quad, QuadShape>();
+
+function shapeOf(quad: Quad): QuadShape {
+  const known = shapes.get(quad);
+  if (known) return known;
+  const { verts } = quad;
+  const [a, b, c] = verts;
+  const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+  const v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+  const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+  const size = n.map(Math.abs);
+  const axis = size[1] >= size[0] && size[1] >= size[2] ? 1 : size[2] >= size[0] ? 2 : 0;
+  const out = Math.sign(n[axis]) || 1;
+  const level = verts.every((vert) => Math.abs(vert[axis] - a[axis]) < 1e-4);
+  const [t1, t2] = [0, 1, 2].filter((i) => i !== axis);
+  const weights = verts.map((vert) => {
+    const p = Math.min(1, Math.max(0, vert[t1]));
+    const q = Math.min(1, Math.max(0, vert[t2]));
+    return [(1 - p) * (1 - q), p * (1 - q), (1 - p) * q, p * q];
+  });
+  const shape = { axis, t1, t2, out, outside: level && (out > 0 ? a[axis] > 0.999 : a[axis] < 0.001), weights };
+  shapes.set(quad, shape);
+  return shape;
 }
 
+/** The mean of four cells' light, where cells without any count as the middle one unless that is nearly dark. */
+function blend(a: number, b: number, c: number, middle: number, fill: boolean): number {
+  return fill ? ((a || middle) + (b || middle) + (c || middle) + middle) / 4 : (a + b + c + middle) / 4;
+}
+
+/** Light at the four corners of the block face being worked on; used again for every quad. */
+const cornerShade = [0, 0, 0, 0];
+const cornerBlock = [0, 0, 0, 0];
+const cornerSky = [0, 0, 0, 0];
+
 /**
- * Per-corner ambient occlusion for a quad on the outside of its block, or null when the quad is
- * slanted or inset (torches, slab tops, panes), which keep flat shading.
+ * Light and shade at each corner of a quad, as the game's smooth lighting has it: a face on the outside of its block
+ * is lit by the cells in front of it, one further in by the cells beside its own.
  */
-function quadOcclusion(
-  verts: number[][],
-  x: number,
-  y: number,
-  z: number,
-  solidAt: (x: number, y: number, z: number) => boolean,
-): number[] | null {
-  const [a, b, c] = verts;
-  const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
-  const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
-  const n = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
-  const len = Math.hypot(n[0], n[1], n[2]);
-  if (len === 0) return null;
-  const axis = [0, 1, 2].find((i) => Math.abs(n[i]) / len > 0.999);
-  if (axis === undefined) return null;
-  const plane = a[axis];
-  const out = plane >= 0.999 ? 1 : plane <= 0.001 ? -1 : 0;
-  if (out === 0 || Math.sign(n[axis]) !== out) return null;
-  const [t1, t2] = [0, 1, 2].filter((i) => i !== axis);
-  const base = [x, y, z];
-  base[axis] += out;
-  const solid = (d1: number, d2: number) => {
-    const p = base.slice();
-    p[t1] += d1;
-    p[t2] += d2;
-    return solidAt(p[0], p[1], p[2]);
-  };
-  return verts.map((v) => {
-    const s1 = v[t1] < 0.5 ? -1 : 1;
-    const s2 = v[t2] < 0.5 ? -1 : 1;
-    return AO_LEVELS[aoLevel(solid(s1, 0), solid(0, s2), solid(s1, s2))];
-  });
+export function quadLight(quad: Quad, x: number, y: number, z: number, grid: LightGrid): CornerLight[] {
+  const { axis, t1, t2, out, outside, weights } = shapeOf(quad);
+  const { block, sky, dark, lamp, solid, steps } = grid;
+  const own = grid.cell(x, y, z);
+  const front = out * steps[axis];
+  const moved = outside || solid[own] === 1;
+  const base = moved ? own + front : own;
+  const glow = quad.glow ?? 0;
+  if (quad.flat || lamp[own]) {
+    const flat = { shade: 1, block: Math.max(block[base], glow), sky: Math.max(sky[base], glow) };
+    return weights.map(() => flat);
+  }
+  // Beyond the ring of cells kept around the build there is only open air.
+  const at1 = t1 === 0 ? x : y;
+  const at2 = t2 === 2 ? z : y;
+  const end1 = t1 === 0 ? grid.width : grid.height;
+  const end2 = t2 === 2 ? grid.length : grid.height;
+  const ahead = (axis === 0 ? x : axis === 1 ? y : z) + (moved ? 2 * out : out);
+  const seen = ahead >= -1 && ahead <= (axis === 0 ? grid.width : axis === 1 ? grid.height : grid.length);
+  const fill = block[base] > 2 || sky[base] > 2;
+  for (let i = 0; i < 4; i++) {
+    const d1 = i & 1 ? 1 : -1;
+    const d2 = i & 2 ? 1 : -1;
+    const side1 = at1 + d1 >= -1 && at1 + d1 <= end1 ? base + d1 * steps[t1] : base;
+    const side2 = at2 + d2 >= -1 && at2 + d2 <= end2 ? base + d2 * steps[t2] : base;
+    const boxed = solid[side1] && solid[side2] && (!seen || (solid[side1 + front] && solid[side2 + front]));
+    const diagonal = boxed ? side1 : side1 + side2 - base;
+    cornerShade[i] = AO_LEVELS[3 - dark[side1] - dark[side2] - dark[diagonal]];
+    cornerBlock[i] = blend(block[side1], block[side2], block[diagonal], block[base], fill);
+    cornerSky[i] = blend(sky[side1], sky[side2], sky[diagonal], sky[base], fill);
+  }
+  return weights.map(([a, b, c, d]) => ({
+    shade: cornerShade[0] * a + cornerShade[1] * b + cornerShade[2] * c + cornerShade[3] * d,
+    block: Math.max(glow, cornerBlock[0] * a + cornerBlock[1] * b + cornerBlock[2] * c + cornerBlock[3] * d),
+    sky: Math.max(glow, cornerSky[0] * a + cornerSky[1] * b + cornerSky[2] * c + cornerSky[3] * d),
+  }));
 }
 
 /** Least gap, in blocks, between a face and the neighbour's surface behind it; any closer and the two flicker from afar. */
@@ -169,6 +224,10 @@ export function liftedVerts(verts: number[][]): number[][] {
 /** Blocks drawn after everything solid, without writing depth, so they never hide what is behind them. */
 const TRANSLUCENT = /(?:^|[:_])(?:glass|glass_pane)$|^(?:minecraft:)?(?:ice|frosted_ice|slime_block|honey_block|nether_portal|water)$/;
 
+/** Clear surfaces, by how they reflect. */
+export const WATER = 1;
+export const GLASS = 2;
+
 export function buildSchematicMesh(
   width: number,
   height: number,
@@ -179,17 +238,12 @@ export function buildSchematicMesh(
   hidden?: VoxelHidden,
 ): MeshArrays {
   const empty = new Set(assets.empty);
-  const opaque = { positions: [] as number[], uvs: [] as number[], colors: [] as number[] };
-  const glass = { positions: [] as number[], uvs: [] as number[], colors: [] as number[] };
+  const opaque = { positions: [] as number[], uvs: [] as number[], colors: [] as number[], lights: [] as number[], surfaces: [] as number[] };
+  const glass = { positions: [] as number[], uvs: [] as number[], colors: [] as number[], lights: [] as number[], surfaces: [] as number[] };
+  const grid = spreadLight(width, height, length, blocks, palette, assets, hidden);
   const lifted = new Map<Quad, number[][]>();
   const stateAt = (x: number, y: number, z: number): string =>
     palette[blocks[idxXyz(x, y, z, width, length)]] ?? "minecraft:air";
-  const solidAt = (x: number, y: number, z: number): boolean => {
-    if (x < 0 || y < 0 || z < 0 || x >= width || y >= height || z >= length) return false;
-    const state = stateAt(x, y, z);
-    if (isEmpty(state, empty, x, y, z, hidden)) return false;
-    return assets.states[state]?.opaque ?? false;
-  };
 
   for (let z = 0; z < length; z++) {
     for (let y = 0; y < height; y++) {
@@ -199,7 +253,10 @@ export function buildSchematicMesh(
         const baked = assets.states[state];
         if (!baked) continue;
         const block = state.split("[", 1)[0];
-        const { positions, uvs, colors } = TRANSLUCENT.test(block) ? glass : opaque;
+        const clear = TRANSLUCENT.test(block);
+        const { positions, uvs, colors, lights, surfaces } = clear ? glass : opaque;
+        const given = lightNumbers(state, assets)[0];
+        const made = block === "minecraft:water" ? WATER : clear ? GLASS : 0;
         for (const quad of baked.quads) {
           if (quad.cull && !neighborOk(quad.cull, x, y, z, width, height, length, stateAt, assets, empty, hidden)) {
             continue;
@@ -207,16 +264,19 @@ export function buildSchematicMesh(
           let verts = lifted.get(quad);
           if (!verts) lifted.set(quad, (verts = liftedVerts(quad.verts)));
           const [tr, tg, tb] = quad.tint;
-          const ao = quad.verts.length === 4 ? quadOcclusion(quad.verts, x, y, z, solidAt) : null;
+          const lit = quadLight(quad, x, y, z, grid);
           // Split along the brighter diagonal so the shading doesn't show a crease.
-          const flip = ao !== null && ao[0] + ao[2] < ao[1] + ao[3];
+          const bright = (k: number) => lit[k].shade * (1 + lit[k].block + lit[k].sky);
+          const flip = bright(0) + bright(2) < bright(1) + bright(3);
           for (const [a, b, c] of flip ? FLIPPED_TRIANGLES : TRIANGLES) {
             for (const k of [a, b, c]) {
               const [px, py, pz] = verts[k];
-              const light = quad.shade * (ao ? ao[k] : 1);
+              const light = quad.shade * lit[k].shade;
               positions.push(px + x, py + y, pz + z);
               uvs.push(quad.uvs[k][0], quad.uvs[k][1]);
               colors.push(tr * light, tg * light, tb * light);
+              lights.push(lit[k].block, lit[k].sky);
+              surfaces.push(Math.max(given, quad.glow ?? 0), made);
             }
           }
         }
@@ -230,6 +290,9 @@ export function buildSchematicMesh(
       positions: new Float32Array(),
       uvs: new Float32Array(),
       colors: new Float32Array(),
+      lights: new Float32Array(),
+      surfaces: new Uint8Array(),
+      grid,
       center: [width / 2, height / 2, length / 2],
       min: [0, 0, 0],
       max: [width, height, length],
@@ -259,6 +322,9 @@ export function buildSchematicMesh(
     positions: new Float32Array(positions),
     uvs: new Float32Array(opaque.uvs.concat(glass.uvs)),
     colors: new Float32Array(opaque.colors.concat(glass.colors)),
+    lights: new Float32Array(opaque.lights.concat(glass.lights)),
+    surfaces: new Uint8Array(opaque.surfaces.concat(glass.surfaces)),
+    grid,
     opaqueVertices: opaque.positions.length / 3,
     center,
     min,

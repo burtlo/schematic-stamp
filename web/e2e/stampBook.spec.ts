@@ -1153,3 +1153,85 @@ test("dragging over the category heading or the view never selects text", async 
   await page.keyboard.type("lamp");
   await expect(page.locator("#hud-search")).toHaveValue("lamp");
 });
+
+test("night: the M key or the lamp button darkens the scene, and it stays that way after a reload", async ({ page }) => {
+  const errors = watchErrors(page);
+  await openLoaded(page, `/#/redstone/${andGate.id}`);
+  const night = () => page.evaluate(() => (window as unknown as { __stampDebug: { snapshot(): { night: boolean } } }).__stampDebug.snapshot().night);
+  const button = page.locator("button[data-night]");
+  const brightness = async () => {
+    const png = await page.locator("#world canvas").screenshot();
+    return page.evaluate(async (data) => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${data}`;
+      await image.decode();
+      const canvas = Object.assign(document.createElement("canvas"), { width: 64, height: 64 });
+      const context = canvas.getContext("2d")!;
+      context.drawImage(image, 0, 0, 64, 64);
+      return context.getImageData(0, 0, 64, 64).data.reduce((sum, value, i) => sum + (i % 4 === 3 ? 0 : value), 0);
+    }, png.toString("base64"));
+  };
+  await expect(button).toHaveAttribute("aria-pressed", "false");
+  const day = await brightness();
+  await page.keyboard.press("m");
+  await expect(button).toHaveAttribute("aria-pressed", "true");
+  expect(await night()).toBe(true);
+  await expect.poll(brightness).toBeLessThan(day);
+  await page.reload();
+  await expect(button).toHaveAttribute("aria-pressed", "true");
+  await button.click();
+  expect(await night()).toBe(false);
+  expect(errors).toEqual([]);
+});
+
+test("viewer: a still view stops drawing, and a stamp reads only its own blocks", async ({ page }) => {
+  const errors = watchErrors(page);
+  const read = new Set<string>();
+  page.on("request", (request) => {
+    const name = /\/mc-assets\/blocks\/(.+)\.json/.exec(request.url())?.[1];
+    if (name) read.add(name);
+  });
+  await openLoaded(page, `/#/redstone/${andGate.id}`);
+  const debug = () => page.evaluate(() => (window as unknown as { __stampDebug: { snapshot(): { frames: number; vertices: number } } }).__stampDebug.snapshot());
+  expect((await debug()).vertices).toBeGreaterThan(0);
+  expect(read.size).toBeGreaterThan(0);
+  expect(read.size).toBeLessThan(40);
+  await page.waitForTimeout(1500);
+  const still = (await debug()).frames;
+  await page.waitForTimeout(2000);
+  // One frame each half second is drawn in any case.
+  expect((await debug()).frames - still).toBeLessThan(10);
+  const before = (await debug()).frames;
+  await page.keyboard.press("m");
+  await expect.poll(async () => (await debug()).frames).toBeGreaterThan(before);
+  expect(errors).toEqual([]);
+});
+
+test("pretty: the P key or its button changes the light, survives a reload, and switches back to the very same picture", async ({ page }) => {
+  const errors = watchErrors(page);
+  await openLoaded(page, `/#/redstone/${andGate.id}`);
+  const debug = () => page.evaluate(() => (window as unknown as { __stampDebug: { snapshot(): { pretty: boolean; frames: number } } }).__stampDebug.snapshot());
+  const button = page.locator("button[data-pretty]");
+  const picture = async () => {
+    await page.mouse.move(700, 880);
+    await page.waitForTimeout(700);
+    return (await page.locator("#world canvas").screenshot()).toString("base64");
+  };
+  const plain = await picture();
+  await page.keyboard.press("p");
+  await expect(button).toHaveAttribute("aria-pressed", "true");
+  expect((await debug()).pretty).toBe(true);
+  const pretty = await picture();
+  expect(pretty).not.toBe(plain);
+  // Nothing moves here, so it rests like the usual view.
+  const still = (await debug()).frames;
+  await page.waitForTimeout(2000);
+  expect((await debug()).frames - still).toBeLessThan(10);
+  await page.keyboard.press("p");
+  await expect(button).toHaveAttribute("aria-pressed", "false");
+  expect(await picture()).toBe(plain);
+  await button.click();
+  await page.reload();
+  await expect(button).toHaveAttribute("aria-pressed", "true");
+  expect(errors).toEqual([]);
+});

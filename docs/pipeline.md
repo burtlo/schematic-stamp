@@ -49,7 +49,9 @@ These rewrite their stamps. Run them after changing a generator, not routinely.
 | previews | `render_ingame_preview.py --library --only-stale` | `build/library/.../preview_0..3.png` (four views, in-game look) | stamps whose schematic is newer than its previews |
 | thumbnails | `make_thumbs.py` | `build/library/.../thumb.webp` (128 px) | thumbnails older than their preview |
 | catalog | `shopping_list.py --all` | `web/public/catalog.json`, `guides/`, and `materials.json` for stamps that have none | stamps whose files changed (`stamp_cache.py`) |
-| web assets | `export_web_assets.py` | `web/public/mc-assets/` (block atlas, item icons) | everything (fast) |
+| web assets | `export_web_assets.py` | `web/public/mc-assets/` (block atlas with smaller copies for distance, one file of models and light per block, item icons) | everything (fast) |
+
+How much light each block gives off, dims and stops is in the game's code, not in its data files, so it is kept in `tools/block_light.json`. After a Minecraft update, run `tools/block_light.py` to ask the new game for it again (needs Java 25).
 
 `--category redstone` limits previews and thumbnails to one category; `--only catalog` runs one step; `--force` redraws everything. Rendering the whole library from scratch takes hours; after that, builds only touch what changed.
 

@@ -56,38 +56,71 @@ def base_name(state: str) -> str:
 def pack_atlas(
     tex_ids: list[str],
     assets: MinecraftAssets,
+    *,
+    mips: bool = False,
 ) -> tuple[Image.Image, dict[str, tuple[float, float, float, float]]]:
+    """All sprites on one sheet, and where each is. With `mips`, spaced so that `atlas_mips` can halve the sheet."""
     unique = list(dict.fromkeys(tex_ids))
     n = max(1, len(unique))
     cols = max(1, int(math.ceil(math.sqrt(n))))
     rows = int(math.ceil(n / cols))
     tiles = [missing_texture() if key == "__missing__" else assets.load_texture(key) for key in unique]
-    # Each sprite gets a 1px border copying its own edge, so a face's edge never samples the next sprite.
+    # Each sprite gets a border copying its own edge, so a face's edge never samples the next sprite.
     size = max((im.width for im in tiles), default=16)
-    cell = size + 2
+    border = size // 4 if mips else 1
+    cell = size + 2 * border
     atlas = Image.new("RGBA", (cols * cell, rows * cell), (0, 0, 0, 0))
     uv_map: dict[str, tuple[float, float, float, float]] = {}
     tw, th = atlas.size
     for i, tex_id in enumerate(unique):
         row, col = divmod(i, cols)
-        x0, y0 = col * cell + 1, row * cell + 1
+        x0, y0 = col * cell + border, row * cell + border
         im = tiles[i]
         if im.size != (size, size):
             im = im.resize((size, size), Image.Resampling.NEAREST)
-        atlas.paste(_with_border(im), (x0 - 1, y0 - 1))
+        atlas.paste(_with_border(im, border), (x0 - border, y0 - border))
         uv_map[tex_id] = (x0 / tw, y0 / th, (x0 + size) / tw, (y0 + size) / th)
     return atlas, uv_map
 
 
-def _with_border(im: Image.Image) -> Image.Image:
-    """The sprite with its outermost pixels repeated one pixel further out on every side."""
-    w, h = im.size
-    out = Image.new("RGBA", (w + 2, h + 2), (0, 0, 0, 0))
-    out.paste(im, (1, 1))
-    out.paste(im.crop((0, 0, w, 1)), (1, 0))
-    out.paste(im.crop((0, h - 1, w, h)), (1, h + 1))
-    out.paste(out.crop((1, 0, 2, h + 2)), (0, 0))
-    out.paste(out.crop((w, 0, w + 1, h + 2)), (w + 1, 0))
+def _with_border(im: Image.Image, border: int = 1) -> Image.Image:
+    """The sprite with its outermost pixels repeated further out on every side."""
+    return Image.fromarray(np.pad(np.asarray(im), ((border, border), (border, border), (0, 0)), mode="edge"))
+
+
+def atlas_mips(atlas: Image.Image, size: int) -> list[Image.Image]:
+    """Smaller copies of a sheet packed with `mips`, each half the last, until its `size` pixel sprites are 4 across.
+
+    Colors are averaged as light, leaving out see-through pixels. A sprite that is only ever solid or see-through stays
+    so and keeps about as many solid pixels, or leaves and flowers would turn to solid blocks or vanish from afar.
+    """
+    cell = size + 2 * (size // 4)
+    full = np.asarray(atlas, dtype="f4") / 255
+    cols, rows = atlas.width // cell, atlas.height // cell
+    # Every sprite by itself, without its border: row, column, y, x, channel.
+    border = size // 4
+    sprites = full.reshape(rows, cell, cols, cell, 4).swapaxes(1, 2)[:, :, border:border + size, border:border + size]
+    inner = sprites[..., 3]
+    cutout = ((inner == 0) | (inner == 1)).all(axis=(2, 3))
+    covered = inner.mean(axis=(2, 3))
+    out = []
+    step = 2
+    while size // step >= 4:
+        n, b, c = size // step, border // step, cell // step
+        blocks = sprites.reshape(rows, cols, n, step, n, step, 4)
+        alpha = blocks[..., 3].mean(axis=(3, 5))
+        light = (blocks[..., :3] ** 2.2 * blocks[..., 3:]).mean(axis=(3, 5))
+        color = (light / np.maximum(alpha, 1e-6)[..., None]) ** (1 / 2.2)
+        for row, col in np.argwhere(cutout):
+            sprite = alpha[row, col]
+            keep = max(1, round(float(covered[row, col]) * n * n)) if covered[row, col] else 0
+            solid = np.zeros(n * n, dtype="f4")
+            solid[np.argsort(-sprite, axis=None, kind="stable")[:keep]] = 1
+            alpha[row, col] = solid.reshape(n, n)
+        level = np.concatenate([color, alpha[..., None]], axis=-1)
+        level = np.pad(level, ((0, 0), (0, 0), (b, b), (b, b), (0, 0)), mode="edge").swapaxes(1, 2).reshape(rows * c, cols * c, 4)
+        out.append(Image.fromarray((level * 255).round().clip(0, 255).astype("u1")))
+        step *= 2
     return out
 
 

@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from export_web_assets import export_state, share_quads
+from export_web_assets import block_file, export_state, fitting_state, share_quads, write_block_models
 
 
 class ExportWebAssetsTests(unittest.TestCase):
@@ -44,10 +44,46 @@ class ExportWebAssetsTests(unittest.TestCase):
         self.assertEqual(quad["uvs"][2], [0.5, 0.75])
         self.assertEqual(quad["verts"][2], [1.0, 1.0, 0.0])
 
+    def test_export_state_notes_light_only_where_it_is_unusual(self) -> None:
+        class FakeAssets:
+            def bake_quads(self, state: str) -> list[dict]:
+                return []
+
+            def is_opaque(self, state: str) -> bool:
+                return "stone" in state or "lamp" in state
+
+        def light(state: str) -> list[int] | None:
+            return export_state(state, FakeAssets(), {}).get("light")  # type: ignore[arg-type]
+
+        self.assertIsNone(light("minecraft:stone"))
+        self.assertIsNone(light("minecraft:glass"))
+        self.assertEqual(light("minecraft:redstone_lamp[lit=true]"), [15, 15, 1, 0, 0])
+        self.assertEqual(light("minecraft:lantern[hanging=true]"), [15, 0, 0, 0, 0])
+        self.assertEqual(light("minecraft:oak_leaves[distance=1]"), [0, 1, 1, 0, 0])
+
+    def test_blocks_keep_library_states_that_shine_otherwise(self) -> None:
+        class FakeAssets:
+            def bake_quads(self, state: str) -> list[dict]:
+                return []
+
+            def is_opaque(self, state: str) -> bool:
+                return False
+
+        with tempfile.TemporaryDirectory() as raw:
+            out = Path(raw) / "blocks"
+            used = ["minecraft:sea_pickle[pickles=1,waterlogged=true]", "minecraft:sea_pickle[pickles=1,waterlogged=false]", "create:cog"]
+            write_block_models(out, {"minecraft:sea_pickle": ["minecraft:sea_pickle[pickles=1]"]}, used, FakeAssets(), {})  # type: ignore[arg-type]
+            pickle = json.loads((out / "sea_pickle.json").read_text(encoding="utf-8"))["states"]
+            wet, dry = (pickle[state if state in pickle else fitting_state(pickle, state)] for state in used[:2])
+            self.assertNotEqual(wet, dry)
+            self.assertEqual(list(json.loads((out / "create__cog.json").read_text(encoding="utf-8"))["states"]), ["create:cog"])
+        self.assertEqual(block_file("minecraft:stone"), "stone.json")
+        self.assertIsNone(fitting_state(["minecraft:oak_slab[type=top]"], "minecraft:oak_slab[type=bottom]"))
+
     def test_states_json_is_compact_object(self) -> None:
         with tempfile.TemporaryDirectory() as raw:
             out = Path(raw) / "states.json"
-            payload = {"empty": ["minecraft:air"], "atlas": "atlas.png", "states": {}}
+            payload = {"empty": ["minecraft:air"], "atlas": "atlas.png"}
             out.write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
             text = out.read_text(encoding="utf-8")
             self.assertIn('"empty":["minecraft:air"]', text)

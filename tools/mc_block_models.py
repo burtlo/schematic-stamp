@@ -407,6 +407,7 @@ class MinecraftAssets:
                         apply["x"],
                         apply["y"],
                         apply["uvlock"],
+                        model["ao"],
                     )
                 )
         # Both renderers draw both sides. Vanilla rails have two coincident
@@ -781,10 +782,13 @@ class MinecraftAssets:
         rot_x: int,
         rot_y: int,
         uvlock: bool,
+        ao: bool = True,
     ) -> list[dict]:
         fr = [float(v) for v in elem.get("from", [0, 0, 0])]
         to = [float(v) for v in elem.get("to", [16, 16, 16])]
         rotation = elem.get("rotation")
+        # Flowers, torches and the like are shaded as if every face looked up. Packs made for older versions say "shade": false.
+        shaded_as = elem.get("shade_direction_override") or ("up" if elem.get("shade") is False else None)
         out: list[dict] = []
         for face_name, face in elem.get("faces", {}).items():
             if face_name not in FACE_CORNERS:
@@ -816,7 +820,7 @@ class MinecraftAssets:
                 nx, ny, nz = _turn_element((nx, ny, nz), rotation)
             nx, ny, nz = _rotate_normal((nx, ny, nz), rot_x, rot_y)
             shade_key = _shade_from_normal((nx, ny, nz))
-            shade = FACE_SHADE[shade_key]
+            shade = FACE_SHADE[shaded_as if shaded_as in FACE_SHADE else shade_key]
             # Cull against the world neighbour on the rotated side of the model.
             # uvlock pins the texture, not the block: the face is still hidden by its neighbour.
             cull = face.get("cullface")
@@ -836,6 +840,8 @@ class MinecraftAssets:
                     "cull": cull,
                     "normal": (nx, ny, nz),
                     "face": shade_key,
+                    "flat": not ao,
+                    "glow": int(elem.get("light_emission", 0)),
                 }
             )
         return out

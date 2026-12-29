@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { buildSchematicMesh, liftedVerts, type McAssets } from "./meshBuild";
+import { spreadLight } from "./light";
+import { GLASS, WATER, buildSchematicMesh, liftedVerts, quadLight, type McAssets } from "./meshBuild";
 
 const cube: McAssets = {
   empty: ["minecraft:air"],
@@ -123,12 +124,50 @@ describe("faces a hair from the next block", () => {
   });
 });
 
-describe("ambient occlusion", () => {
-  it("darkens a corner by its solid neighbours, fully when both edges are solid", async () => {
-    const { aoLevel } = await import("./meshBuild");
-    assert.equal(aoLevel(false, false, false), 3);
-    assert.equal(aoLevel(false, false, true), 2);
-    assert.equal(aoLevel(true, false, true), 1);
-    assert.equal(aoLevel(true, true, false), 0);
+describe("light on faces", () => {
+  const assets: McAssets = { ...cube, states: { ...cube.states, "minecraft:lamp": { opaque: true, light: [15, 15, 1, 0, 0], quads: cube.states["minecraft:oak_planks"].quads } } };
+  const palette = ["minecraft:air", "minecraft:oak_planks", "minecraft:lamp"];
+  const east = cube.states["minecraft:oak_planks"].quads[0];
+  const face = (width: number, height: number, length: number, blocks: number[], at: [number, number, number], quad = east) =>
+    quadLight(quad, ...at, spreadLight(width, height, length, Uint16Array.from(blocks), palette, assets));
+
+  it("darkens corners against the ground and leaves the top ones clear", () => {
+    const lit = face(1, 1, 1, [1], [0, 0, 0]);
+    assert.deepEqual(east.verts.map((v, i) => [v[1], Math.round(lit[i].shade * 10) / 10]), [[0, 0.6], [0, 0.6], [1, 1], [1, 1]]);
+    assert.ok(lit.every((corner) => corner.sky === 15 && corner.block === 0));
+  });
+
+  it("darkens a corner fully when solid blocks stand on both sides of it", () => {
+    // One block, with a wall to the south of the cell in front of its east face, on the ground.
+    const lit = face(2, 1, 2, [1, 0, 1, 1], [0, 0, 0]);
+    const corner = east.verts.findIndex((v) => v[1] === 0 && v[2] === 1);
+    assert.ok(Math.abs(lit[corner].shade - 0.4) < 1e-9);
+  });
+
+  it("lights the face nearest a lamp most, and shows no corner shade on the lamp", () => {
+    const near = face(3, 1, 1, [1, 0, 2], [0, 0, 0]);
+    const far = face(4, 1, 1, [1, 0, 0, 2], [0, 0, 0]);
+    assert.ok(near[2].block > far[2].block && far[2].block > 0);
+    assert.ok(face(1, 1, 1, [2], [0, 0, 0]).every((corner) => corner.shade === 1 && corner.block === 14));
+  });
+
+  it("keeps plants free of corner shade and lets a glowing face show its own light", () => {
+    const lit = face(1, 1, 1, [1], [0, 0, 0], { ...east, flat: 1, glow: 9 });
+    assert.ok(lit.every((corner) => corner.shade === 1 && corner.block === 9));
+  });
+});
+
+describe("surfaces for the pretty view", () => {
+  it("marks lamps by their light, and water and glass by what they are", () => {
+    const quads = cube.states["minecraft:oak_planks"].quads.slice(0, 1);
+    const states = {
+      "minecraft:lamp": { opaque: true, light: [12, 15, 1, 0, 0] as [number, number, number, number, number], quads },
+      "minecraft:water": { opaque: false, quads },
+      "minecraft:glass": { opaque: false, quads },
+    };
+    const mesh = buildSchematicMesh(1, 1, 5, new Uint16Array([0, 1, 2, 1, 3]), ["minecraft:lamp", "minecraft:air", "minecraft:water", "minecraft:glass"], { ...cube, states });
+    const corners = Array.from({ length: mesh.surfaces.length / 2 }, (_, i) => [mesh.surfaces[i * 2], mesh.surfaces[i * 2 + 1]].join());
+    assert.equal(mesh.surfaces.length / 2, mesh.positions.length / 3);
+    assert.deepEqual([...new Set(corners)], ["12,0", `0,${WATER}`, `0,${GLASS}`]);
   });
 });

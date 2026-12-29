@@ -2,12 +2,12 @@
 """
 Bake Minecraft block models used by the library into a browser atlas + state JSON.
 
-The 3D stamp viewer loads this once, then meshes any schematic.schem on demand.
+The 3D stamp viewer reads what each stamp needs of this, then meshes any schematic.schem on demand.
 
 Writes:
-  <out>/atlas.png
-  <out>/states.json
-  <out>/blocks/NAME.json   every state of one block, read when it is swapped in
+  <out>/atlas.png, atlas_1.png, ...   every block texture, and smaller copies for blocks seen from afar
+  <out>/states.json        what there is to build with
+  <out>/blocks/NAME.json   every state of one block, read when a stamp has it
   <out>/items.png
   <out>/items.json
 
@@ -21,9 +21,13 @@ from __future__ import annotations
 import argparse
 import json
 import shutil
+from collections.abc import Iterable
 from pathlib import Path
 
+from PIL import Image
+
 import stamp_config
+from block_light import Light, light_of
 from item_icons import (
     DEFAULT_INGAME_ICON_DIR,
     collect_item_ids_from_catalog,
@@ -32,8 +36,8 @@ from item_icons import (
     export_item_icons,
 )
 from mc_block_models import DEFAULT_JAR, MinecraftAssets, load_assets
-from render_ingame_preview import base_name, iter_library_schems, pack_atlas
-from schem_io import CATALOGS, EMPTY_BLOCKS, load_schem
+from render_ingame_preview import atlas_mips, base_name, iter_library_schems, pack_atlas
+from schem_io import CATALOGS, EMPTY_BLOCKS, load_schem, parse_state
 from solid_blocks import drawn_states, solid_blocks
 from stamp_cache import StampCache
 from swap_blocks import LOOKS_ONLY, SwapBlocks, drawn_combinations, state_text, swap_blocks, wall_form
@@ -42,6 +46,10 @@ REPO = Path(__file__).resolve().parent.parent
 DEFAULT_LIBRARY = REPO / "library"
 DEFAULT_OUT = REPO / "web" / "public" / "mc-assets"
 WEB_CATALOG = REPO / "web" / "public" / "catalog.json"
+
+
+SOLID = Light(dim=15, dark=1)
+"""What the viewer takes an opaque block without light numbers of its own to be."""
 
 
 def _round_list(values: list[float], digits: int = 5) -> list[float]:
@@ -81,8 +89,22 @@ def export_state(
         cull = quad.get("cull")
         if cull:
             item["cull"] = cull
+        if quad.get("flat"):
+            item["flat"] = 1
+        if quad.get("glow"):
+            item["glow"] = quad["glow"]
         quads_out.append(item)
-    return {"opaque": assets.is_opaque(state), "quads": quads_out}
+    opaque = assets.is_opaque(state)
+    out = {"opaque": opaque, "quads": quads_out}
+    light = light_of(state)
+    if light != (SOLID if opaque else Light()):
+        out["light"] = list(light)
+    return out
+
+
+def sprite_size(uv_map: dict[str, tuple[float, float, float, float]], atlas: Image.Image) -> int:
+    u0, _, u1, _ = next(iter(uv_map.values()))
+    return round((u1 - u0) * atlas.width)
 
 
 def swap_catalog(swaps: SwapBlocks) -> dict:
@@ -109,18 +131,42 @@ def share_quads(baked: dict[str, dict]) -> dict:
                 index[key] = len(quads)
                 quads.append(quad)
             used.append(index[key])
-        states[state] = {"opaque": model["opaque"], "quads": used}
+        states[state] = {**model, "quads": used}
     return {"quads": quads, "states": states}
 
 
-def write_block_models(folder: Path, every: dict[str, list[str]], assets: MinecraftAssets, uv_map: dict) -> None:
-    """One file per block with all its states, so a page reads only the blocks it swaps in."""
+def block_file(base: str) -> str:
+    """The file a block's states are in; the viewer's blockModels.ts works out the same name."""
+    return f"{base.removeprefix('minecraft:').replace(':', '__')}.json"
+
+
+def fitting_state(states: Iterable[str], state: str) -> str | None:
+    """The state the viewer draws this one as: the first that agrees on every setting it names."""
+    props = parse_state(state)[1]
+    return next((key for key in states if all(props.get(k, v) == v for k, v in parse_state(key)[1].items())), None)
+
+
+def write_block_models(folder: Path, every: dict[str, list[str]], used: list[str], assets: MinecraftAssets, uv_map: dict) -> None:
+    """One file per block with all its states, so a page reads only the blocks its stamp has.
+
+    `every` names only the settings that are drawn. A state `used` in the library that would look or shine otherwise
+    is added as it is.
+    """
+    every = dict(every)
+    found: dict[str, list[str]] = {}
+    for state in used:
+        found.setdefault(base_name(state), []).append(state)
+        every.setdefault(base_name(state), [])
     folder.mkdir(parents=True, exist_ok=True)
     names = set()
     for base, states in every.items():
-        name = f"{base.removeprefix('minecraft:')}.json"
+        name = block_file(base)
         names.add(name)
         baked = {state: export_state(state, assets, uv_map) for state in states}
+        for state in found.get(base, []):
+            model = export_state(state, assets, uv_map)
+            if (fits := fitting_state(states, state)) is None or baked[fits] != model:
+                baked[state] = model
         (folder / name).write_text(json.dumps(share_quads(baked), separators=(",", ":")), encoding="utf-8")
     for old in folder.glob("*.json"):
         if old.name not in names:
@@ -145,30 +191,32 @@ def export_web_assets(library: Path, out_dir: Path, jar: Path, category: str | N
                 continue
             for quad in assets.bake_quads(state):
                 tex_ids.append(quad["tex"])
-        atlas, uv_map = pack_atlas(tex_ids, assets)
-        baked: dict[str, dict] = {}
-        for state in states:
-            if base_name(state) in EMPTY_BLOCKS:
-                continue
-            baked[state] = export_state(state, assets, uv_map)
+        atlas, uv_map = pack_atlas(tex_ids, assets, mips=True)
+        mips = {f"atlas_{i}.png": image for i, image in enumerate(atlas_mips(atlas, sprite_size(uv_map, atlas)), start=1)}
+        drawn = [state for state in states if base_name(state) not in EMPTY_BLOCKS]
         payload = {
             "empty": sorted(EMPTY_BLOCKS),
             "atlas": "atlas.png",
+            "mips": list(mips),
             "solids": solids,
             **swap_catalog(swaps),
-            "states": baked,
         }
         if pack_name:
             payload["packName"] = pack_name
         out_dir.mkdir(parents=True, exist_ok=True)
         atlas.save(out_dir / "atlas.png", "PNG")
+        for old in out_dir.glob("atlas_*.png"):
+            if old.name not in mips:
+                old.unlink()
+        for name, image in mips.items():
+            image.save(out_dir / name, "PNG")
+        write_block_models(out_dir / "blocks", every, drawn, assets, uv_map)
         (out_dir / "states.json").write_text(
             json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
             encoding="utf-8",
         )
-        write_block_models(out_dir / "blocks", every, assets, uv_map)
         print(f"Wrote {out_dir / 'atlas.png'} ({atlas.size[0]}x{atlas.size[1]})")
-        print(f"Wrote {out_dir / 'states.json'} ({len(baked)} states)")
+        print(f"Wrote {out_dir / 'states.json'} ({len(drawn)} states in the library)")
         item_ids = sorted({*collect_icon_ids(library, states), *(item for item, _, _ in swaps.offered)})
         export_item_icons(assets, item_ids, out_dir, ingame_dir=DEFAULT_INGAME_ICON_DIR)
         return payload
@@ -199,8 +247,8 @@ def main() -> None:
         raise SystemExit(f"Unknown category {args.category}")
     if args.items_only:
         states_path = args.out / "states.json"
-        written = json.loads(states_path.read_text(encoding="utf-8")) if states_path.is_file() else {"states": {}}
-        item_ids = sorted({*collect_icon_ids(args.library, list(written["states"])), *(row[0] for row in written.get("blocks", []))})
+        written = json.loads(states_path.read_text(encoding="utf-8")) if states_path.is_file() else {}
+        item_ids = sorted({*collect_icon_ids(args.library, collect_states(args.library, args.category)), *(row[0] for row in written.get("blocks", []))})
         if not item_ids:
             raise SystemExit("No materials.json files found in the library, and no exported states.json")
         assets = load_assets(args.jar)
