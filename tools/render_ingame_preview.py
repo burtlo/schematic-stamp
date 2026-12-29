@@ -236,10 +236,17 @@ class ViewRenderer:
         )
         extent = float(np.linalg.norm(mx - mn)) + 1e-3
         scale = extent * 1.2
+        span = [float(n) for n in mx - mn]
 
         images: list[Image.Image] = []
         for eye, up, fovy in eyes:
             view = glm.lookAt(glm.normalize(eye) * scale, glm.vec3(0.0, 0.0, 0.0), up)
+            # Long, thin builds reach out of the picture at their near end: step back until all of it is in.
+            away, corners = scale, [glm.vec3(x, y, z) * 0.5 for x in (-span[0], span[0]) for y in (-span[1], span[1]) for z in (-span[2], span[2])]
+            lens = 0.97 * math.tan(math.radians(fovy) / 2)
+            while not all(max(abs(p.x), abs(p.y)) <= -p.z * lens for p in (glm.vec3(view * glm.vec4(c, 1.0)) for c in corners)):
+                away *= 1.03
+                view = glm.lookAt(glm.normalize(eye) * away, glm.vec3(0.0, 0.0, 0.0), up)
             proj = glm.perspective(glm.radians(fovy), 1.0, max(0.04, extent * 0.02), extent * 50.0)
             mvp = proj * view * model
             mvp_flat = np.ctypeslib.as_array(glm.value_ptr(mvp), shape=(16,))

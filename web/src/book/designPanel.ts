@@ -9,6 +9,8 @@ export type DesignItem = {
   count: number;
   /** How many touch a piston and stay as built. */
   held: number;
+  /** A row, a floor or a low wall: gradients run along it, not up it. */
+  flat: boolean;
   texture: Texture | null;
   warnings: string[];
 };
@@ -307,8 +309,9 @@ export function mountDesignPanel(root: HTMLElement, { iconHtml, layoutButtons, o
     if (designBlock) choose(designBlock);
     else if (palette) {
       const offer = offersFor(own).find((other) => other.id === palette)!;
-      // A gradient shows best from top to bottom, until another pattern is chosen.
-      onTexture(own.id, withPalette(own.texture || !offer.gradient ? texture : { ...texture, pattern: "rise" }, offer));
+      // A gradient shows best from top to bottom, or along a flat build in clean steps, until another pattern is chosen.
+      const start: Partial<Texture> = own.flat ? { pattern: "along", grit: 0 } : { pattern: "rise" };
+      onTexture(own.id, withPalette(own.texture || !offer.gradient ? texture : { ...texture, ...start }, offer));
     }
     else if (pattern) set({ pattern: pattern as Pattern });
     else if (drop) {

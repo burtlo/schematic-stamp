@@ -730,7 +730,8 @@ test("design: a color gradient, and deleting a ready-made palette and bringing i
   const sunset = page.locator('[data-palette="color-sunset"]');
   await sunset.click();
   await expect(sunset).toHaveAttribute("aria-pressed", "true");
-  await expect(page.locator('[data-pattern="rise"]')).toHaveAttribute("aria-pressed", "true");
+  // The gate's base is a single layer, so its colors run along it.
+  await expect(page.locator('[data-pattern="along"]')).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator(".design-row b").nth(1)).toHaveText("13%");
 
   const ocean = page.locator('[data-palette="color-ocean"]');

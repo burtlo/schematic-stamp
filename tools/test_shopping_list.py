@@ -170,6 +170,9 @@ class ListViewDetailTests(unittest.TestCase):
         for x, y, z in ((1, 1, 1), (3, 2, 1), (2, 1, 2)):
             cells[x + z * width + y * width * length] = 1
         self.assertEqual(build_footprint(width, height, length, cells, palette), (3, 2, 2))
+        row = {0: "minecraft:yellow_wool", 1: "minecraft:stone", 2: "minecraft:gray_concrete", 3: "minecraft:air"}
+        self.assertEqual(build_footprint(4, 1, 1, [0, 1, 2, 3], row), (1, 1, 1))
+        self.assertEqual(build_footprint(4, 1, 1, [0, 1, 2, 3], row, every_block=True), (3, 1, 1))
 
     def test_facts_only_in_the_web_index(self) -> None:
         from shopping_list import slim_record, stamp_facts

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { SchematicVolume } from "../schem/parseSchem";
 import { swapCatalog, swapCells, swapMaterials, swappedRows, swapSources, swapVolume } from "./blockSwap";
-import { findPalette, GRADIENTS, MAX_MIX, mixable, newTexture, otherShapes, palettesFor, PALETTES, PATTERNS, putPalette, readDeleted, readPalettes, shares, textureCells, toPalette, withPalette, writeDeleted, writePalettes, type Pattern, type SavedPalette, type Texture } from "./texture";
+import { findPalette, GRADIENTS, isFlat, MAX_MIX, mixable, newTexture, otherShapes, palettesFor, PALETTES, PATTERNS, putPalette, readDeleted, readPalettes, shares, textureCells, toPalette, withPalette, writeDeleted, writePalettes, type Pattern, type SavedPalette, type Texture } from "./texture";
 
 const [W, H, L] = [20, 12, 20];
 const cells = Array.from({ length: W * H * L }, (_, i) => i);
@@ -49,6 +49,18 @@ describe("textures", () => {
     const rise = textureCells(cells, W, L, { ...texture, pattern: "rise", size: 1, grit: 0 });
     assert.ok(rise.slice(0, W * L).every((n) => n === 2 || n === 1));
     assert.equal(count(rise.slice(-W * L), 0), W * L);
+  });
+
+  it("runs Side to side along the longer way, in order in a single row", () => {
+    const mix = [1, 2, 3].map((n) => ({ id: `m${n}`, weight: 2 }));
+    const look: Texture = { ...texture, base: 2, mix, pattern: "along", grit: 0 };
+    const row = Array.from({ length: 8 }, (_, i) => i);
+    const steps = [0, 0, 1, 1, 2, 2, 3, 3];
+    for (const seed of [1, 2, 3]) {
+      assert.deepEqual([...textureCells(row, 8, 1, { ...look, seed })], steps, "west to east");
+      assert.deepEqual([...textureCells(row, 1, 8, { ...look, seed })], steps, "north to south");
+    }
+    assert.deepEqual([isFlat(row, 8, 1), isFlat(row, 1, 8), isFlat(row, 1, 1), isFlat(cells, W, L), isFlat([], 1, 1)], [true, true, false, false, false]);
   });
 
   it("leaves everything alone with nothing to mix", () => {

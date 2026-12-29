@@ -49,7 +49,7 @@ import {
   type SwapChoice,
   type SwapSource,
 } from "./viewer/blockSwap";
-import { mixable, otherShapes, palettesFor, type Texture, type TextureChoice } from "./viewer/texture";
+import { isFlat, mixable, otherShapes, palettesFor, type Texture, type TextureChoice } from "./viewer/texture";
 import { mountSlicesPanel } from "./viewer/slicesPanel";
 import { icon } from "./icons/icons";
 import { installHotkeys, type Hotkey } from "./viewer/hotkeys";
@@ -292,6 +292,7 @@ function showLists(stamp: Stamp): void {
         shown: { id: swap.to, name: swapBlocks.blocks.get(swap.to)?.name ?? titleCaseId(id) },
         count: cells.length + (swap.held ? held.length : 0),
         held: swap.held ? 0 : held.length,
+        flat: isFlat(cells, original.width, original.length),
         texture,
         warnings: [...new Set(texture?.mix.flatMap((other) => swapWarnings(original, source, { to: other.id }, swapBlocks).map((text) => text.replace(/^This (block )?/, `${swapBlocks.blocks.get(other.id)?.name}: this $1`))) ?? [])],
       };

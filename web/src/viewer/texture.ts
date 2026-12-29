@@ -11,6 +11,7 @@ export const PATTERNS = {
   layers: "Layers",
   chunks: "Chunks",
   rise: "From below",
+  along: "Side to side",
 } as const;
 export type Pattern = keyof typeof PATTERNS;
 
@@ -91,7 +92,30 @@ const VALUE: Record<Pattern, (x: number, y: number, z: number, size: number, see
   layers: (x, y, z, size, seed) => smooth(0.5, at(y, size / 2) + 2 * smooth(at(x, size * 3), 0.5, at(z, size * 3), seed + 1), 0.5, seed),
   chunks: (x, y, z, size, seed) => chunk(at(x, size), at(y, size), at(z, size), seed),
   rise: (x, y, z, size, seed) => -y + size * 2 * cloud(at(x, size), at(y, size), at(z, size), seed),
+  // The wander is the same all along a row, so a single row of blocks keeps its colors in order.
+  along: (x, y, z, size, seed) => x + size * 2 * cloud(0.5, at(y, size), at(z, size), seed),
 };
+
+/** How many blocks these cells reach along each axis. */
+function reach(cells: ArrayLike<number>, width: number, length: number): { x: number; y: number; z: number } {
+  const low = [Infinity, Infinity, Infinity];
+  const high = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < cells.length; i++) {
+    const at = [cells[i] % width, Math.floor(cells[i] / (width * length)), Math.floor(cells[i] / width) % length];
+    for (let axis = 0; axis < 3; axis++) {
+      low[axis] = Math.min(low[axis], at[axis]);
+      high[axis] = Math.max(high[axis], at[axis]);
+    }
+  }
+  const [x, y, z] = high.map((end, axis) => (cells.length ? end - low[axis] + 1 : 0));
+  return { x, y, z };
+}
+
+/** Too low for a gradient to rise through, and longer than it is high: a row, a floor or a low wall. */
+export function isFlat(cells: ArrayLike<number>, width: number, length: number): boolean {
+  const { x, y, z } = reach(cells, width, length);
+  return y < MIN_STEPS && Math.max(x, z) > y;
+}
 
 /**
  * Which block each cell gets: 0 for the block itself, then 1 and up for `mix`. The shares hold for the cells as a
@@ -106,9 +130,14 @@ export function textureCells(cells: ArrayLike<number>, width: number, length: nu
   const size = Math.max(1, texture.size);
   const layer = width * length;
   const values = new Float64Array(cells.length);
+  const far = pattern === "along" ? reach(cells, width, length) : null;
+  // Side to side runs the longer way, from the west or the north.
+  const turned = far !== null && far.z > far.x;
   for (let i = 0; i < cells.length; i++) {
     const cell = cells[i];
-    values[i] = VALUE[pattern](cell % width, Math.floor(cell / layer), Math.floor(cell / width) % length, size, seed * 7919);
+    const x = cell % width;
+    const z = Math.floor(cell / width) % length;
+    values[i] = VALUE[pattern](turned ? z : x, Math.floor(cell / layer), turned ? x : z, size, seed * 7919);
   }
   if (grit > 0 && pattern !== "speckle") {
     const sorted = values.slice().sort();

@@ -28,9 +28,10 @@ from pathlib import Path
 
 from photos import photos_of
 from stamp_cache import StampCache
-from stamp_origin import stamp_sources
+from stamp_origin import OURS, stamp_sources
 
 from schem_io import (
+    EMPTY_BLOCKS,
     ROLE_CATALOGS,
     generated,
     library_categories,
@@ -131,6 +132,14 @@ def made_from(stamp_dir: Path) -> str:
     return str(data.get("madeFrom") or "")
 
 
+def drawn_here(stamp_dir: Path) -> bool:
+    """Whether its stamp.json says it was made in this repository."""
+    try:
+        return json.loads((stamp_dir / "stamp.json").read_text(encoding="utf-8")).get("sourceId") == OURS
+    except (OSError, ValueError):
+        return False
+
+
 def stamp_materials(stamp_dir: Path, jar: Path) -> list[dict[str, object]]:
     materials_path = generated(stamp_dir, "materials.json")
     if materials_path.is_file():
@@ -185,11 +194,12 @@ def stamp_size(stamp_dir: Path) -> tuple[int, int, int]:
     return width, height, length
 
 
-def build_footprint(width: int, height: int, length: int, arr, idx_to_name: dict[int, str]) -> tuple[int, int, int]:
+def build_footprint(width: int, height: int, length: int, arr, idx_to_name: dict[int, str], every_block: bool = False) -> tuple[int, int, int]:
     """Width, height and length of the box around the blocks you would place, ignoring air and display-only padding.
-    Imported captures share one box size per category, so this is what tells a small build from a big one."""
+    Imported captures share one box size per category, so this is what tells a small build from a big one.
+    With every_block nothing but air is padding, not even gray concrete."""
     def build_ids(y: int) -> set[int]:
-        return {i for i, name in idx_to_name.items() if is_build_block(parse_state(name)[0], y)}
+        return {i for i, name in idx_to_name.items() if (parse_state(name)[0] not in EMPTY_BLOCKS if every_block else is_build_block(parse_state(name)[0], y))}
 
     ids_at_floor, ids_above = build_ids(0), build_ids(1)
     xs: list[int] = []
@@ -423,7 +433,8 @@ def stamp_record(guides_dir: Path, category: str, stamp_dir: Path, jar: Path) ->
     materials = stamp_materials(stamp_dir, jar)
     width, height, length, arr, idx_to_name = load_schem(stamp_dir / "schematic.schem")
     return {
-        "fit": list(build_footprint(width, height, length, arr, idx_to_name)),
+        # Only captures from someone's showcase have a floor that is not part of the build.
+        "fit": list(build_footprint(width, height, length, arr, idx_to_name, drawn_here(stamp_dir))),
         "added": added_time(stamp_dir),
         "id": stamp_dir.name,
         "category": category,

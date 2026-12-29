@@ -2104,7 +2104,7 @@ button.save-as { padding: 0.15rem 0.6rem; font-size: 0.8rem; white-space: nowrap
 .design-found { max-height: 12rem; overflow-y: auto; margin-top: 0.4rem; }
 .design-found h4 { margin: 0.6rem 0 0.3rem; font-size: 0.75rem; font-weight: 500; color: var(--muted); }
 .hud-design .design-shuffle { padding: 0.15rem 0.7rem; font-size: 0.78rem; font-weight: 500; letter-spacing: 0; text-transform: none; }
-.design-patterns { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0.3rem; margin-bottom: 0.5rem; }
+.design-patterns { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.3rem; margin-bottom: 0.5rem; }
 .design-patterns button { display: grid; justify-items: center; gap: 0.2rem; padding: 0.3rem 0.1rem; font-size: 0.68rem; line-height: 1.1; }
 .design-patterns canvas { width: 45px; height: 45px; max-width: 90%; border-radius: 4px; image-rendering: pixelated; }
 .design-slider { display: grid; grid-template-columns: 6rem 1fr; align-items: center; gap: 0.5rem; min-height: 1.7rem; font-size: 0.82rem; }
