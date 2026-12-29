@@ -258,6 +258,7 @@ GENERATORS: list[tuple[str, str, list[str], str | None]] = [
     ("brewer-notes", "brewer_setup.py", [], "redstone/redstone-brewing-tower"),
     ("gradients", "gradient_rows.py", [], None),
     ("trees", "trees.py", [], None),
+    ("wild-trees", "wild_trees.py", [], None),
 ]
 
 

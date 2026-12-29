@@ -39,6 +39,7 @@ Our own stamps, made from code, in dependency order (`--list` shows it):
 5. `brewer_setup.py`: setup steps and block notes for every brewer.
 6. `gradient_rows.py`: one row of blocks for each color gradient in the Design tab, in the Color Gradients category.
 7. `trees.py`: seventeen kinds of tree in three sizes, in the Trees category. The yellow, orange and red poplar leaves need a 26.4 `minecraftJar`.
+8. `wild_trees.py`: the same kinds with uneven outlines, drawn block for block in `tree_outlines.txt`. The file shows each tree from the south; change a letter there and generate again.
 
 These rewrite their stamps. Run them after changing a generator, not routinely.
 
