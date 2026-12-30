@@ -5,6 +5,7 @@
     python tools/add_stamps.py --new-category "Market stalls"  make an empty category; prints JSON
     python tools/add_stamps.py --swap < swap.json            save a stamp with other solid blocks or only some layers; prints JSON
     python tools/add_stamps.py --send < stamp.json            put a stamp in the game folders; prints JSON
+    python tools/add_stamps.py --rename < rename.json         give a stamp another name; prints JSON
 """
 from __future__ import annotations
 
@@ -37,6 +38,7 @@ BUILT = ROOT / "build" / "library"
 DIST = ROOT / "web" / "dist"
 FORMATS = {".schem", ".litematic"}
 MAX_BATCH_FILES = 100
+MAX_NAME = 120
 MAX_BATCH_BYTES = 128 * 1024**2
 MAX_ZIP_BYTES = 256 * 1024**2
 
@@ -59,7 +61,7 @@ def new_category(title: str) -> str:
     The catalog gets the category straight away, so the viewer can show it before anything is imported.
     """
     name = re.sub(r"[^a-z0-9]+", "_", title.strip().lower()).strip("_")
-    if not re.fullmatch(r"[a-z0-9]+(?:_[a-z0-9]+)*", name) or len(name) > 40 or name in ("favorites", "category", "info", "swap", "send"):
+    if not re.fullmatch(r"[a-z0-9]+(?:_[a-z0-9]+)*", name) or len(name) > 40 or name in ("favorites", "category", "info", "swap", "send", "rename"):
         raise ValueError("Use letters and numbers for the category name.")
     if name in categories():
         raise ValueError(f"There is already a category called {title.strip()}.")
@@ -177,14 +179,44 @@ def send(request: dict) -> dict:
     return put_in_games(stamp, BUILT / stamp.relative_to(LIB) / "preview_0.png", name, profiles)
 
 
+def asked_name(request: dict) -> str:
+    """The name a viewer request gives a stamp, on one line."""
+    name = " ".join(str(request.get("name", "")).split())
+    if not name or len(name) > MAX_NAME or not name.isprintable():
+        raise ValueError(f"Give the stamp a name of up to {MAX_NAME} letters.")
+    return name
+
+
+def rename(request: dict) -> dict:
+    """Give a stamp another name, in its stamp.json and in the viewer's catalog (a click on its title).
+
+    Its folder, and so its links and what is made from it, stay as they are, and so does the name BuildPrint Voice
+    knows it by. "renamed" keeps the tools that name or import whole packs from putting the old name back."""
+    stamp, name = asked_stamp(request), asked_name(request)
+    path = stamp / "stamp.json"
+    before = path.read_bytes()
+    replace_json(path, {**json.loads(before), "name": name, "renamed": True}, indent=2)
+    try:
+        for catalog in (ROOT / "web/public/catalog.json", DIST / "catalog.json"):
+            if catalog.is_file():
+                data = json.loads(catalog.read_text(encoding="utf-8"))
+                for row in data["stamps"]:
+                    if row["id"] == stamp.name and row["category"] == stamp.parent.name:
+                        row["name"] = name
+                replace_json(catalog, data)
+    except (OSError, ValueError, KeyError):
+        # Said to have failed, so it has to be as it was.
+        path.write_bytes(before)
+        raise
+    return dict(category=stamp.parent.name, id=stamp.name, name=name)
+
+
 def save_swap(request: dict) -> dict:
     """Save a stamp as a new one with some of its blocks swapped, only some of its layers, or both (the viewer's
     "Save as" button)."""
     stamp = asked_stamp(request)
     category = stamp.parent.name
-    name = " ".join(str(request.get("name", "")).split())
-    if not name or len(name) > 120:
-        raise ValueError("Give the new stamp a name of up to 120 letters.")
+    name = asked_name(request)
     swaps = [(str(row["to"]), [int(cell) for cell in row["cells"]]) for row in request.get("swaps") or []]
     cut = request.get("layers")
     layers = Layers(str(cut["axis"]), [int(layer) for layer in cut["shown"]]) if cut else None
@@ -245,6 +277,7 @@ def main() -> int:
     parser.add_argument("--batch", metavar="CATEGORY", help="read a browser upload from stdin")
     parser.add_argument("--swap", action="store_true", help="read a JSON swap request from stdin")
     parser.add_argument("--send", action="store_true", help="read the stamp to put in the game folders from stdin")
+    parser.add_argument("--rename", action="store_true", help="read a stamp and its new name from stdin")
     parser.add_argument("--new-category", metavar="TITLE", help="make an empty category")
     args = parser.parse_args()
     os.chdir(ROOT)
@@ -254,6 +287,17 @@ def main() -> int:
                 print(json.dumps({"category": new_category(args.new_category)}), flush=True)
             return 0
         except (ValueError, OSError) as error:
+            print(json.dumps({"error": str(error)}), flush=True)
+            return 1
+    if args.rename:
+        try:
+            # Someone is waiting at the title, so it does not wait for a long import to end.
+            with exclusive(ROOT / "build/import.lock", wait=False) as mine:
+                if not mine:
+                    raise ValueError("Something else is being added to your stamps. Wait a moment, then try again.")
+                print(json.dumps(rename(json.loads(sys.stdin.buffer.read()))), flush=True)
+            return 0
+        except (ValueError, KeyError, TypeError, AttributeError, OSError) as error:
             print(json.dumps({"error": str(error)}), flush=True)
             return 1
     if args.batch or args.swap or args.send:

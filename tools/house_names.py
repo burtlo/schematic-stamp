@@ -222,9 +222,11 @@ def main() -> None:
         for variant, stamp_dir in enumerate(family, 1):
             stamp = read_stamp(stamp_dir)
             spoken = f"{nickname} {variant}"
+            # A name given in the viewer stays; the family's nickname still finds the stamp.
+            own_name = stamp.get("name") and (stamp.get("renamed") or stamp.get("madeFrom"))
             stamp.update(
                 {
-                    "name": title(spoken),
+                    "name": stamp["name"] if own_name else title(spoken),
                     "nickname": nickname,
                     "variant": variant,
                     "family_size": len(family),

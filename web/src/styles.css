@@ -235,20 +235,39 @@ input, textarea, .stamp-about {
 }
 .hud-materials-head.collapsible-head { padding-right: 0; }
 .hud-materials-head .head-actions { margin-right: var(--hud-btn); }
-.stamp-about { grid-column: 1 / -1; grid-row: 2; min-width: 0; }
+.stamp-about { grid-column: 1 / -1; grid-row: 3; min-width: 0; }
 .about-line { display: flex; justify-content: space-between; align-items: baseline; gap: 0.2rem 0.75rem; flex-wrap: wrap; margin: 0; }
 .about-line .credit { margin-left: auto; text-align: right; }
-/* Two lines at most; the whole name is in its tooltip. */
 .hud-materials-head h2 {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
   margin: 0;
   font-size: 0.9rem;
   color: var(--gold);
   font-weight: 600;
 }
+/* The name, typed over where it is (renameTitle.ts). Two lines at most; the whole name is in its tooltip and while it
+   is edited. The box around it is a shadow, so the letters stay where they were. */
+.title-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; width: fit-content; max-width: 100%; border-radius: 3px; outline: none; overflow-wrap: anywhere; transition: background 0.15s ease, box-shadow 0.15s ease; }
+.hud-materials:not(.collapsed) .title-name { cursor: text; }
+.hud-materials:not(.collapsed) .title-name:hover, .title-name:focus-visible:not(.done) { background: rgba(var(--fg-rgb), 0.09); box-shadow: 0 0 0 4px rgba(var(--fg-rgb), 0.09); }
+.title-name:focus-visible:not(.done) { box-shadow: 0 0 0 2px var(--gold); }
+/* It has its own ring, not the general one. */
+.hud-materials .title-name { outline: none; }
+.hud-materials:not(.collapsed) .title-name[contenteditable]:not(#_) { display: block; width: auto; min-height: 1lh; margin-bottom: 0.5rem; overflow: visible; white-space: pre-wrap; -webkit-user-select: text; user-select: text; caret-color: var(--text); background: var(--input-bg); box-shadow: 0 0 0 4px var(--input-bg); outline: 1px solid var(--gold); outline-offset: 4px; }
+.title-name[aria-busy="true"][contenteditable] { opacity: 0.6; }
+/* The check and the X take the place of the buttons, which keep their room so the name does not wrap anew. */
+.hud-materials-head :is(.head-actions, .title-choice) { grid-area: 1 / 2; }
+.hud-materials-head h2 { grid-area: 1 / 1; }
+.head-actions.away { visibility: hidden; }
+.title-choice { display: flex; gap: 0.3rem; justify-self: start; margin-right: var(--hud-btn); }
+.title-choice[hidden] { display: none; }
+.title-choice .title-save { border-color: var(--gold); color: var(--gold); background: rgba(var(--accent-rgb), 0.18); }
+.title-choice .star:disabled { cursor: default; }
+.title-choice.busy .title-cancel { opacity: 0.4; }
+.title-choice.busy .title-save svg { animation: title-busy 0.7s ease-in-out infinite alternate; }
+@keyframes title-busy { to { opacity: 0.25; } }
+.title-problem { grid-column: 1 / -1; grid-row: 2; margin: 0.45rem 0 0.35rem; font-size: 0.8rem; color: #f4b3ac; }
+:root[data-theme="bright"] .title-problem { color: #a3260c; }
+@media (prefers-reduced-motion: reduce) { .title-name { transition: none; } .title-choice.busy .title-save svg { animation: none; } }
 .hud-materials ol , .hud-settings ol {
   margin: 0;
   padding: 0 0 0.25rem;

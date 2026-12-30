@@ -140,8 +140,8 @@ class Viewer(SimpleHTTPRequestHandler):
                 status, result = run_tool(["--new-category", title])
             elif category == "swap":
                 status, result = run_tool(["--swap"], body)
-            elif category == "send":
-                status, result = run_tool(["--send"], body)
+            elif category in ("send", "rename"):
+                status, result = run_tool([f"--{category}"], body)
             else:
                 status, result = run_tool(["--batch", category], body)
         except ValueError:

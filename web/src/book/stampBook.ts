@@ -1,6 +1,7 @@
 import { picturesOf, type PhotoInfo } from "./photos";
 import { mountKeepIn, paintKeepButton, type KeepIn } from "./keepIn";
-import { createCategory, mountImport, putInGame, reopenAt, saveSwapped, type KeptLayers } from "./importStamps";
+import { mountRenameTitle } from "./renameTitle";
+import { createCategory, mountImport, putInGame, renameStamp, reopenAt, saveSwapped, type KeptLayers } from "./importStamps";
 import { ITEM_ICON_DISPLAY, itemSpriteHtml, loadItemAtlas, loadItemSheet, paintItemIcon, reloadItems, type ItemAtlas } from "./itemIcons";
 import { createThumbLoader } from "./thumbLoader";
 import { swapTile } from "./pictureFade";
@@ -376,6 +377,8 @@ export type StampHudHandle = {
   showBlockInfo: (html: string, name?: string, held?: boolean, subject?: string) => void;
   /** Open or close the menu that puts the open stamp in collections. */
   toggleCollections: () => void;
+  /** Type over the open stamp's name. */
+  renameOpen: () => void;
   /** Browse the stamps full screen. */
   openBook: () => void;
 };
@@ -917,7 +920,6 @@ export function mountStampHud(
   function renderMaterials(): void {
     const panel = root.querySelector("#hud-materials") as HTMLElement;
     const stamp = selectedStamp();
-    const title = root.querySelector("#hud-materials-title") as HTMLElement;
     const meta = root.querySelector("#hud-materials-meta") as HTMLElement;
     const list = root.querySelector("#hud-materials-list") as HTMLElement;
     if (!stamp) {
@@ -948,7 +950,7 @@ export function mountStampHud(
     if (filteredId !== shownId) blockFilter.clear();
     filteredId = shownId;
     showPanel(panel);
-    title.textContent = title.title = stamp.name;
+    title.show(stamp);
     const copies = buildsOf(stamp);
     const total = shownMaterials(stamp).reduce((sum, row) => sum + (row.count || 0), 0);
     meta.textContent = stamp.size ? `Size ${stamp.size} · ${total} items` : `${total} items`;
@@ -1681,7 +1683,7 @@ export function mountStampHud(
     <div class="hud-col hud-col-right">
     <aside class="hud-materials" id="hud-materials" hidden aria-label="Stamp lists">
       <div class="hud-materials-head">
-        <h2 id="hud-materials-title">Select a stamp</h2>
+        <h2 id="hud-materials-title"></h2>
         <div class="stamp-about">
           <div class="about-row">
             <p class="about-line"><span class="meta" id="hud-materials-meta"></span><span class="meta credit" id="hud-materials-credit" hidden></span></p>
@@ -1778,7 +1780,23 @@ export function mountStampHud(
   });
   /** Kept to draw again once the block pictures arrive. */
   let designInfo: DesignInfo | null = null;
-  const setChanges = mountSaveAs({
+  const title = mountRenameTitle(root.querySelector("#hud-materials-title")!, root.querySelector(".hud-materials-head .head-actions")!, async (id, name) => {
+    const stamp = byId.get(id);
+    if (!stamp) return;
+    stamp.name = await renameStamp(stamp.category, id, name);
+    showNewNames();
+  });
+  /** Names changed: draws them again wherever they are. */
+  function showNewNames(): void {
+    render();
+    vgrid?.refresh();
+    const open = selectedStamp();
+    if (changes && open?.id === changes.stampId) setChanges({ ...changes, stampName: open.name });
+  }
+  /** What was last said to differ from the file. */
+  let changes: StampChanges | null = null;
+  const setChanges = (now: StampChanges | null) => showChanges((changes = now));
+  const showChanges = mountSaveAs({
     row: root.querySelector("#hud-changes")!,
     undo: root.querySelector("#hud-save-undo")!,
     save: root.querySelector("#hud-save-new")!,
@@ -2125,9 +2143,11 @@ export function mountStampHud(
     label,
     currentCategory: () => (state.tab === "favorites" ? "" : state.tab),
     onCatalog: (entries) => {
-      if (!takeNewPhotos(catalog.stamps, entries)) return;
-      render();
-      vgrid?.refresh();
+      const names = new Map(entries.map((entry) => [entry.id, entry.name]));
+      const renamed = catalog.stamps.filter((stamp) => (names.get(stamp.id) ?? stamp.name) !== stamp.name);
+      for (const stamp of renamed) stamp.name = names.get(stamp.id)!;
+      if (!takeNewPhotos(catalog.stamps, entries) && !renamed.length) return;
+      showNewNames();
       book?.refresh();
     },
   });
@@ -2239,6 +2259,7 @@ export function mountStampHud(
       line.innerHTML = name ? `<b>${esc(name)}</b>${held ? " selected" : ""}` : "Point at a block to see its name";
       line.title = held ? "Right-click, or click empty space, to let go" : "";
     },
+    renameOpen: () => title.start(),
     toggleCollections() {
       const stamp = selectedStamp();
       if (stamp) keepIn?.press(stamp.id);
