@@ -2,6 +2,7 @@ import { picturesOf, type PhotoInfo } from "./photos";
 import { createCategory, mountImport, putInGame, reopenAt, saveSwapped, type KeptLayers } from "./importStamps";
 import { ITEM_ICON_DISPLAY, itemSpriteHtml, loadItemAtlas, loadItemSheet, paintItemIcon, type ItemAtlas } from "./itemIcons";
 import { createThumbLoader } from "./thumbLoader";
+import { swapTile } from "./pictureFade";
 import { makeCollapsible } from "../viewer/collapsible";
 import { hidePanel, showPanel } from "../viewer/panelMotion";
 import { icon } from "../icons/icons";
@@ -820,14 +821,17 @@ export function mountStampHud(
     if (open && index >= 0 && gridStamps[index] !== open) {
       // Another palette of a build already here: it takes that place.
       gridStamps[index] = open;
-      grid.refresh();
+      const tile = root.querySelector("#hud-library-grid")!.children[index - grid.range()[0]] as HTMLElement | undefined;
+      const next = document.createElement("template");
+      next.innerHTML = tileHtml(index, index + 1);
+      if (sharing) grid.refresh();
+      else if (tile) swapTile(tile, next.content.firstElementChild as HTMLElement, thumbLoader);
     }
     if (index >= 0 && state.selectedId !== lastRevealedId) {
       lastRevealedId = state.selectedId;
-      grid.reveal(index);
-      return;
+      grid.reveal(index, false);
     }
-    // Same window: just move the highlight.
+    // The tiles stay: just move the highlight.
     const el = root.querySelector("#hud-library-grid") as HTMLElement;
     el.querySelector(".hud-thumb.selected")?.classList.remove("selected");
     if (state.selectedId) {

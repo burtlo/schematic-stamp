@@ -170,6 +170,8 @@ input, textarea, .stamp-about {
   object-fit: cover;
   display: block;
 }
+/* The last palette's picture, over the new one until that has loaded (pictureFade.ts). */
+.hud-thumb .picture-leaving { position: absolute; pointer-events: none; }
 /* A picture still waiting to load shows the empty tile, never a broken-image icon or text. */
 .hud-thumb img:not([src]) { visibility: hidden; }
 .hud-thumb:hover { border-color: rgba(var(--fg-rgb), 0.35); }
@@ -1363,12 +1365,12 @@ kbd {
   padding: 0;
   border-radius: 7px;
   border: 1px solid rgba(var(--fg-rgb), 0.15);
-  background: transparent;
+  /* Its own at all times: while a panel folds or opens there is only the view behind. */
+  background: var(--panel);
   color: var(--muted);
   cursor: pointer;
 }
 .hud-corner button:hover { color: var(--text); border-color: rgba(var(--fg-rgb), 0.35); }
-.hud-library.collapsed ~ .hud-corner button { background: var(--panel); }
 .hud-library-foot { padding-left: 7.1rem; }
 .hud-library .hud-share-bar { margin-bottom: 2.4rem; }
 .hud-share-toggle {
@@ -2179,12 +2181,14 @@ kbd {
 }
 .hud-side[hidden] { display: none; }
 .hud-palettes { max-height: 58%; }
+/* With the stamps folded away, Palettes may grow down the rest of the column, and shows more of the build's own at once. */
+.hud-library.collapsed ~ .hud-palettes { max-height: none; }
+.hud-library.collapsed ~ .hud-palettes .build-palettes { max-height: 50vh; }
 .hud-mix { max-height: 60%; }
 .hud-col:has(> .hud-mix:not([hidden], .collapsed)) > .hud-materials:not(.collapsed) { min-height: 21rem; }
 /* The corner buttons keep their place, so the lowest panel makes the room for them. */
 .hud-palettes:not(.collapsed) { padding-bottom: 3rem; }
 .hud-palettes.collapsed { margin-bottom: 2.9rem; }
-.hud-palettes.collapsed ~ .hud-corner button { background: var(--panel); }
 .hud-col:has(> .hud-palettes:not([hidden])) .hud-library-foot { padding-left: 0; }
 .design-scroll { flex: 1 1 auto; min-width: 0; overflow-y: auto; display: grid; gap: 0.8rem; align-content: start; padding-bottom: 0.5rem; }
 .design-ui h3 { display: flex; align-items: center; justify-content: space-between; margin: 0.2rem 0 0.4rem; min-height: 1.7rem; font-size: 0.85rem; letter-spacing: 0.05em; text-transform: uppercase; color: var(--gold); }
@@ -2199,7 +2203,7 @@ kbd {
 }
 .design-ui button:where(:not([data-blocks-layout])):hover, .design-ui button:where(:not([data-blocks-layout])):focus-visible { border-color: var(--gold); }
 .design-ui button:where(:not([data-blocks-layout]))[aria-pressed="true"] { border-color: var(--gold); background: rgba(var(--accent-rgb), 0.18); }
-.design-ui button .item-icon, .design-row .item-icon { background-color: transparent; }
+.design-ui :is(button, .design-ghost, .design-row) .item-icon { background-color: transparent; }
 /* The same rows and gallery as Visibility. */
 #hud-design-blocks li.picked { background: rgba(var(--accent-rgb), 0.18); box-shadow: inset 0 0 0 1px var(--gold); }
 #hud-design-blocks li:focus-visible { outline: 2px solid var(--gold); outline-offset: -2px; }

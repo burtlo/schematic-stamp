@@ -1575,7 +1575,26 @@ test("a house in many palettes is one stamp, and Design switches between them", 
   await expect(page.locator(".list-tabs button")).toHaveText([/^Visibility/, "Design", "Block setup", "List"]);
   await page.locator('[data-list="design"]').click();
   await expect(page.locator("[data-build-palette]")).toHaveCount(house!.length);
-  await page.locator(`[data-build-palette="${first.id}"]`).click();
+  // Folding the stamps away gives their room to the palettes, never past the foot of the column.
+  const gap = () => page.locator("#hud-palettes").evaluate((panel) => Math.round(panel.parentElement!.getBoundingClientRect().bottom - panel.getBoundingClientRect().bottom));
+  const height = () => page.locator("#hud-palettes").evaluate((panel) => panel.getBoundingClientRect().height);
+  // Beside the stamps it has at most this much of the column.
+  const shared = await page.locator("#hud-palettes").evaluate((panel) => Math.round(panel.parentElement!.getBoundingClientRect().height * 0.58));
+  await expect.poll(height).toBeLessThanOrEqual(shared + 1);
+  await page.locator(".hud-library .panel-fold").click();
+  await expect.poll(height).toBeGreaterThan(shared + 50);
+  expect(await gap()).toBeGreaterThanOrEqual(0);
+  await page.locator(".hud-library .panel-fold").click();
+  await expect.poll(height).toBeLessThanOrEqual(shared + 1);
+  // The other tiles are left alone, and the last picture stays over the new one until that has loaded.
+  await page.evaluate(() => document.querySelectorAll("#hud-library-grid .hud-thumb").forEach((tile) => tile.setAttribute("data-was", "")));
+  const pictures = await page.locator(`[data-build-palette="${first.id}"]`).evaluate((button: HTMLElement) => {
+    button.click();
+    return document.querySelectorAll("#hud-library-grid .hud-thumb.selected img").length;
+  });
+  expect(pictures, "the old picture and the new one").toBe(2);
+  await expect(page.locator("#hud-library-grid .hud-thumb:not([data-was])")).toHaveCount(1);
+  await expect(selected.locator("img")).toHaveCount(1);
   await expect(page.locator("#hud-materials-title")).toHaveText(first.name);
   await expect(selected).toHaveAttribute("data-id", first.id);
   await expect(page.locator('[data-build-palette][aria-pressed="true"]')).toHaveAttribute("data-build-palette", first.id);

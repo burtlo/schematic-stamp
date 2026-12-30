@@ -11,8 +11,8 @@ export type VirtualGrid = {
   setItems: (count: number) => void;
   /** Re-render the current window (e.g. selection changed). */
   refresh: () => void;
-  /** Scroll so item `index` is visible, then render. */
-  reveal: (index: number) => void;
+  /** Scroll so item `index` is visible, then render; without `redraw`, the tiles still in view are kept as they are. */
+  reveal: (index: number, redraw?: boolean) => void;
   /** Make a change to the tile size, keeping `index` (or, if it is out of view, the first tile showing) where it is. */
   rescale: (change: () => void, index?: number) => void;
   /** First/last item index currently in the DOM. */
@@ -112,7 +112,7 @@ export function createVirtualGrid(
       render(true);
     },
     refresh: () => render(true),
-    reveal(index) {
+    reveal(index, redraw = true) {
       if (index < 0 || index >= count) return;
       const { rowHeight, offset, columns } = metrics();
       const top = offset + Math.floor(index / columns) * rowHeight;
@@ -120,7 +120,7 @@ export function createVirtualGrid(
       else if (top + rowHeight > scroller.scrollTop + scroller.clientHeight) {
         scroller.scrollTop = top + rowHeight - scroller.clientHeight;
       }
-      render(true);
+      render(redraw);
     },
     rescale(change, index = -1) {
       const before = metrics();

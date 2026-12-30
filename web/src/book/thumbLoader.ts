@@ -11,6 +11,8 @@ export type ThumbLoader = {
   watch: (root: ParentNode) => void;
   /** True once this picture has loaded, so a rebuilt tile can show it at once instead of queueing. */
   loaded: (src: string) => boolean;
+  /** Load one picture at once, ahead of the queue; settles when it can be drawn, or has failed. */
+  show: (img: HTMLImageElement) => Promise<void>;
   inFlight: () => number;
   queued: () => number;
 };
@@ -66,6 +68,13 @@ export function createThumbLoader(maxInFlight = 3, rootMargin = "120px"): ThumbL
       root.querySelectorAll<HTMLImageElement>("img[data-src]").forEach((img) => observer.observe(img));
     },
     loaded: (src) => done.has(src),
+    async show(img) {
+      const src = img.dataset.src ?? img.getAttribute("src");
+      if (!src) return;
+      delete img.dataset.src;
+      img.src = src;
+      await img.decode().then(() => done.add(src), () => {});
+    },
     inFlight: () => active,
     queued: () => queue.size,
   };
