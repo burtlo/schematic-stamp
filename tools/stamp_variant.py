@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import re
 import shutil
 from collections.abc import Callable
 from pathlib import Path
@@ -347,6 +348,13 @@ def cut_description(text: str, layers: Layers, name: str) -> str:
     return f"Layers {layers.label()} of {name}. {text.split(' Ports:', 1)[0]}".strip()
 
 
+def changed_description(text: str, name: str) -> str:
+    """Says a circuit is not the one that was tested: no claim of a bench test stays, and it starts with what it was."""
+    text = re.sub(r"\s*\b(?:Proved|Checked)(?: in game)? on the redstone bench\b[^.]*\.", "", text)
+    text = re.sub(r"^Changed from .+? and not tested since\.\s*", "", text.strip())
+    return f"Changed from {name} and not tested since. {text}".strip()
+
+
 # Names a voice command finds a stamp by; the copy must not answer to the original's.
 VOICE_KEYS = ("nickname", "variant", "family_size")
 
@@ -360,6 +368,7 @@ def save_swapped(source: Path, swaps: list[tuple[str, list[int]]], name: str, ja
     """
     works = True
     info = json.loads((source / "stamp.json").read_text(encoding="utf-8"))
+    old_name = str(info.get("name") or info["id"])
     circuit_file = source / "schematic.circuit.json"
     circuit = json.loads(circuit_file.read_text(encoding="utf-8")) if circuit_file.is_file() else None
     root = nbtlib.load(source / "schematic.schem")
@@ -376,8 +385,11 @@ def save_swapped(source: Path, swaps: list[tuple[str, list[int]]], name: str, ja
             if circuit is not None:
                 circuit = untested(circuit)
             info.pop("facts", None)
+            if circuit is not None or isinstance(info.get("circuit"), dict):
+                for data in (info, circuit):
+                    if data is not None:
+                        data["description"] = changed_description(str(data.get("description") or ""), old_name)
     if layers:
-        old_name = str(info.get("name") or info["id"])
         circuits = [c for c in (info.get("circuit"), circuit) if isinstance(c, dict)]
         notes = [*(info.get("blockNotes") or []), *(port for c in circuits for port in c.get("ports") or [])]
         moved, lost = keep_layers(root, layers, [spot(note) for note in notes])

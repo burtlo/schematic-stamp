@@ -132,18 +132,31 @@ export function mergeCells(swapped: SwappedCells[], set: SwappedCells[]): Swappe
   return [...swapped.map(({ to, cells }) => ({ to, cells: cells.filter((cell) => !again.has(cell)) })), ...set].filter(({ cells }) => cells.length);
 }
 
-/** What the changes come to in a few words each, for the name of a saved copy, e.g. "Jungle Fence Gate closed". */
+/**
+ * What the changes come to in a few words each, for the name of a saved copy, e.g. "Jungle Fence Gate closed", or
+ * "2× Jungle Fence Gate closed" while others of the kind stay open.
+ */
 export function settingWords(set: SwappedCells[], built: SchematicVolume, name: (state: string) => string): string[] {
-  const words = set.flatMap(({ to, cells }) => {
-    const { props } = parseState(to);
-    return cells.flatMap((cell) => {
-      const had = parseState(built.palette[built.blocks[cell]]).props;
-      return changeable(to).filter(({ prop }) => had[prop] !== props[prop]).map(({ prop, options }) => {
-        const text = options.find(({ value }) => value === props[prop])?.text.toLowerCase() ?? props[prop];
-        const what = prop === "waterlogged" ? (props[prop] === "true" ? "waterlogged" : "dry") : /^\d/.test(text) ? `${prop} ${text}` : text;
-        return `${name(to)} ${what}`;
-      });
+  const after = new Map(set.flatMap(({ to, cells }) => cells.map((cell) => [cell, to] as const)));
+  const said = new Map<string, { kind: string; prop: string; value: string; cells: number[] }>();
+  for (const [cell, to] of after) {
+    const { base, props } = parseState(to);
+    const had = parseState(built.palette[built.blocks[cell]]).props;
+    for (const { prop, options } of changeable(to)) {
+      if (had[prop] === props[prop]) continue;
+      const text = options.find(({ value }) => value === props[prop])?.text.toLowerCase() ?? props[prop];
+      const what = prop === "waterlogged" ? (props[prop] === "true" ? "waterlogged" : "dry") : /^\d/.test(text) ? `${prop} ${text}` : text;
+      const words = `${name(to)} ${what}`;
+      const row = said.get(words) ?? { kind: base, prop, value: props[prop], cells: [] };
+      row.cells.push(cell);
+      said.set(words, row);
+    }
+  }
+  /** Whether every block of a kind is set this way by now. */
+  const everyOne = ({ kind, prop, value }: { kind: string; prop: string; value: string }) =>
+    Array.from(built.blocks).every((block, cell) => {
+      const { base, props } = parseState(after.get(cell) ?? built.palette[block]);
+      return base !== kind || props[prop] === value;
     });
-  });
-  return [...new Set(words)];
+  return [...said].map(([words, row]) => (everyOne(row) ? words : `${countBlocks(built, row.cells)}× ${words}`));
 }

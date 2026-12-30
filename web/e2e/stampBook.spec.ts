@@ -409,7 +409,7 @@ test("block panel: a selected block, or every one like it, is read until edited,
     return route.fulfill({ status: 400, json: { error: "Not in a test." } });
   });
   await page.locator("#hud-save-new").click();
-  await expect(page.locator("#hud-save-name")).toHaveValue(`${brewer!.name} (Redstone Repeater delay ${other})`);
+  await expect(page.locator("#hud-save-name")).toHaveValue(`${brewer!.name} (1× Redstone Repeater delay ${other})`);
   await expect(page.locator(".save-note")).toContainText("Circuit tests are left out");
   await page.locator(".save-form button[type=submit]").click();
   await expect(page.locator(".save-problem[role=alert]")).toHaveText("Not saved. Not in a test.");
@@ -1207,17 +1207,63 @@ test("save as: tells what it will do, how it goes and what came of it, until ano
   await expect(page.locator(".save-where")).toHaveText(`Goes in Redstone. ${andGate.name} stays as it is.`);
   await page.locator("#hud-save-name").fill("Rocky gate");
   await page.locator(".save-form button[type=submit]").click();
-  await expect(page.locator(".save-card.saving")).toContainText("Saving “Rocky gate”…");
+  await expect(page.locator(".save-title")).toHaveText(/^Saving…/);
+  await expect(page.locator(".save-card.saving .save-name")).toHaveText("Rocky gate");
+  // It stays while it is saving.
+  await page.mouse.click(640, 120);
+  await expect(page.locator(".save-card.saving")).toBeVisible();
   await expect(page.locator(".save-form")).toBeHidden();
   await expect(page.locator("#hud-save-undo")).toBeDisabled();
   finish();
-  await expect(note).toContainText("Saved “Rocky gate”", { timeout: 20_000 });
+  await expect(note.locator(".save-name")).toHaveText("Rocky gate", { timeout: 20_000 });
+  await expect(page.locator(".save-title")).toHaveText(/^✓ Saved/);
   await expect(note).toContainText("Say “show me rocky gate”.");
   await expect(note.locator("[data-original]")).toHaveText(`Back to ${andGate.name}`);
   await reload(page);
   await expect(page.locator("#hud-slice-list .hud-slice").first()).toBeAttached({ timeout: 20_000 });
   await expect(note).toBeHidden();
   expect(errors.filter((text) => !text.startsWith("Failed to load resource"))).toEqual([]);
+});
+
+test("import and save as grow out of their button, and close back into it", async ({ page }) => {
+  const errors = watchErrors(page);
+  await openLoaded(page, `/#/redstone/${andGate.id}`);
+  await page.locator("#hud-slice-list .hud-slice").first().click();
+  const name = page.locator("#hud-save-name");
+  for (const [button, pop] of [[".stamp-import-button", ".stamp-import-pop"], ["#hud-save-new", "#hud-save"]]) {
+    await expect(page.locator(button)).toBeEnabled();
+    // It starts clipped to the button, and its first row lies over the button.
+    const start = await page.locator(button).evaluate((element: HTMLElement, pop) => {
+      const at = element.getBoundingClientRect();
+      element.click();
+      const panel = document.querySelector<HTMLElement>(pop)!;
+      const box = panel.getBoundingClientRect();
+      const [top, right, bottom, left] = getComputedStyle(panel).clipPath.match(/-?[\d.]+px/g)!.map(parseFloat);
+      return [box.top + top - at.top, box.right - right - at.right, box.bottom - bottom - at.bottom, box.left + left - at.left].map(Math.abs);
+    }, pop);
+    expect(Math.max(...start)).toBeLessThan(1.5);
+    await expect(page.locator(button)).toHaveAttribute("aria-expanded", "true");
+    await expect(page.locator(pop)).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.locator(pop)).toBeHidden();
+    await expect(page.locator(button)).toBeFocused();
+    await page.locator(button).click();
+    await page.mouse.click(640, 120);
+    await expect(page.locator(pop)).toBeHidden();
+    await expect(page.locator(button)).toBeVisible();
+  }
+  // A press outside keeps the name typed; Cancel lets it go.
+  await page.locator("#hud-save-new").click();
+  const suggested = await name.inputValue();
+  await name.fill("My gate");
+  await page.mouse.click(640, 120);
+  await page.locator("#hud-save-new").click();
+  await expect(name).toHaveValue("My gate");
+  await page.locator(".save-form [data-cancel]").click();
+  await expect(page.locator("#hud-save")).toBeHidden();
+  await page.locator("#hud-save-new").click();
+  await expect(name).toHaveValue(suggested);
+  expect(errors).toEqual([]);
 });
 
 test("layers: save the ones shown as a new stamp, with the block being tried", async ({ page }) => {
@@ -1253,11 +1299,13 @@ test("layers: save the ones shown as a new stamp, with the block being tried", a
   await save.click();
   await expect(name).toHaveValue(`${andGate.name} (layers Y ${shown})`);
   await expect(cut).toBeHidden();
-  await page.locator('#hud-visible-list li').first().click();
-  await expect(page.locator(".save-note")).toContainText("Kinds of block you have hidden are still saved");
-  await page.locator('#hud-visible-list li').first().click();
   await name.press("Escape");
   await expect(name).toBeHidden();
+  await page.locator('#hud-visible-list li').first().click();
+  await save.click();
+  await expect(page.locator(".save-note")).toContainText("Kinds of block you have hidden are still saved");
+  await name.press("Escape");
+  await page.locator('#hud-visible-list li').first().click();
 
   await swapSolid(page, "cy con");
   await page.locator("#hud-visibility [data-swap-mode]").click();
@@ -1708,8 +1756,11 @@ test("block panel: the block is drawn as the view draws it, follows Pretty, and 
   expect(plain.filled).toBeGreaterThan(0.3);
   expect(plain.filled).toBeLessThan(0.95);
   // All of it can be seen without scrolling.
-  const [panel, box] = [await page.locator("#hud-info").boundingBox(), await picture.boundingBox()];
-  expect(box!.y + box!.height).toBeLessThanOrEqual(panel!.y + panel!.height);
+  // Once the panel has grown in.
+  await expect.poll(() => page.evaluate(() => {
+    const [panel, box] = ["#hud-info", "#hud-info canvas.block-picture"].map((each) => document.querySelector(each)!.getBoundingClientRect());
+    return box.bottom <= panel.bottom;
+  })).toBe(true);
   await page.keyboard.press("p");
   await expect.poll(async () => (await look()).light).toBeGreaterThan(plain.light * 1.05);
   await page.keyboard.press("p");

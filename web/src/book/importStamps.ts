@@ -1,4 +1,5 @@
 import { zipSync } from "fflate";
+import { popOut } from "../viewer/popOut";
 import type { CatalogEntry } from "./stampBook";
 
 
@@ -107,8 +108,6 @@ export function mountImport(options: ImportOptions): void {
   const button = document.createElement("button");
   button.type = "button";
   button.className = "stamp-import-button";
-  button.setAttribute("aria-haspopup", "dialog");
-  button.setAttribute("aria-expanded", "false");
   button.innerHTML = `${ICONS.upload}<span>Import</span><span class="caret" aria-hidden="true">▾</span>`;
   row.append(search, button);
   const update = document.createElement("button");
@@ -118,10 +117,8 @@ export function mountImport(options: ImportOptions): void {
   row.after(update);
 
   const pop = document.createElement("div");
-  pop.className = "stamp-import-pop";
-  pop.setAttribute("role", "dialog");
+  pop.className = "pop-out stamp-import-pop";
   pop.setAttribute("aria-label", "Import schematics");
-  pop.hidden = true;
   pop.innerHTML = `
     <header>
       <button type="button" class="pop-title" aria-label="Close import">${ICONS.upload}<span class="word">Import</span><span class="into">into <span class="where"></span></span><span class="caret" aria-hidden="true">▴</span></button>
@@ -180,70 +177,30 @@ export function mountImport(options: ImportOptions): void {
   }
 
   /** The panel starts exactly where the button is, so the button's "Import" becomes the panel's first word. */
-  function place(): DOMRect {
-    const rect = button.getBoundingClientRect();
+  function place(rect: DOMRect): void {
     const width = Math.min(360, window.innerWidth - 16);
     pop.style.width = width + "px";
     pop.style.top = rect.top + "px";
     pop.style.left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8)) + "px";
     title.style.minHeight = rect.height - 2 + "px";
-    return rect;
   }
 
-  /** Clip the panel to the button's box: open grows from it, close shrinks back into it. */
-  function buttonClip(rect: DOMRect): string {
-    const box = pop.getBoundingClientRect();
-    const right = box.right - rect.right;
-    const bottom = box.bottom - rect.bottom;
-    return `inset(${rect.top - box.top}px ${right}px ${bottom}px ${rect.left - box.left}px round 6px)`;
-  }
-
-  const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
-  let closing: ReturnType<typeof setTimeout> | undefined;
+  const panel = popOut({ button, pop, place, mayClose: () => !busy });
 
   function open(): void {
-    clearTimeout(closing);
     const here = currentCategory();
     pickCategory.hidden = Boolean(here);
     if (!here && !categories.includes(select.value)) select.value = categories.includes("others") ? "others" : categories[0];
     if (!busy) status.textContent = "";
     where.textContent = label(target());
-    const rect = place();
-    pop.hidden = false;
-    pop.classList.remove("open");
-    pop.style.clipPath = buttonClip(rect);
-    void pop.offsetWidth;
-    pop.classList.add("open");
-    pop.style.clipPath = "inset(0 round 12px)";
-    button.setAttribute("aria-expanded", "true");
-    button.classList.add("under-pop");
+    panel.open();
     title.focus({ preventScroll: true });
     void showFolder();
   }
 
-  function close(): void {
-    if (busy || pop.hidden) return;
-    pop.classList.remove("open");
-    pop.style.clipPath = buttonClip(button.getBoundingClientRect());
-    button.setAttribute("aria-expanded", "false");
-    closing = setTimeout(() => {
-      pop.hidden = true;
-      button.classList.remove("under-pop");
-    }, reduceMotion.matches ? 0 : 180);
-    button.focus({ preventScroll: true });
-  }
-
-  title.onclick = close;
-
-  button.onclick = () => (pop.hidden ? open() : close());
+  title.onclick = () => panel.close();
+  button.onclick = () => (panel.isOpen() ? panel.close() : open());
   select.onchange = () => void showFolder();
-  document.addEventListener("pointerdown", (event) => {
-    if (!pop.hidden && !pop.contains(event.target as Node) && !button.contains(event.target as Node)) close();
-  });
-  document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && !pop.hidden) close();
-  });
-  window.addEventListener("resize", () => !pop.hidden && place());
 
   copy.onclick = async () => {
     await navigator.clipboard.writeText(pathBox.value);

@@ -97,6 +97,23 @@ class SaveSwappedTests(unittest.TestCase):
         self.assertEqual(len(nbtlib.load(out / "schematic.schem")["BlockEntities"]), 0)
         self.assertEqual(json.loads((out / "schematic.circuit.json").read_text(encoding="utf-8"))["tests"], [])
 
+    def test_a_changed_circuit_no_longer_says_it_was_tested(self) -> None:
+        on = [("minecraft:lever[face=floor,facing=north,powered=true]", [3])]
+        said = lambda out: [json.loads((out / file).read_text(encoding="utf-8")).get("description") for file in ("stamp.json", "schematic.circuit.json")]
+        for file, text in (("stamp.json", "Lights up. Checked in game on the redstone bench: 320 items, all exact. Ports: in A."), ("schematic.circuit.json", "Lights up. Proved on the redstone bench.")):
+            path = self.source / file
+            path.write_text(json.dumps({**json.loads(path.read_text(encoding="utf-8")), "description": text}), encoding="utf-8")
+        # A swap that keeps it working keeps what is said of it.
+        self.assertIn("Proved on the redstone bench.", said(save_swapped(self.source, [("minecraft:gray_concrete", [0])], "Gray", DEFAULT_JAR))[1])
+        out = save_swapped(self.source, on, "On", DEFAULT_JAR)
+        self.assertEqual(said(out), ["Changed from Lamp and not tested since. Lights up. Ports: in A.", "Changed from Lamp and not tested since. Lights up."])
+        # A copy of a copy says so once.
+        again = save_swapped(out, [("minecraft:lever[face=floor,facing=north,powered=false]", [3])], "Off", DEFAULT_JAR)
+        self.assertEqual(said(again)[1], "Changed from On and not tested since. Lights up.")
+        # Only circuits are ever tested.
+        (self.source / "schematic.circuit.json").unlink()
+        self.assertIn("Lights up. Checked", json.loads((save_swapped(self.source, on, "House", DEFAULT_JAR) / "stamp.json").read_text(encoding="utf-8"))["description"])
+
     def test_a_block_set_differently_keeps_its_contents_but_not_the_tests(self) -> None:
         out = save_swapped(self.source, [("minecraft:lever[face=floor,facing=north,powered=true]", [3])], "On", DEFAULT_JAR)
         _, _, _, arr, names = load_schem(out / "schematic.schem")
