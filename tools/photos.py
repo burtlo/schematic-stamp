@@ -215,12 +215,6 @@ def update_catalog(stamps: list[Path]) -> None:
             tmp = catalog.with_suffix(".tmp")
             tmp.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf8")
             swap_in(tmp, catalog)
-        if (DIST / "library").is_dir():
-            for stamp in stamps:
-                for name in ("photo_thumb.webp", *(f"photo_{i}.webp" for i in range(COUNT))):
-                    target = DIST / "library" / stamp.parent.name / stamp.name / name
-                    if target.parent.is_dir():
-                        shutil.copyfile(generated(stamp, name), target)
 
 
 def swap_in(tmp: Path, target: Path) -> None:

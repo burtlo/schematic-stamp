@@ -125,12 +125,7 @@ def build(category: str, added: list[Path], saved_from: Path | None = None) -> N
             run("stamp.py", "build", "--only", "catalog")
     if not (DIST / "catalog.json").is_file():
         return
-    # A built viewer serves web/dist: give it the new stamps and the new catalog, nothing else.
-    for stamp in added:
-        rel = stamp.relative_to(LIB)
-        for base in (LIB, BUILT):
-            if (base / rel).is_dir():
-                shutil.copytree(base / rel, DIST / "library" / rel, dirs_exist_ok=True)
+    # A built viewer reads stamps from the library itself, but the catalog and pictures of blocks from web/dist.
     public = ROOT / "web/public"
     shutil.copytree(public / "mc-assets", DIST / "mc-assets", dirs_exist_ok=True)
     tmp_catalog = DIST / "catalog.tmp"

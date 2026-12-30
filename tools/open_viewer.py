@@ -2,16 +2,14 @@
 
     python tools/open_viewer.py [--headless]
 
-Serves only web/dist, plus the same import routes as the dev viewer (web/import.server.ts):
+Serves web/dist and, under /library/, the stamps in build/library and library, plus the same import routes as the dev viewer (web/import.server.ts):
 GET /import/info?category=NAME, POST /import/NAME, POST /import/category, POST /import/swap, POST /import/send, GET and POST /photos, and GET /events, which tells open
 pages when the catalog changes. The inbox watcher (tools/watch_stamps.py) runs alongside.
 """
 from __future__ import annotations
 
 import json
-import mimetypes
 import os
-import shutil
 import subprocess
 import sys
 import threading
@@ -62,30 +60,28 @@ class Viewer(SimpleHTTPRequestHandler):
             return self.reply(*run_tool(["--web"], tool="photos.py"))
         if self.path.startswith("/import/info"):
             return self.info()
-        if urlsplit(self.path).path.startswith("/library/"):
-            return self.library_file()
         return super().do_GET()
 
-    def library_file(self):
-        """Serve local library assets from generated output or their source folders."""
-        relative = Path(unquote(urlsplit(self.path).path).removeprefix("/library/"))
-        if not relative.parts or relative.is_absolute():
+    def send_head(self):
+        if self.in_library() and not self.library_file():
             return self.send_error(404)
+        return super().send_head()
 
-        for directory in (REPO / "build" / "library", REPO / "library"):
-            base = directory.resolve()
-            file = (base / relative).resolve()
-            if not file.is_relative_to(base) or not file.is_file():
-                continue
-            self.send_response(200)
-            self.send_header("Content-Type", mimetypes.guess_type(file.name)[0] or "application/octet-stream")
-            self.send_header("Content-Length", str(file.stat().st_size))
-            self.send_header("Cache-Control", "no-cache")
-            self.end_headers()
-            with file.open("rb") as source:
-                shutil.copyfileobj(source, self.wfile)
-            return
-        return self.send_error(404)
+    def translate_path(self, path):
+        return str(self.library_file()) if self.in_library() else super().translate_path(path)
+
+    def in_library(self) -> bool:
+        return urlsplit(self.path).path.startswith("/library/")
+
+    def library_file(self) -> Path | None:
+        """The file a /library/ address means: the generated copy, else the source, as the dev viewer has it."""
+        relative = unquote(urlsplit(self.path).path).removeprefix("/library/")
+        for base in (REPO / "build" / "library", REPO / "library"):
+            # Worked out from the names alone: only looking at another computer's share would already sign in to it.
+            file = Path(os.path.abspath(base / relative))
+            if file.is_relative_to(base) and file.is_file():
+                return file
+        return None
 
     def info(self):
         """The inbox folder for a category, made if needed."""

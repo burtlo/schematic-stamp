@@ -3,7 +3,7 @@
 There are two ways to run the viewer, and both can import:
 
 - **Dev viewer** (`npm run dev --prefix web`): what you use while working on the repo. It serves the library straight from `library/` and `build/library/`.
-- **Built viewer** (`npm run build --prefix web`, then `python tools/open_viewer.py`): a finished copy in `web/dist`, served at http://127.0.0.1:5187. Use it when you only want to browse.
+- **Built viewer** (`npm run build --prefix web`, then `python tools/open_viewer.py`): a finished copy in `web/dist`, served at http://127.0.0.1:5187. Use it when you only want to browse. It reads stamps from `library/` and `build/library/` too, so they are not part of the build.
 
 ## Import
 
@@ -22,7 +22,7 @@ From a terminal: `python tools/add_stamps.py --category redstone FILE ...`, or n
 
 ## What an import costs
 
-An import builds previews and thumbnails for its category only (just the stale ones), then the catalog and web assets. With about 21,000 stamps that is roughly a minute, mostly the catalog. The built viewer gets copies of just the new stamps.
+An import builds previews and thumbnails for its category only (just the stale ones), then the catalog and web assets. With about 21,000 stamps that is roughly a minute, mostly the catalog. The built viewer gets the new catalog and block pictures.
 
 The inbox watcher uses the `watchdog` package to sleep until the system reports a change; it reads the whole inbox once at start. Without `watchdog` it reads the inbox every 5 seconds, which is fine for a small inbox but not for a large folder. Open pages show **Open new stamp** when the catalog changes; nothing in the browser polls.
 
