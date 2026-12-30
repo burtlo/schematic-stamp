@@ -378,6 +378,10 @@ input, textarea, .stamp-about {
 /* Every other row is shaded, counting only the rows a filter leaves, and each block sits on a tile it stands out from. */
 :where(#hud-visible-list, #hud-design-blocks, #hud-materials-list) > :where(li:nth-child(even of :not([hidden]))) { background: rgba(var(--fg-rgb), 0.055); }
 :is(#hud-visible-list, #hud-design-blocks, #hud-materials-list) .item-icon { background-color: var(--icon-bg); border-radius: 6px; }
+/* Room at the sides, where a block reaches the edge. A border, because it also covers the icon sheet around a sprite. */
+:is(#hud-visible-list, #hud-design-blocks, #hud-materials-list):not(.gallery) .item-icon { border: solid var(--icon-bg); border-width: 0 4px; }
+:is(#hud-visible-list, #hud-design-blocks):not(.gallery) .item-icon { flex-basis: 40px; width: 40px !important; min-width: 40px; }
+#hud-materials-list .item-icon { flex-basis: 72px; width: 72px; min-width: 72px; max-width: 72px; }
 /* The same row as over the stamps on the left: pictures or a list, then a box that filters. */
 .block-tools { display: flex; flex: none; gap: 0.4rem; margin: 0 0 0.45rem; }
 .block-tools .hud-layout { flex: 0 0 auto; }
