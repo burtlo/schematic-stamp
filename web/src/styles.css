@@ -1245,14 +1245,22 @@ kbd {
   pointer-events: none;
 }
 #camera-root > * { pointer-events: auto; }
+#camera-root { gap: 0.5rem; align-items: flex-start; }
+#camera-root > .stamp-nav { flex: none; flex-wrap: nowrap; }
+.stamp-nav button:disabled { opacity: 0.35; cursor: default; transform: none; background: none; }
 /* Names are asked for (viewer/buttonNames.ts), and shown where they fit on one row. */
 :root:not([data-names="on"]) .camera-toolbar button > span { display: none; }
 :root:not([data-names="on"]) .camera-toolbar button { padding: 0.4rem; }
-@container (max-width: 830px) {
+/* Back and Forward say enough without words, so theirs go first. */
+@container (max-width: 1040px) {
+  .stamp-nav button > span { display: none; }
+  .stamp-nav button { padding: 0.4rem; }
+}
+@container (max-width: 890px) {
   .camera-toolbar button > span { display: none; }
   .camera-toolbar button { padding: 0.4rem; }
 }
-@container (max-width: 400px) {
+@container (max-width: 490px) {
   .camera-toolbar { flex-wrap: wrap; justify-content: center; }
 }
 .hotkey-list { grid-template-columns: 8.5rem 1fr; }

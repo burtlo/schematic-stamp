@@ -1644,6 +1644,51 @@ test("description and setup notes: one line and more, typed over in place, and n
   expect(errors.filter((message) => !message.startsWith("Failed to load resource"))).toEqual([]);
 });
 
+test("back and forward: buttons, keys and the browser's own go through the stamps opened", async ({ page }) => {
+  const errors = watchErrors(page);
+  await openLoaded(page, `/#/redstone/${andGate.id}`);
+  const title = page.locator(".title-name");
+  const back = page.locator('.stamp-nav [data-way="-1"]');
+  const forward = page.locator('.stamp-nav [data-way="1"]');
+  const place = page.locator("#hud-library-title");
+  await expect(back).toBeDisabled();
+  await expect(forward).toBeDisabled();
+  const home = await place.textContent();
+
+  // From another category, found by its name.
+  const other = catalog.stamps.find((stamp) => stamp.category !== "redstone" && !stamp.shape)!;
+  await page.locator("#hud-home").click();
+  await page.locator("#hud-search").fill(other.name);
+  await page.locator(`#hud-library-grid [data-id="${other.id}"]`).first().click();
+  await expect(title).toHaveText(other.name);
+  await expect(back).toHaveAttribute("title", `Back to ${andGate.name} ([ or Alt+←)`);
+  await back.click();
+  await expect(title).toHaveText(andGate.name);
+  await expect(place).toHaveText(home!);
+  await expect(back).toBeDisabled();
+  expect(page.url()).toContain(`#/redstone/${andGate.id}`);
+  await page.keyboard.press("]");
+  await expect(title).toHaveText(other.name);
+  await expect(page.locator("#hud-search")).toHaveValue(other.name);
+  await page.goBack();
+  await expect(title).toHaveText(andGate.name);
+  await expect.poll(async () => (await snapshot(page)).volume).not.toBeNull();
+
+  // The way ahead outlives a reload.
+  await page.reload();
+  await expect(title).toHaveText(andGate.name);
+  await expect(forward).toHaveAttribute("title", `Forward to ${other.name} (] or Alt+→)`);
+  await forward.click();
+  await expect(title).toHaveText(other.name);
+  // With the book open, back shows the stamp in 3D.
+  await page.keyboard.press("o");
+  await expect(page.locator(".book-pages")).toBeVisible();
+  await page.goBack();
+  await expect(page.locator(".book-pages")).toHaveCount(0);
+  await expect(title).toHaveText(andGate.name);
+  expect(errors.filter((message) => !message.startsWith("Failed to load resource"))).toEqual([]);
+});
+
 test("add to: one button puts a stamp in Favorites, and lists where else it can be", async ({ page }) => {
   const errors = watchErrors(page);
   const others = redstone.filter((s) => s.id !== andGate.id).map((s) => s.id);

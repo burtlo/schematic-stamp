@@ -1,6 +1,7 @@
 import { picturesOf, type PhotoInfo } from "./photos";
 import { mountKeepIn, paintKeepButton, type KeepIn } from "./keepIn";
 import { mountRenameTitle } from "./renameTitle";
+import { createStampHistory, mountBackForward } from "./stampHistory";
 import { mountDescription, mountSetupSteps, stepsHtml } from "./stampNotes";
 import { createCategory, describeStamp, mountImport, putInGame, renameStamp, reopenAt, saveSwapped, type KeptLayers } from "./importStamps";
 import { ITEM_ICON_DISPLAY, itemSpriteHtml, loadItemAtlas, loadItemSheet, paintItemIcon, reloadItems, type ItemAtlas } from "./itemIcons";
@@ -369,6 +370,10 @@ export type StampHudHandle = {
   toggleLayout: () => void;
   /** Leave the open category for the category list; false when already there. */
   back: () => boolean;
+  /** Back (-1) or forward (1) through the stamps that were opened. */
+  step: (way: -1 | 1) => void;
+  /** Puts the Back and Forward buttons in front of what is in `host`. */
+  mountBackForward: (host: HTMLElement) => void;
   /** Star or unstar the open stamp. */
   toggleStar: () => void;
   /** Switch the right panel to its next tab: visibility, design, block setup when the stamp has any, and list. */
@@ -609,6 +614,18 @@ export function mountStampHud(
     writeCollections(collections);
     gridKey = "";
   }
+  /** The arrow keys are on their way through the stamps. */
+  let passing = false;
+  let paintBackForward = () => {};
+  const trail = createStampHistory({
+    history,
+    storage: sessionStorage,
+    reloaded: (performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined)?.type === "reload",
+    known: (id) => byId.has(id),
+    sameBuild: (a, b) => byId.has(a) && shapes.palettesOf(byId.get(a)!).some((stamp) => stamp.id === b),
+    onChange: () => paintBackForward(),
+    now: () => performance.now(),
+  });
   let book: BookView | null = null;
   let keepIn: KeepIn | null = null;
   let blockIndex: BlockIndex | null = null;
@@ -659,7 +676,7 @@ export function mountStampHud(
     const hash = state.selectedId
       ? `#/${encodeURIComponent(state.tab)}/${encodeURIComponent(state.selectedId)}`
       : `#/${encodeURIComponent(state.tab)}`;
-    if (location.hash !== hash) history.replaceState(null, "", hash);
+    trail.record({ id: state.selectedId, tab: state.tab, search: state.search }, hash, passing);
   }
 
   /** The category list shows at the top level until something is typed in the search box. */
@@ -2117,14 +2134,40 @@ export function mountStampHud(
     state.tab = opened.tab;
     if (opened.id) state.selectedId = opened.id;
   }
-  // A link pasted into an open tab (or typed in the address bar) opens that category and stamp.
-  window.addEventListener("hashchange", () => {
+  /** Back at a stamp that was open before. The library stays where it is when it shows that stamp, else it goes back too. */
+  function returnTo(stamp: Stamp, tab: string, search: string): void {
+    const shows = () => (grouped() ? shapeIndex(gridStamps, stamp) >= 0 : gridStamps.includes(stamp));
+    const go = (place: string, words: string) => {
+      state.tab = place;
+      state.search = searchBox().value = words;
+    };
+    state.selectedId = stamp.id;
+    if (!shows()) {
+      state.blocks = [];
+      go(tab === "favorites" || catalog.categories.includes(tab) || collectionOf(tab) ? tab : "", search);
+      if (!visibleStamps().some((item) => item.id === stamp.id)) go(stamp.category, "");
+    }
+    render();
+    onSelect(stamp);
+  }
+  // Back and Forward, and a link pasted into an open tab (or typed in the address bar), which opens that category and stamp.
+  window.addEventListener("popstate", () => {
+    const stop = trail.arrived();
+    if (sharing) setSharing(false);
+    if (book?.isOpen()) book.close();
+    if (stop) {
+      const stamp = byId.get(stop.id);
+      if (stamp && stamp.id !== state.selectedId) returnTo(stamp, stop.tab, stop.search);
+      return;
+    }
     const next = parseHash();
     if (!next) return;
-    if (sharing) setSharing(false);
     const stamp = next.id ? catalog.stamps.find((item) => item.id === next.id) : undefined;
+    const another = stamp && stamp.id !== state.selectedId;
+    // Both at once, so it is one stop.
+    if (another) state.selectedId = stamp.id;
     if (next.tab !== state.tab) openCategory(next.tab);
-    if (stamp && stamp.id !== state.selectedId) pickStamp(stamp);
+    if (another) pickStamp(stamp);
   });
 
   bindLibraryClicks();
@@ -2185,7 +2228,9 @@ export function mountStampHud(
     const next = nextLibraryIndex(current, stamps.length, event.key, libraryColumns());
     if (next === null) return;
     event.preventDefault();
+    passing = true;
     pickStamp(stamps[next]);
+    passing = false;
   });
 
   const showItems = ([atlas, sheet]: [ItemAtlas | null, HTMLImageElement]) => {
@@ -2241,6 +2286,10 @@ export function mountStampHud(
       search.select();
     },
     back: goBack,
+    step: (way) => trail.go(way),
+    mountBackForward(host) {
+      paintBackForward = mountBackForward(host, trail, (id) => byId.get(id)?.name ?? "");
+    },
     listView: currentListView,
     toggleListView() {
       setListView(LIST_VIEWS[(LIST_VIEWS.indexOf(currentListView()) + 1) % LIST_VIEWS.length]);

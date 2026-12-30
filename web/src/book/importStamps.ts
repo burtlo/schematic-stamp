@@ -55,7 +55,9 @@ function onCatalogChange(callback: () => void): void {
 export function reopenAt(store: string, category: string, id = ""): void {
   const state = JSON.parse(localStorage.getItem(store) || "{}");
   localStorage.setItem(store, JSON.stringify({ ...state, search: "", tab: category, selectedId: id || state.selectedId }));
-  history.replaceState(null, "", id ? "#/" + category + "/" + id : location.pathname);
+  // Another stamp than the open one is a new place, with a way back to this one (stampHistory.ts).
+  if (id && !location.hash.endsWith(`/${encodeURIComponent(id)}`)) history.pushState(null, "", `#/${category}/${id}`);
+  else history.replaceState(history.state, "", id ? `#/${category}/${id}` : location.pathname);
   location.reload();
 }
 
