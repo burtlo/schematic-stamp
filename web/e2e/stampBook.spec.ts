@@ -146,7 +146,7 @@ test("block setup tab lists blocks to set by hand and ticks them", async ({ page
 test("clicking a block in the view holds it until another, a right-click or empty space; dragging changes nothing", async ({ page }) => {
   await openLoaded(page, `/#/redstone/${andGate.id}`);
   const position = page.locator("#hud-info-body .info-pos");
-  const where = async () => ((await position.count()) ? (await position.innerText()).replace(/\s*Selected/, "") : "");
+  const where = async () => ((await position.count()) ? (await position.textContent())!.replace(/\s*Selected/, "") : "");
   // Two spots over different blocks, found by pointing across the middle of the view.
   const spots = new Map<string, [number, number]>();
   for (let y = 300; y < 640 && spots.size < 2; y += 20) {
@@ -157,11 +157,14 @@ test("clicking a block in the view holds it until another, a right-click or empt
     }
   }
   const [[first, a], [second, b]] = [...spots];
+  // Pointing marks the block's layer lightly.
+  await page.mouse.move(...a);
+  await expect(page.locator("#hud-slice-list .points-block")).toHaveText(first.match(/Y (\d+)/)![1]);
   const empty: [number, number] = [420, 160];
   const selected = page.locator("#hud-info-body .info-held");
 
   await page.mouse.click(...a);
-  await expect(selected).toBeVisible();
+  await expect(selected).toHaveCount(1);
   await page.mouse.move(...b);
   expect(await where()).toBe(first);
   await page.locator("#hud-visible-list li").last().hover();
@@ -182,7 +185,7 @@ test("clicking a block in the view holds it until another, a right-click or empt
     await expect(marked).toHaveText(layer);
   }
   await marked.click({ modifiers: ["Alt"] });
-  await expect(selected).toBeVisible();
+  await expect(selected).toHaveCount(1);
   await marked.click({ modifiers: ["Alt"] });
   // Turning the view, from a block or from empty space, keeps the selection.
   for (const from of [b, empty]) {
@@ -191,7 +194,7 @@ test("clicking a block in the view holds it until another, a right-click or empt
     await page.mouse.move(from[0] + 60, from[1] + 10, { steps: 4 });
     await page.mouse.move(...from, { steps: 4 });
     await page.mouse.up();
-    await expect(selected).toBeVisible();
+    await expect(selected).toHaveCount(1);
     expect(await where()).toBe(first);
   }
   for (const letGo of [() => page.mouse.click(...empty), () => page.keyboard.press("Escape")]) {
@@ -199,7 +202,7 @@ test("clicking a block in the view holds it until another, a right-click or empt
     await expect(selected).toHaveCount(0);
     await expect(marked).toHaveCount(0);
     await page.mouse.click(...a);
-    await expect(selected).toBeVisible();
+    await expect(selected).toHaveCount(1);
   }
 });
 
@@ -207,7 +210,7 @@ for (const zoom of ["wheel", "key"]) {
   test(`zooming in with the ${zoom} centers the selected block`, async ({ page }) => {
     await openLoaded(page, `/#/redstone/${andGate.id}`);
     const position = page.locator("#hud-info-body .info-pos");
-    const where = async () => ((await position.count()) ? (await position.innerText()).replace(/\s*Selected/, "") : "");
+    const where = async () => ((await position.count()) ? (await position.textContent())!.replace(/\s*Selected/, "") : "");
     await page.mouse.move(640, 360);
     const middle = await where();
     let block = "";
@@ -284,18 +287,66 @@ test("pointing at rows never moves the end of the list", async ({ page }) => {
   await openLoaded(page, `/#/redstone/${andGate.id}`);
   const list = page.locator("#hud-visible-list");
   const room = () => list.evaluate((el) => [el.clientHeight, el.scrollHeight - el.clientHeight]);
-  await expect(page.locator("#hud-info")).toBeVisible();
-  await page.waitForTimeout(500);
-  const before = await room();
-  for (const row of await list.locator("li").all()) {
-    await row.hover();
-    await expect(page.locator("#hud-info-body .info-block")).toBeVisible();
-    await page.waitForTimeout(250);
-    expect(await room()).toEqual(before);
+  await expect(page.locator("#hud-info")).toBeHidden();
+  const line = page.locator("#hud-block-name");
+  for (const layout of ["list", "gallery"]) {
+    await page.locator(`#hud-visibility [data-blocks-layout="${layout}"]`).click();
+    // Only pictures need the name spelled out.
+    await expect(line).toBeVisible({ visible: layout === "gallery" });
+    await page.waitForTimeout(300);
+    const before = await room();
+    for (const row of await list.locator("li").all()) {
+      await row.hover();
+      await expect(line).toHaveText((await row.getAttribute("aria-label"))!);
+      expect(await room()).toEqual(before);
+    }
   }
 });
 
-test("list: every block once, from the most used to the least, and no Block setup tab without anything to set up", async ({ page }) => {
+test("block panel: each setting has a row, with what is set by hand first and how to do it", async ({ page }) => {
+  const brewer = catalog.stamps.find((s) => s.id === "redstone-silver-call");
+  test.skip(!brewer, "needs the imported brewer");
+  await openLoaded(page, `/#/redstone/${brewer!.id}`);
+  await page.locator('[data-list="settings"]').click();
+  const rows = page.locator("#hud-info-body .info-rows > div");
+  const height = () => page.locator("#hud-info").evaluate((panel) => panel.getBoundingClientRect().height);
+  const before = await height();
+  await page.locator("#hud-settings-list li", { hasText: "Redstone Repeater" }).first().hover();
+  await expect(rows.first()).toHaveClass("by-hand");
+  await expect(rows.first()).toHaveText("Delay4 ticksright-click 3 times after placing");
+  await expect(rows.filter({ hasText: "Facing" })).toHaveCount(1);
+  await expect(page.locator("#hud-info-body .info-block")).toContainText("Redstone Repeaterat X 3 Y 4 Z 4");
+  // An odd setting out has the whole line, so no line stops halfway.
+  const [list, last] = await Promise.all([page.locator("#hud-info-body .info-rows").boundingBox(), rows.filter({ hasText: "Powered" }).boundingBox()]);
+  expect(last!.width).toBeCloseTo(list!.width, 0);
+  await expect(rows.filter({ hasText: /^Note/ })).toHaveCount(1);
+  await page.locator("#hud-settings-list li", { hasText: "Hopper" }).first().hover();
+  await expect(rows.filter({ hasText: /^Holds19 Paper in slot 2/ })).toHaveCount(1);
+  expect(await height()).toBe(before);
+});
+
+test("block setup: every build has the tab, and the Block panel is only there", async ({ page }) => {
+  const errors = watchErrors(page);
+  await openLoaded(page, `/#/redstone/${andGate.id}`);
+  const panel = page.locator("#hud-info");
+  for (const tab of ["visibility", "design", "shopping"]) {
+    await page.locator(`[data-list="${tab}"]`).click();
+    await expect(panel).toBeHidden();
+  }
+  // A block selected on another tab is described when Block setup opens, and stays selected on the way back.
+  await page.locator('[data-list="visibility"]').click();
+  await page.mouse.click(640, 400);
+  await page.locator('[data-list="settings"]').click();
+  await expect(panel).toBeVisible();
+  await expect(panel.locator(".info-held")).toBeVisible();
+  await expect(panel.locator("canvas.block-picture")).toBeVisible();
+  await page.locator('[data-list="shopping"]').click();
+  await page.locator('[data-gather="raw"]').click();
+  await expect(page.locator("#hud-block-name")).toHaveText(/ selected$/);
+  expect(errors).toEqual([]);
+});
+
+test("list: every block once, from the most used to the least, and Block setup says when there is nothing to set up", async ({ page }) => {
   const plain = catalog.stamps.find((s) => s.id === "others-hot-spring");
   test.skip(!plain, "needs the Hot Spring stamp");
   await openLoaded(page, `/#/others/${plain!.id}`);
@@ -307,7 +358,10 @@ test("list: every block once, from the most used to the least, and no Block setu
   }
   await expect(page.locator("#hud-materials-list li")).toHaveCount(await page.locator("#hud-visible-list li").count());
   await expect(page.locator('#hud-materials-list li[data-item="minecraft:water"]')).toBeVisible();
-  await expect(page.locator('[data-list="settings"]')).toBeHidden();
+  await page.locator('[data-list="settings"]').click();
+  await expect(page.locator("#hud-settings-list")).toHaveText("Nothing to set by hand in this build.");
+  await expect(page.locator("#hud-list-tools")).toBeHidden();
+  await expect(page.locator("#hud-info")).toBeVisible();
 });
 
 test("the 3D view draws the selected stamp", async ({ page }) => {
@@ -1388,7 +1442,7 @@ test("book: takes photos of the stamps shown, counts along, and shows them as th
   await expect(book.locator("[data-photo]")).toHaveCount(0);
   await button.click();
   await expect(button).toHaveText("Stopping…");
-  expect(asked[1]).toEqual({ stop: true });
+  await expect.poll(() => asked[1]).toEqual({ stop: true });
   photographed = true;
   status = { state: "done", ready: true };
   await expect(book.locator("[data-photo]")).toBeVisible({ timeout: 8000 });
@@ -1513,6 +1567,7 @@ test("block panel: the block is drawn as the view draws it, follows Pretty, and 
   await page.mouse.move(700, 880);
   const before = await world();
   await page.locator("#hud-visible-list li", { hasText: "Redstone Lamp" }).first().hover();
+  await page.locator('[data-list="settings"]').click();
   const picture = page.locator("#hud-info-body canvas.block-picture");
   await expect(picture).toBeVisible();
   const look = () => picture.evaluate((canvas: HTMLCanvasElement) => {

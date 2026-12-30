@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { describe, it } from "node:test";
-import { contentsLines, settingsSummary, stateSettings } from "./blockSettings";
+import { blockDetails, contentsLines, settingsSummary, sharedDetails, stateSettings } from "./blockSettings";
 import { idxXyz, parseSchematicBytes } from "./parseSchem";
 import { stampInfo } from "../book/stampBook";
 
@@ -18,6 +18,20 @@ describe("blockSettings", () => {
       "Waterlogged (pour a water bucket into it)",
     ]);
     assert.deepEqual(stateSettings("minecraft:smooth_stone"), []);
+  });
+
+  it("puts a block's settings into words, the ones made by hand first", () => {
+    const words = (rows: ReturnType<typeof blockDetails>) => rows.map(({ label, value, how }) => `${label}: ${value}${how === undefined ? "" : ` [${how}]`}`);
+    assert.deepEqual(words(blockDetails("minecraft:repeater[delay=4,facing=north,locked=false,powered=false]")), [
+      "Delay: 4 ticks [right-click 3 times after placing]", "Facing: North", "Locked: No", "Powered: No",
+    ]);
+    assert.deepEqual(words(blockDetails("minecraft:jungle_fence_gate[facing=north,in_wall=false,open=true,powered=false]")), ["Open: Yes []", "Facing: North", "Powered: No"]);
+    assert.deepEqual(words(blockDetails("minecraft:oak_fence[east=true,north=false,south=false,waterlogged=false,west=true]")), ["Waterlogged: No"]);
+    assert.deepEqual(words(blockDetails("minecraft:oak_slab[type=top,waterlogged=false]")), ["Half: Top", "Waterlogged: No"]);
+    assert.deepEqual(words(blockDetails("minecraft:oak_log[axis=y]")), ["Runs: Up"]);
+    assert.deepEqual(blockDetails("minecraft:stone"), []);
+    const gates = ["north", "east"].map((facing) => `minecraft:oak_fence_gate[facing=${facing},open=true]`);
+    assert.deepEqual(words(sharedDetails(gates)), ["Open: Yes []", "Facing: Varies"]);
   });
 
   it("counts settings across a volume", () => {

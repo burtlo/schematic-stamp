@@ -4,7 +4,7 @@
 import * as THREE from "three";
 import { hydrateCatalog, mountStampHud, shownMaterials, type ListRowHover, type ListView, type Stamp } from "./book/stampBook";
 import type { StampChanges } from "./book/saveOffer";
-import { blockSettingLabels, contentsLines, settingsSummary, stateSettings, titleCaseId } from "./schem/blockSettings";
+import { blockSettingLabels, contentsLines, settingsSummary, sharedDetails, titleCaseId } from "./schem/blockSettings";
 import { itemIdFromState } from "./schem/itemId";
 import { baseName, type McAssets } from "./schem/meshBuild";
 import { idxXyz, type SchematicVolume } from "./schem/parseSchem";
@@ -77,9 +77,10 @@ const redstoneLabels = createRedstoneLabels(ctx.scene, localStorage.getItem(NUMB
 const PRETTY_KEY = "schematic-stamp-pretty";
 const view = createPrettyView(ctx.renderer, ctx.scene, ctx.camera, ctx.controls.target);
 /** Side of the picture in the Block panel. */
-const BLOCK_PICTURE = 84;
+const BLOCK_PICTURE = 60;
 const blockPictures = createBlockPictures(ctx.renderer, () => assetsReady);
 const listPictures = createListPictures(hudRoot, blockPictures, () => assetsReady?.assets ?? null);
+let listView: ListView = "visibility";
 const camera = mountCameraToolbar(cameraRoot, ctx.camera, ctx.controls, {
   prettyOn: localStorage.getItem(PRETTY_KEY) === "on",
   onPrettyToggle(on) {
@@ -103,7 +104,6 @@ const hoverOutline = createHoverOutline(ctx.scene, ctx.renderer);
 const markOutline = createMarkOutline(ctx.scene, ctx.renderer);
 /** Amber boxes on every block that needs a hand setting, while the Block setup tab is open. */
 const settingsOutline = createMarkOutline(ctx.scene, ctx.renderer, 0xffb347, 0.7, 9);
-let listView: ListView = "visibility";
 /** The block clicked in the view: it stays outlined and described, whatever the pointer passes over, until let go. */
 let heldBlock: { x: number; y: number; z: number } | null = null;
 bindSceneTheme(ctx.scene, ctx.ground);
@@ -442,42 +442,49 @@ const escHtml = (text: string) =>
   text.replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch]!);
 
 /**
- * Block info panel contents, always in the same order: position, block, settings, contents, notes,
- * then any other blocks of the hovered list row.
+ * What the Block panel says about these blocks of one kind: where it is, its settings (made by hand first, each with how),
+ * what it holds and any notes. Several, from a row of the list, share one description and no position.
  */
-/** What the Block panel says about one block; `count` above 1 means a list row outlined that many, so no single position is shown. */
-function blockInfoHtml(x: number, y: number, z: number, count = 1): string {
+function blockInfoHtml(cells: number[]): string {
   if (!loaded) return "";
   const { width, length, palette, blocks, contents } = loaded.volume;
-  const cell = idxXyz(x, y, z, width, length);
+  const [cell] = cells;
+  const one = cells.length === 1;
+  const [x, y, z] = cellXyz(cell, width, length);
   const state = palette[blocks[cell]];
   const itemId = itemIdFromState(state);
-  const settings = stateSettings(state, itemName);
-  const held = contentsLines(contents?.get(cell), itemName);
-  const notes = (hud?.selected()?.blockNotes ?? []).filter((n) => n.x === x && n.y === y && n.z === z).map((n) => n.note);
-  const list = (title: string, lines: string[]) =>
-    lines.length ? `<section><h3>${title}</h3><ul>${lines.map((l) => `<li>${escHtml(l)}</li>`).join("")}</ul></section>` : "";
-  const where =
-    count > 1
-      ? `<span><b>${count}</b> outlined in this build</span>`
-      : `<span>X <b>${x}</b></span><span>Y <b>${y}</b></span><span>Z <b>${z}</b></span>${heldBlock ? `<span class="info-held" title="Right-click, or click empty space, to let go">Selected</span>` : ""}`;
+  const details = sharedDetails([...new Set(cells.map((at) => blocks[at]))].map((index) => palette[index]), itemName);
+  const held = contentsLines(contents?.get(cell), itemName).map((line) => line.replace(/^Holds /, ""));
+  const notes = one ? (hud?.selected()?.blockNotes ?? []).filter((n) => n.x === x && n.y === y && n.z === z).map((n) => n.note) : [];
+  const row = (label: string, value: string, kind = "", how = "") => `<div class="${kind}"><dt>${escHtml(label)}</dt><dd>${escHtml(value)}${how ? `<small>${escHtml(how)}</small>` : ""}</dd></div>`;
+  const where = one
+    ? `at <span>X <b>${x}</b></span> <span>Y <b>${y}</b></span> <span>Z <b>${z}</b></span>`
+    : `<b>${cells.length}</b> set like this`;
+  // The short settings pair up; one left over takes the whole line.
+  const short = details.filter(({ how }) => how === undefined);
+  const place = (i: number) => (i % 2 ? "right" : i === short.length - 1 ? "alone" : "left");
   return (
-    `<div class="info-pos">${where}</div>` +
-    `<div class="info-block"><canvas class="item-icon" data-item-icon="${escHtml(itemId)}" data-block-state="${escHtml(state)}" width="${ITEM_ICON_DISPLAY}" height="${ITEM_ICON_DISPLAY}"></canvas><div><b>${escHtml(itemName(itemId))}</b><code>${escHtml(state.replace(/^minecraft:/, ""))}</code></div></div>` +
-    list("Setup", settings) +
-    list("Holds", held) +
-    list("Notes", notes)
+    (one && heldBlock ? `<span class="info-held" title="Right-click, or click empty space, to let go">Selected</span>` : "") +
+    `<div class="info-block"><canvas class="item-icon" data-item-icon="${escHtml(itemId)}" data-block-state="${escHtml(state)}" width="${ITEM_ICON_DISPLAY}" height="${ITEM_ICON_DISPLAY}"></canvas><div><b class="info-name" title="${escHtml(state.replace(/^minecraft:/, ""))}">${escHtml(itemName(itemId))}</b><div class="info-pos">${where}</div></div></div>` +
+    `<dl class="info-rows">${[
+      ...details.map((detail) => row(detail.label, detail.value, detail.how === undefined ? place(short.indexOf(detail)) : "by-hand", detail.how)),
+      ...held.map((line) => row("Holds", line, "wide by-hand")),
+      ...notes.map((note) => row("Note", note, "wide")),
+    ].join("")}</dl>`
   );
 }
 
-function showInfo(html: string): void {
-  hud?.showBlockInfo(html);
+function showInfo(cells: number[]): void {
+  if (!loaded) return;
+  const { palette, blocks } = loaded.volume;
+  const name = itemName(itemIdFromState(palette[blocks[cells[0]]]));
+  hud?.showBlockInfo(blockInfoHtml(cells), name, heldBlock !== null);
   paintBlockPicture();
 }
 
-/** Draw the block described as the 3D view draws it; without a model for it, the game's icon stays. */
+/** Draw the block described as the 3D view draws it, while its panel shows; without a model for it, the game's icon stays. */
 function paintBlockPicture(): void {
-  const canvas = document.querySelector<HTMLCanvasElement>("#hud-info-body [data-block-state]");
+  const canvas = listView === "settings" ? document.querySelector<HTMLCanvasElement>("#hud-info-body [data-block-state]") : null;
   if (!canvas) return;
   const pixels = Math.round(BLOCK_PICTURE * Math.min(2, window.devicePixelRatio || 1));
   if (blockPictures.paint(canvas, canvas.dataset.blockState!, pixels)) {
@@ -510,21 +517,21 @@ function showSettingsOutline(): void {
 function onListView(view: ListView): void {
   listView = view;
   showSettingsOutline();
+  paintBlockPicture();
 }
 
 function onRowHover(row: ListRowHover | null): void {
   const cells = row ? rowCells(row) : [];
   markOutline.set(cells, loaded?.volume ?? null, assetsReady?.assets ?? null, loaded?.mesh ?? null);
   if (!cells.length || !loaded || heldBlock) return;
-  const { width, length } = loaded.volume;
-  showInfo(blockInfoHtml(...cellXyz(cells[0], width, length), cells.length));
+  showInfo(cells);
 }
 
 /** Select a block, or none. Its layers are marked, and zooming in brings it to the middle. */
 function holdBlock(block: { x: number; y: number; z: number } | null): void {
   if (heldBlock && !block) hud?.showBlockInfo("");
   heldBlock = block;
-  slices?.mark(block);
+  slices?.mark(block, true);
   if (!block || !loaded) return camera.setFocus(null);
   const [x, y, z] = voxelWorldOrigin(block.x, block.y, block.z, loaded.mesh);
   camera.setFocus(new THREE.Vector3(x + 0.5, y + 0.5, z + 0.5));
@@ -540,6 +547,7 @@ function clearHover(): void {
     holdBlock(null);
   }
   hud?.highlightMaterial(null);
+  slices?.mark(null, false);
   hoverOutline.set(null, null, null);
 }
 
@@ -549,7 +557,8 @@ function showBlock(hit: VoxelHit): void {
   const held = loaded.volume.contents?.get(idxXyz(hit.x, hit.y, hit.z, loaded.volume.width, loaded.volume.length));
   hud.highlightMaterial(itemIdFromState(hit.state), blockSettingLabels(hit.state, held, itemName));
   hoverOutline.set(hit, assetsReady?.assets ?? null, loaded.mesh, heldBlock !== null);
-  showInfo(blockInfoHtml(hit.x, hit.y, hit.z));
+  slices?.mark(hit, heldBlock !== null);
+  showInfo([idxXyz(hit.x, hit.y, hit.z, loaded.volume.width, loaded.volume.length)]);
 }
 
 /** The block under the pointer, or null. */
@@ -660,7 +669,7 @@ async function viewStamp(stamp: Stamp): Promise<void> {
 
 /** Click a panel's fold button, by panel selector. */
 function foldPanel(selector: string): void {
-  document.querySelector<HTMLButtonElement>(`${selector} .panel-fold`)?.click();
+  document.querySelector<HTMLButtonElement>(`${selector}:not([hidden]) .panel-fold`)?.click();
 }
 
 /** Theme, hotkey help and credits buttons in the bottom left corner, and every keyboard shortcut. */
@@ -690,7 +699,7 @@ function mountShortcutsAndExtras(): void {
     { group: "Panels", keys: ["1"], match: ["1"], label: "Fold or open stamps", run: () => foldPanel(".hud-library") },
     { group: "Panels", keys: ["2"], match: ["2"], label: "Open the Visibility tab: layers and blocks", run: () => hud?.openListView("visibility") },
     { group: "Panels", keys: ["3"], match: ["3"], label: "Fold or open the lists", run: () => foldPanel(".hud-materials") },
-    { group: "Panels", keys: ["4"], match: ["4"], label: "Fold or open block info", run: () => foldPanel(".hud-info") },
+    { group: "Panels", keys: ["4"], match: ["4"], label: "Fold or open the block panel, in Block setup", run: () => foldPanel(".hud-info") },
     { group: "Panels", keys: ["5"], match: ["5"], label: "Open the Design tab: mix blocks in a pattern", run: () => hud?.openListView("design") },
     { group: "Panels", keys: ["L"], match: ["l"], label: "Next tab: visibility, design, block setup, list", run: () => hud?.toggleListView() },
     { group: "Look", keys: ["P"], match: ["p"], label: "Pretty: sun shadows, glowing lamps, shiny water and glass", run: () => camera.togglePretty() },

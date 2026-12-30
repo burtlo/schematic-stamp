@@ -558,6 +558,8 @@ input, textarea, .stamp-about {
   opacity: 0.55;
 }
 /* The layer the selected block is in, on the axis showing. */
+/* The layer of the block pointed at; solid once that block is selected. */
+.hud-slice.points-block { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold); font-weight: 800; }
 .hud-slice.holds-block, .hud-slice.holds-block:hover {
   background: var(--gold);
   border-color: var(--gold);
@@ -1271,8 +1273,22 @@ kbd {
 .hud-info[hidden] { display: none; }
 .hud-col > .hud-materials:not(.collapsed) { flex: 1 1 0; }
 /* One height for all of a stamp's blocks, so pointing at a row never moves the list above; longer notes scroll. */
-.hud-col > .hud-info:not(.collapsed) { flex: 0 0 9.25rem; max-height: 40%; }
-.hud-col > .hud-info.has-setup:not(.collapsed) { flex-basis: 11rem; }
+.hud-col > .hud-info:not(.collapsed) { flex: 0 0 17rem; max-height: 50%; }
+/* Under pictures: which block is pointed at. Always one line, so nothing moves. */
+.block-name {
+  flex: none;
+  margin: 0.35rem 0 0;
+  padding-top: 0.35rem;
+  border-top: 1px solid var(--line);
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 0.85rem;
+  line-height: 1.3rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.block-name[hidden], .hud-materials.collapsed .block-name { display: none; }
+.block-name b { color: var(--text); font-weight: 600; }
 .hud-info-head, .hud-side-head {
   margin: 0 0 0.35rem;
   font-size: 0.8rem;
@@ -1280,26 +1296,12 @@ kbd {
   text-transform: uppercase;
   color: var(--gold);
 }
-.info-pos {
-  display: flex;
-  gap: 0.9rem;
-  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
-  font-size: 0.85rem;
-  color: var(--muted);
-}
-.info-held { margin-left: auto; pointer-events: auto; color: var(--gold); }
-.info-pos b { color: var(--text); font-weight: 600; }
-/* On the title's line, between it and the fold button. */
-.hud-info > div > .info-pos {
-  position: absolute;
-  top: 0.5rem;
-  left: 4.75rem;
-  right: 3.25rem;
-  height: var(--hud-btn);
-  align-items: center;
-  white-space: nowrap;
-  pointer-events: none;
-}
+/* Under the block's name: which one it is. */
+.info-pos { margin-top: 0.1rem; color: var(--muted); font-size: 0.85rem; }
+.info-pos span { margin-left: 0.35rem; white-space: nowrap; }
+.info-pos b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+/* On the title's line, beside the fold button. */
+.info-held { position: absolute; top: 0.5rem; right: 3.25rem; color: var(--gold); font-size: 0.85rem; line-height: var(--hud-btn); }
 .info-block {
   display: flex;
   align-items: center;
@@ -1309,22 +1311,21 @@ kbd {
 .info-block .item-icon { width: 36px; height: 36px; }
 /* Drawn by the 3D view, so it needs no tile behind it. */
 .info-block .block-picture { flex: none; background: none; max-width: none; max-height: none; border-radius: 0; image-rendering: auto; }
-.info-block b { display: block; font-size: 1rem; }
-.info-block code {
-  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
-  font-size: 0.7rem;
-  color: var(--muted);
-  word-break: break-all;
-}
-#hud-info-body section h3 {
-  margin: 0.5rem 0 0.15rem;
-  font-size: 0.7rem;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--muted);
-}
-#hud-info-body section ul { margin: 0; padding-left: 1.1rem; font-size: 0.85rem; }
-#hud-info-body section li { margin: 0.1rem 0; }
+.info-name { font-size: 1rem; }
+/* One row for each setting, two abreast; what is set by hand has a row to itself, in gold, with how to do it. */
+.info-rows { display: grid; grid-template-columns: 1fr 1fr; margin: 0; font-size: 0.85rem; }
+.info-rows > div { display: flex; align-items: baseline; justify-content: space-between; gap: 0.6rem; min-width: 0; padding: 0.25rem 0; border-top: 1px solid rgba(var(--fg-rgb), 0.1); }
+.info-rows > :is(.by-hand, .wide, .alone) { grid-column: 1 / -1; }
+/* A pair shares one unbroken line, with room between the two. */
+.info-rows > .left { padding-right: 0.6rem; }
+.info-rows > .right { padding-left: 0.6rem; }
+.info-rows dt { flex: none; color: var(--muted); }
+.info-rows dd { margin: 0; min-width: 0; color: var(--text); font-weight: 600; text-align: right; overflow-wrap: anywhere; }
+.info-rows .by-hand dd { color: var(--gold); }
+.info-rows .wide { justify-content: flex-start; }
+.info-rows .wide dt { width: 3rem; }
+.info-rows .wide dd { font-weight: 400; text-align: left; }
+.info-rows small { margin-left: 0.5rem; color: var(--muted); font-size: 0.8rem; font-weight: 400; }
 
 /* Under the list tabs: how many to build, then how much is ticked off; labels left, controls right. */
 .list-tools[hidden] { display: none; }

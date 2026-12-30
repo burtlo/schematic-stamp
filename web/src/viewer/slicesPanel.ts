@@ -25,8 +25,8 @@ export type SlicesPanelHandle = {
   state: () => SliceState | null;
   /** Switch to the next axis: Y, X, Z. */
   toggleAxis: () => void;
-  /** Mark the layers a block is in, one on each axis; null for none. */
-  mark: (block: Record<SliceAxis, number> | null) => void;
+  /** Mark the layers a block is in, one on each axis; null for none. `held` for the selected block, not one only pointed at. */
+  mark: (block: Record<SliceAxis, number> | null, held: boolean) => void;
   /** Show every layer again, on every axis. */
   showAll: () => void;
   dispose: () => void;
@@ -47,6 +47,7 @@ const AXIS_TITLES: Record<SliceAxis, string> = {
 export function mountSlicesPanel(parent: HTMLElement, onChange: () => void): SlicesPanelHandle {
   let state: SliceState | null = null;
   let marked: Record<SliceAxis, number> | null = null;
+  let markHeld = false;
   let memory: SliceMemory = { y: [], x: [], z: [] };
   /** A layer shown alone by Alt+click, per axis, and the layers to go back to. */
   let solos: Partial<Record<SliceAxis, { index: number; before: boolean[] }>> = {};
@@ -111,11 +112,13 @@ export function mountSlicesPanel(parent: HTMLElement, onChange: () => void): Sli
     syncMark();
   }
 
-  /** Mark the selected block's layer on this axis, scrolling a long list to it. */
+  /** Mark the block's layer on this axis; a long list scrolls to the selected block's, but keeps still while pointing. */
   function syncMark(): void {
     const index = state && marked ? marked[state.axis] : -1;
     list.querySelectorAll<HTMLButtonElement>(".hud-slice").forEach((btn) => {
-      const holds = Number(btn.dataset.index) === index;
+      const here = Number(btn.dataset.index) === index;
+      const holds = here && markHeld;
+      btn.classList.toggle("points-block", here && !markHeld);
       btn.classList.toggle("holds-block", holds);
       if (!holds) return btn.removeAttribute("aria-description");
       btn.setAttribute("aria-description", "The selected block is in this layer");
@@ -233,8 +236,10 @@ export function mountSlicesPanel(parent: HTMLElement, onChange: () => void): Sli
       if (from !== null) animateResize(panel, from);
     },
     state: () => state,
-    mark(block) {
-      marked = block;
+    mark(block, held) {
+      if (held === markHeld && SLICE_AXES.every((axis) => block?.[axis] === marked?.[axis])) return;
+      marked = block && { x: block.x, y: block.y, z: block.z };
+      markHeld = held;
       syncMark();
     },
     toggleAxis() {
