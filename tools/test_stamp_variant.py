@@ -97,6 +97,13 @@ class SaveSwappedTests(unittest.TestCase):
         self.assertEqual(len(nbtlib.load(out / "schematic.schem")["BlockEntities"]), 0)
         self.assertEqual(json.loads((out / "schematic.circuit.json").read_text(encoding="utf-8"))["tests"], [])
 
+    def test_a_block_set_differently_keeps_its_contents_but_not_the_tests(self) -> None:
+        out = save_swapped(self.source, [("minecraft:lever[face=floor,facing=north,powered=true]", [3])], "On", DEFAULT_JAR)
+        _, _, _, arr, names = load_schem(out / "schematic.schem")
+        self.assertEqual(names[arr[3]], "minecraft:lever[face=floor,facing=north,powered=true]")
+        self.assertEqual(len(nbtlib.load(out / "schematic.schem")["BlockEntities"]), 1)
+        self.assertEqual(json.loads((out / "schematic.circuit.json").read_text(encoding="utf-8"))["tests"], [])
+
     def test_refuses_cells_outside_the_build_and_states_that_do_not_exist(self) -> None:
         for swaps in ([("minecraft:stone", [99])], [("minecraft:oak_slab[type=sideways]", [0])], [("minecraft:oak_stairs[power=3]", [0])],
                       [("minecraft:barrier", [0])], [("minecraft:oak_door[half=lower]", [0])], [("minecraft:stone", [4])], [("../x", [0])], []):

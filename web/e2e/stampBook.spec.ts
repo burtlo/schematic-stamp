@@ -325,6 +325,133 @@ test("block panel: each setting has a row, with what is set by hand first and ho
   expect(await height()).toBe(before);
 });
 
+test("block panel: a selected block, or every one like it, is read until edited, and the edit kept, discarded, undone or saved", async ({ page }) => {
+  const errors = watchErrors(page);
+  const brewer = catalog.stamps.find((s) => s.id === "redstone-silver-call");
+  test.skip(!brewer, "needs the imported brewer");
+  test.slow();
+  await openLoaded(page, `/#/redstone/${brewer!.id}`);
+  await page.locator('[data-list="settings"]').click();
+  const panel = page.locator("#hud-info-body");
+  const set = () => page.evaluate(() => (window as unknown as { __stampDebug: { snapshot(): { settings: [number, string][] } } }).__stampDebug.snapshot().settings.map(([, state]) => state));
+  const spot = async (name: string) => {
+    // Looked for within the page: hundreds of mouse moves from here would take too long.
+    const at = await page.evaluate((name) => {
+      const view = document.querySelector("#world canvas")!;
+      for (let y = 200; y < 700; y += 10) {
+        for (let x = 420; x < 900; x += 10) {
+          if (document.elementFromPoint(x, y) !== view) continue;
+          view.dispatchEvent(new PointerEvent("pointermove", { clientX: x, clientY: y, bubbles: true }));
+          if (document.querySelector("#hud-info-body .info-name")?.textContent === name) return [x, y];
+        }
+      }
+      return null;
+    }, name);
+    expect(at).not.toBeNull();
+    await page.mouse.click(at![0], at![1]);
+  };
+  await spot("Redstone Repeater");
+  const delay = panel.locator('[data-prop="delay"] button');
+  const act = (name: string) => panel.locator(`[data-act="${name}"]`);
+  const changes = page.locator(".save-changes");
+  // Read first; Edit brings the controls, with nothing to keep yet.
+  await expect(panel.locator(".info-rows")).toContainText("Delay");
+  await expect(delay).toHaveCount(0);
+  // An icon, with its name beside it when names are on.
+  await expect(panel.getByRole("button", { name: "Edit" })).toBeVisible();
+  await expect(act("edit").locator("span")).toBeHidden();
+  await page.keyboard.press("m");
+  await expect(act("edit").locator("span")).toHaveText("Edit");
+  await expect(act("edit").locator("span")).toBeVisible();
+  await page.keyboard.press("m");
+  // What goes away fades where it was, out of reach, and is then gone.
+  const fading = await act("edit").evaluate((button: HTMLElement) => {
+    button.click();
+    const going = [...document.querySelectorAll<HTMLElement>("#hud-info-body .going")];
+    return { some: going.length > 0, inert: going.every((part) => part.inert), moving: document.querySelector('[data-act="keep"]')!.getAnimations().length > 0 };
+  });
+  expect(fading).toEqual({ some: true, inert: true, moving: true });
+  await expect(panel.locator(".going")).toHaveCount(0);
+  await expect(act("keep")).toBeDisabled();
+  await expect(delay).toHaveText(["1", "2", "3", "4"]);
+  const was = (await panel.locator('[data-prop="delay"] [aria-pressed="true"]').textContent())!;
+  const other = was === "2" ? "3" : "2";
+  await delay.nth(Number(other) - 1).click();
+  await expect(delay.nth(Number(other) - 1)).toHaveAttribute("aria-pressed", "true");
+  await expect(delay.nth(Number(other) - 1)).toBeFocused();
+  // Shown at once, but no change to the build until it is kept.
+  const inList = page.locator("#hud-settings-list li", { hasText: `Delay ${other} ticks` });
+  const before = await page.locator("#hud-settings-list").innerText();
+  await expect(inList.first()).toBeVisible();
+  await expect(panel.locator('[data-prop="delay"] small')).toHaveText(`was ${was}`);
+  await expect(changes).toHaveText("As built");
+  // Clicking elsewhere does not lose it.
+  await page.mouse.click(420, 160);
+  await expect(act("keep")).toBeEnabled();
+  await act("discard").click();
+  await expect(delay).toHaveCount(0);
+  await expect(act("edit")).toBeFocused();
+  await expect.poll(() => page.locator("#hud-settings-list").innerText()).not.toBe(before);
+  await expect(changes).toHaveText("As built");
+  expect(await set()).toEqual([]);
+
+  await act("edit").click();
+  await delay.nth(Number(other) - 1).click();
+  await act("keep").click();
+  await expect(delay).toHaveCount(0);
+  await expect(changes).toHaveText("1 block set differently");
+  expect(await set()).toEqual([expect.stringContaining(`repeater[delay=${other},`)]);
+
+  // Saving is answered here, so the test leaves the library alone.
+  let sent: { swaps: { to: string; cells: number[] }[] } | null = null;
+  await page.route("**/import/swap", (route) => {
+    sent = route.request().postDataJSON();
+    return route.fulfill({ status: 400, json: { error: "Not in a test." } });
+  });
+  await page.locator("#hud-save-new").click();
+  await expect(page.locator("#hud-save-name")).toHaveValue(`${brewer!.name} (Redstone Repeater delay ${other})`);
+  await expect(page.locator(".save-note")).toContainText("Circuit tests are left out");
+  await page.locator(".save-form button[type=submit]").click();
+  await expect(page.locator(".save-problem[role=alert]")).toHaveText("Not saved. Not in a test.");
+  expect(sent!.swaps).toHaveLength(1);
+  expect(sent!.swaps[0].cells).toHaveLength(1);
+  await page.locator(".save-form [data-cancel]").click();
+
+  // Setting it back leaves nothing to save, and undo takes back every one.
+  await act("edit").click();
+  await delay.nth(Number(was) - 1).click();
+  await act("keep").click();
+  await expect(changes).toHaveText("As built");
+  await act("edit").click();
+  const all = panel.locator('[data-scope="all"]');
+  if (await all.count()) {
+    const many = Number((await all.textContent())!.match(/\d+/)![0]);
+    // Which ones can be chosen after the value too.
+    await delay.nth(Number(other) - 1).click();
+    await all.click();
+    await expect(act("keep")).toBeEnabled();
+    await act("keep").click();
+    await expect(page.locator(".save-changes")).toHaveText(`${many} blocks set differently`);
+  } else {
+    await delay.nth(Number(other) - 1).click();
+    await act("keep").click();
+  }
+  await page.locator("#hud-save-undo").click();
+  await expect(changes).toHaveText("As built");
+  // Leaving the tab ends an edit, and so does Escape, which leaves the block selected.
+  await act("edit").click();
+  await page.locator('[data-list="visibility"]').click();
+  await page.locator('[data-list="settings"]').click();
+  await expect(act("edit")).toBeVisible();
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  expect(await act("edit").evaluate((button: HTMLElement) => (button.click(), document.querySelectorAll("#hud-info-body .going").length))).toBe(0);
+  await page.emulateMedia({ reducedMotion: null });
+  await page.keyboard.press("Escape");
+  await expect(act("edit")).toBeVisible();
+  await expect(panel.locator(".info-rows")).toContainText(`${was} tick`);
+  expect(errors.filter((text) => !text.startsWith("Failed to load resource"))).toEqual([]);
+});
+
 test("block setup: every build has the tab, and the Block panel is only there", async ({ page }) => {
   const errors = watchErrors(page);
   await openLoaded(page, `/#/redstone/${andGate.id}`);

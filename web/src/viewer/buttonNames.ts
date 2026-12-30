@@ -1,4 +1,4 @@
-/** Names beside the icons of the top toolbar and the Pictures / List switch: off at first. Sets <html data-names> for styles.css. */
+/** Names beside the icons of the top toolbar, the Pictures / List switch and the Block panel's Edit, Discard and Keep: off at first. Sets <html data-names> for styles.css. */
 
 const STORAGE_KEY = "stamp-book:button-names";
 const listeners = new Set<(on: boolean) => void>();

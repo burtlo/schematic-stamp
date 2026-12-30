@@ -56,6 +56,16 @@ class SwapBlocksTests(unittest.TestCase):
         self.assertTrue(works("stone", "oak_log[axis=y]") and works("oak_stairs", "brick_stairs"))
         self.assertFalse(works("stone", "gold_block", piston=True) or works("stone", "glass") or works("oak_button", "stone_button"))
 
+    def test_a_block_may_be_set_differently_but_is_then_untested(self) -> None:
+        for old, new in (("repeater[delay=1,facing=north,locked=false,powered=false]", "repeater[delay=4,facing=north,locked=false,powered=false]"),
+                         ("oak_stairs[facing=north,half=top,shape=straight,waterlogged=false]", "oak_stairs[facing=north,half=top,shape=straight,waterlogged=true]"),
+                         ("oak_door[facing=north,half=upper,hinge=left,open=false,powered=false]", "oak_door[facing=north,half=upper,hinge=left,open=true,powered=false]")):
+            self.blocks.check(f"minecraft:{new}", f"minecraft:{old}")
+            self.assertFalse(stays_working(self.blocks, f"minecraft:{old}", f"minecraft:{new}", False), new)
+        for old, new in (("oak_stairs[waterlogged=false]", "oak_stairs[waterlogged=maybe]"), ("stone", "stone[waterlogged=true]"), ("repeater[delay=1]", "repeater[delay=9]")):
+            with self.assertRaises(ValueError):
+                self.blocks.check(f"minecraft:{new}", f"minecraft:{old}")
+
     def test_contents_move_within_a_family_only(self) -> None:
         names = ["minecraft:chest[facing=north,type=single,waterlogged=false]", "minecraft:furnace[facing=north,lit=false]"]
         entities = nbtlib.List[nbtlib.Compound]([nbtlib.Compound({"Id": nbtlib.String(parse_state(name)[0]), "Pos": nbtlib.IntArray([x, 0, 0])}) for x, name in enumerate(names)])

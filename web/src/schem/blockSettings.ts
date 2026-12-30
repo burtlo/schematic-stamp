@@ -148,11 +148,13 @@ export function settingsSummary(
   const perPalette = palette.map((state) => blockSettingLabels(state, undefined, name)[0] ?? "");
   const rows = new Map<string, SettingsRow>();
   const add = (label: string, state: string, cell: number) => {
+    // A door's two halves are one door.
+    const count = stateProps(state).props.half === "upper" ? 0 : 1;
     const row = rows.get(label);
     if (row) {
-      row.count++;
+      row.count += count;
       row.cells.push(cell);
-    } else rows.set(label, { label, count: 1, itemId: itemOf(state), cells: [cell] });
+    } else rows.set(label, { label, count, itemId: itemOf(state), cells: [cell] });
   };
   blocks.forEach((index, cell) => {
     if (perPalette[index]) add(perPalette[index], palette[index], cell);

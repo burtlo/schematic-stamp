@@ -1301,7 +1301,34 @@ kbd {
 .info-pos span { margin-left: 0.35rem; white-space: nowrap; }
 .info-pos b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
 /* On the title's line, beside the fold button. */
-.info-held { position: absolute; top: 0.5rem; right: 3.25rem; color: var(--gold); font-size: 0.85rem; line-height: var(--hud-btn); }
+/* Where parts that go fade out, see contentMotion.ts. */
+.info-rows, #hud-settings-list { position: relative; }
+.info-actions { position: absolute; top: 0.5rem; right: 3.25rem; display: flex; align-items: center; gap: 0.4rem; height: var(--hud-btn); }
+.info-held { margin-right: 0.3rem; color: var(--gold); font-size: 0.85rem; }
+.info-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  height: 28px;
+  padding: 0 0.6rem;
+  border: 1px solid rgba(var(--fg-rgb), 0.2);
+  border-radius: 8px;
+  background: rgba(var(--fg-rgb), 0.06);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+:root:not([data-names="on"]) .info-actions button { width: var(--hud-btn); padding: 0; }
+:root:not([data-names="on"]) .info-actions button > span { display: none; }
+.info-actions button, .info-choice button { transition: background 0.15s ease, border-color 0.15s ease, transform 0.12s ease; }
+.info-actions button:active:not(:disabled), .info-choice button:active { transform: scale(0.94); }
+@media (prefers-reduced-motion: reduce) { .info-actions button, .info-choice button { transition: none; } }
+.info-actions button:hover:not(:disabled) { border-color: var(--gold); }
+.info-actions button.primary:not(:disabled) { border-color: var(--gold); background: var(--gold); color: rgb(var(--panel-rgb)); }
+.info-actions button:disabled { opacity: 0.45; cursor: default; }
 .info-block {
   display: flex;
   align-items: center;
@@ -1322,6 +1349,30 @@ kbd {
 .info-rows dt { flex: none; color: var(--muted); }
 .info-rows dd { margin: 0; min-width: 0; color: var(--text); font-weight: 600; text-align: right; overflow-wrap: anywhere; }
 .info-rows .by-hand dd { color: var(--gold); }
+/* A setting that can be changed: its values side by side, the one it has in gold. */
+.info-rows > .set { grid-column: 1 / -1; align-items: center; }
+.info-rows > .set dd { display: flex; align-items: center; gap: 0.5rem; }
+.info-choice { display: inline-flex; }
+.info-choice button, .info-rows select {
+  height: 28px;
+  min-width: 2.2rem;
+  padding: 0 0.6rem;
+  border: 1px solid rgba(var(--fg-rgb), 0.2);
+  background: rgba(var(--fg-rgb), 0.06);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.info-rows select { border-radius: 8px; background: rgb(var(--panel-rgb)); }
+.info-choice button + button { margin-left: -1px; }
+.info-choice button:first-child { border-radius: 8px 0 0 8px; }
+.info-choice button:last-child { border-radius: 0 8px 8px 0; }
+.info-choice button:hover { background: rgba(var(--fg-rgb), 0.12); }
+.info-choice button[aria-pressed="true"] { position: relative; border-color: var(--gold); background: rgba(var(--accent-rgb), 0.18); color: var(--gold); }
+#hud-info-body > .meta { margin: 0.35rem 0 0; }
 .info-rows .wide { justify-content: flex-start; }
 .info-rows .wide dt { width: 3rem; }
 .info-rows .wide dd { font-weight: 400; text-align: left; }

@@ -42,6 +42,12 @@ describe("blockSettings", () => {
     ]);
   });
 
+  it("counts a door once, and keeps both its halves", () => {
+    const palette = ["lower", "upper"].map((half) => `minecraft:oak_door[facing=north,half=${half},open=true]`);
+    const [row] = settingsSummary(Uint16Array.from([0, 1]), palette);
+    assert.deepEqual([row.count, row.cells], [1, [0, 1]]);
+  });
+
   it("describes contents with slots counted from 1", () => {
     assert.deepEqual(contentsLines({ items: [{ slot: 1, id: "paper", count: 19 }, { slot: 2, id: "paper", count: 1 }] }), [
       "Holds 19 Paper in slot 2, 1 Paper in slot 3",

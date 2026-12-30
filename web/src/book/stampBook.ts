@@ -5,6 +5,7 @@ import { createThumbLoader } from "./thumbLoader";
 import { swapTile } from "./pictureFade";
 import { loadRecipes, rawResources, type Recipes } from "./rawResources";
 import { makeCollapsible } from "../viewer/collapsible";
+import { fadeIn, redraw } from "../viewer/contentMotion";
 import { hidePanel, showPanel } from "../viewer/panelMotion";
 import { icon } from "../icons/icons";
 import { titleCaseId, type SettingsRow, type StampBlockNote } from "../schem/blockSettings";
@@ -44,7 +45,7 @@ export type MaterialRole = "power" | "any";
 
 export type MaterialRow = { id: string; name: string; count: number; role?: MaterialRole };
 
-const BLOCK_INFO_HINT = `<p class="meta">Point at a block in the view, or at a row above. Click a block to keep it here.</p>`;
+const BLOCK_INFO_HINT = `<p class="meta">Point at a block in the view, or at a row above. Click a block to keep it here and edit how it is set.</p>`;
 
 /** At the top of each list of blocks. */
 const swapButton = `<button type="button" class="swap-mode" data-swap-mode aria-pressed="false" title="Swap blocks for others (X)">${icon("swap", 15)}<span>Swap</span></button>`;
@@ -369,8 +370,9 @@ export type StampHudHandle = {
   /** The list showing now. */
   listView: () => ListView;
   /** Fill the Block info panel (HTML built by the caller) and grow it open; "" shrinks it away, null keeps the last block. */
-  /** Describe a block in the Block panel, and name it under pictures; "" clears both. */
-  showBlockInfo: (html: string, name?: string, held?: boolean) => void;
+  /** Describe a block in the Block panel, and name it under pictures; "" clears both. `subject` tells one
+   *  block from another: a change to the same one is animated, another one is just there. */
+  showBlockInfo: (html: string, name?: string, held?: boolean, subject?: string) => void;
   /** Open or close the menu that puts the open stamp in collections. */
   toggleCollections: () => void;
   /** Browse the stamps full screen. */
@@ -560,6 +562,9 @@ export function mountStampHud(
   let itemSheet: HTMLImageElement | null = null;
   let hoveredItemId = "";
   let hoveredSettings: string[] = [];
+  /** What the Block panel says now. */
+  let infoHtml = "";
+  let infoSubject = "";
   let listView: ListView = "visibility";
   let hiddenLayers = 0;
   /** The top-level search, put back when returning from a category. */
@@ -1185,11 +1190,11 @@ export function mountStampHud(
       ? "How each block is set: which way it faces, open or closed, what it holds (L switches tabs)"
       : `${blocks} blocks to set up after placing (repeater delays, open trapdoors, items in hoppers), ${setup.length} steps before it works (L switches tabs)`;
     applyListView();
-    list.innerHTML =
+    const html =
       settings
         .map((row) => {
           const done = isDone(stamp, `s:${row.label}`) ? " done" : "";
-          return `<li class="setting${done}" data-setting="${esc(row.label)}" title="Click to tick off">${listIconHtml(row.itemId)}<span class="count">${row.count * buildsOf(stamp)}</span>${settingName(row.label)}<span class="tick" aria-hidden="true"></span></li>`;
+          return `<li class="setting${done}" data-setting="${esc(row.label)}" data-key="${esc(row.label)}" title="Click to tick off">${listIconHtml(row.itemId)}<span class="count">${row.count * buildsOf(stamp)}</span>${settingName(row.label)}<span class="tick" aria-hidden="true"></span></li>`;
         })
         .join("") +
       (setup.length
@@ -1197,6 +1202,10 @@ export function mountStampHud(
           setup.map((line) => `<li class="setting setup-step"><span class="item-name">${esc(line)}</span></li>`).join("")
         : "") +
       (nothing && stamp.settings ? `<li class="meta">Nothing to set by hand in this build.</li>` : "");
+    const draw = () => (list.innerHTML = html);
+    if (list.dataset.stamp === stamp.id) redraw(list, draw);
+    else draw();
+    list.dataset.stamp = stamp.id;
   }
 
   /** How many to build, and how much of the open list is ticked off. */
@@ -1256,11 +1265,13 @@ export function mountStampHud(
       tab.classList.toggle("active", on);
       tab.setAttribute("aria-selected", String(on));
     });
-    (root.querySelector("#hud-visibility") as HTMLElement).hidden = view !== "visibility";
-    (root.querySelector("#hud-list") as HTMLElement).hidden = view !== "shopping";
-    (root.querySelector("#hud-settings-list") as HTMLElement).hidden = view !== "settings";
-    (root.querySelector("#hud-design") as HTMLElement).hidden = view !== "design";
-    (root.querySelector("#hud-info") as HTMLElement).hidden = view !== "settings" || !selectedStamp();
+    for (const [pane, own] of [["#hud-visibility", "visibility"], ["#hud-list", "shopping"], ["#hud-settings-list", "settings"], ["#hud-design", "design"]]) {
+      const element = root.querySelector(pane) as HTMLElement;
+      const comes = element.hidden && view === own;
+      element.hidden = view !== own;
+      if (comes) fadeIn(element);
+    }
+    comeAndGo("#hud-info", view === "settings" && Boolean(selectedStamp()));
     placeNameLine();
     placeDesign();
   }
@@ -1269,7 +1280,17 @@ export function mountStampHud(
   function placeNameLine(): void {
     const list = { visibility: "#hud-visible-list", design: "#hud-design-blocks", shopping: "#hud-materials-list", settings: "" }[currentListView()];
     const pictures = Boolean(list && root.querySelector(list)?.classList.contains("gallery"));
-    (root.querySelector("#hud-block-name") as HTMLElement).hidden = !pictures && !(currentListView() === "shopping" && gatherRaw && recipes);
+    const line = root.querySelector("#hud-block-name") as HTMLElement;
+    const comes = pictures || Boolean(currentListView() === "shopping" && gatherRaw && recipes);
+    if (comes && line.hidden) queueMicrotask(() => fadeIn(line));
+    line.hidden = !comes;
+  }
+
+  /** Panels that belong to a tab grow in and shrink away, and the ones around them follow. */
+  function comeAndGo(selector: string, on: boolean): void {
+    const panel = root.querySelector(selector) as HTMLElement;
+    if (on) showPanel(panel);
+    else hidePanel(panel);
   }
 
   /** Whether the open stamp has a block that takes a texture. */
@@ -1278,11 +1299,11 @@ export function mountStampHud(
   /** Designing takes both columns: palettes under the stamps, and what is mixed under the block being textured. */
   function placeDesign(): void {
     const on = currentListView() === "design" && texturable;
-    (root.querySelector("#hud-mix") as HTMLElement).hidden = !on;
+    comeAndGo("#hud-mix", on);
     const stamp = selectedStamp();
     const palettes = stamp ? shapes.palettesOf(stamp) : [];
     showBuildPalettes(stamp, palettes);
-    (root.querySelector("#hud-palettes") as HTMLElement).hidden = !(on || (currentListView() === "design" && palettes.length > 1)) || sharing;
+    comeAndGo("#hud-palettes", (on || (currentListView() === "design" && palettes.length > 1)) && !sharing);
     (root.querySelector("#hud-palettes .design-picks") as HTMLElement).hidden = !on;
   }
 
@@ -1784,7 +1805,7 @@ export function mountStampHud(
       </div>
       <ol id="hud-materials-list"></ol>
       </section>
-      <ol id="hud-settings-list" hidden></ol>
+      <ol id="hud-settings-list" data-motion="settings" hidden></ol>
       <div class="hud-design design-ui" id="hud-design" hidden></div>
       <p class="block-name" id="hud-block-name" aria-live="polite" hidden></p>
       </div>
@@ -2246,13 +2267,24 @@ export function mountStampHud(
       hiddenLayers = layers;
       syncVisibility();
     },
-    showBlockInfo(html, name = "", held = false) {
+    showBlockInfo(html, name = "", held = false, subject = "") {
       const panel = root.querySelector("#hud-info") as HTMLElement;
       const body = root.querySelector("#hud-info-body") as HTMLElement;
       // The panel keeps one height (styles.css): growing with each block would push the end of the list above out of reach.
-      body.innerHTML = html || BLOCK_INFO_HINT;
-      panel.scrollTop = 0;
-      paintMaterialIcons(body);
+      // Told the same again whenever the pointer moves; drawing it again would take a control away mid-click.
+      if (html !== infoHtml) {
+        infoHtml = html;
+        const used = body.contains(document.activeElement) ? (document.activeElement as HTMLElement) : null;
+        const at = used && [...body.querySelectorAll("button, select")].indexOf(used);
+        const { scrollTop } = panel;
+        const draw = () => (body.innerHTML = html || BLOCK_INFO_HINT);
+        if (subject && subject === infoSubject) redraw(body, draw);
+        else draw();
+        infoSubject = subject;
+        panel.scrollTop = used ? scrollTop : 0;
+        if (at !== null) body.querySelectorAll<HTMLElement>("button, select")[at]?.focus({ preventScroll: true });
+        paintMaterialIcons(body);
+      }
       const line = root.querySelector("#hud-block-name") as HTMLElement;
       line.innerHTML = name ? `<b>${esc(name)}</b>${held ? " selected" : ""}` : "Point at a block to see its name";
       line.title = held ? "Right-click, or click empty space, to let go" : "";
