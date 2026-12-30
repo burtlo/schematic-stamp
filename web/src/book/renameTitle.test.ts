@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { nameProblem, tidyName } from "./renameTitle";
+import { nameProblem, oneLine } from "./renameTitle";
 
 describe("a stamp's new name", () => {
   it("is kept on one line without spaces around it", () => {
-    assert.equal(tidyName("  Baker's \n house\u00a0"), "Baker's house");
+    assert.equal(oneLine("  Baker's \n house\u00a0"), "Baker's house");
   });
   it("has to be there, and not be too long", () => {
     assert.equal(nameProblem("Bakery"), null);

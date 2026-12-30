@@ -488,7 +488,7 @@ test("list: every block once, from the most used to the least, and Block setup s
   await expect(page.locator("#hud-materials-list li")).toHaveCount(await page.locator("#hud-visible-list li").count());
   await expect(page.locator('#hud-materials-list li[data-item="minecraft:water"]')).toBeVisible();
   await page.locator('[data-list="settings"]').click();
-  await expect(page.locator("#hud-settings-list")).toHaveText("Nothing to set by hand in this build.");
+  await expect(page.locator("#hud-settings-list")).toHaveText(/^Nothing to set by hand in this build\.\s*Add a setup note$/);
   await expect(page.locator("#hud-list-tools")).toBeHidden();
   await expect(page.locator("#hud-info")).toBeVisible();
 });
@@ -1288,15 +1288,19 @@ test("layers: save the ones shown as a new stamp, with the block being tried", a
 
   // Offered only while some layers are hidden and the rest hold blocks.
   await expect(save).toBeDisabled();
-  const size = page.locator("#hud-materials-meta");
-  await expect(size).toBeVisible();
-  // From the layout, not the screen: the panel may still be opening.
-  const top = () => page.locator("#hud-materials .list-tabs").evaluate((tabs: HTMLElement) => tabs.offsetTop);
+  const maker = page.locator("#hud-materials-credit");
+  await expect(maker).toBeVisible();
+  // Within the panel, once it has finished opening.
+  const top = () => page.locator("#hud-materials").evaluate(async (panel) => {
+    await Promise.allSettled(panel.getAnimations({ subtree: true }).map((animation) => animation.finished));
+    return Math.round(panel.querySelector(".list-tabs")!.getBoundingClientRect().top - panel.getBoundingClientRect().top);
+  });
   const before = await top();
+  expect(before).toBeGreaterThan(40);
   await square(0).click({ modifiers: ["Alt"] });
   await expect(save).toBeEnabled();
-  // What changed takes the place of the size, so the squares stay put under the pointer.
-  await expect(size).toBeHidden();
+  // What changed takes the place of who made it, so the squares stay put under the pointer.
+  await expect(maker).toBeHidden();
   expect(await top()).toBe(before);
   await page.locator("#hud-slice-all").click();
   await expect(save).toBeDisabled();
@@ -1471,9 +1475,9 @@ test("rename: click the title, type over it, and save or cancel beside it", asyn
   });
   const title = page.locator("#hud-materials-title");
   const name = title.locator(".title-name");
-  const save = page.locator(".title-save");
-  const cancel = page.locator(".title-cancel");
-  const problem = page.locator(".title-problem");
+  const save = page.locator(".type-save");
+  const cancel = page.locator(".type-cancel");
+  const problem = page.locator(".type-problem");
   const actions = page.locator(".hud-materials-head .head-actions");
   const text = () => name.evaluate((element) => {
     const range = document.createRange();
@@ -1553,6 +1557,90 @@ test("rename: click the title, type over it, and save or cancel beside it", asyn
   await expect(name).toHaveCSS("outline-style", "none");
   await expect(name).toHaveCSS("box-shadow", "none");
   await expect(name).toBeFocused();
+  expect(errors.filter((message) => !message.startsWith("Failed to load resource"))).toEqual([]);
+});
+
+test("description and setup notes: one line and more, typed over in place, and never written over a newer text", async ({ page }) => {
+  const errors = watchErrors(page);
+  const words = "A gate that lights its lamp only while both levers are on. Put it by the vault. ".repeat(12).trim();
+  const kept = { description: words, setup: ["Fill the hopper", "Flip the lever"] };
+  // Its texts and the answers are made up here, so the test leaves the library alone.
+  await page.route(`**/${andGate.id}/stamp.json`, (route) => route.fulfill({ json: { id: andGate.id, ...kept } }));
+  let refuse = true;
+  const sent: { field: string; was: unknown; value: unknown }[] = [];
+  await page.route("**/import/describe", (route) => {
+    const { field, was, value } = route.request().postDataJSON();
+    sent.push({ field, was, value });
+    return refuse ? route.fulfill({ status: 400, json: { error: "Not in a test." } }) : route.fulfill({ json: { value, summary: "Opens the vault." } });
+  });
+  await openLoaded(page, `/#/redstone/${andGate.id}`);
+  const text = page.locator(".about-words");
+  const more = page.locator(".about-more");
+  const add = page.locator("#hud-describe");
+  const save = page.locator(".type-save");
+  const height = () => text.evaluate((element) => element.getBoundingClientRect().height);
+  await expect(text).toHaveText(words);
+  await expect(add).toBeHidden();
+
+  // One line until "more" is pressed, and then never more than a third of the window.
+  const short = await height();
+  expect(short).toBeLessThan(24);
+  await more.click();
+  await expect(more).toHaveText("less");
+  await expect.poll(height).toBeGreaterThan(100);
+  expect(await height()).toBeLessThanOrEqual(page.viewportSize()!.height / 3 + 1);
+  await more.click();
+  await expect.poll(height).toBe(short);
+
+  await text.click({ position: { x: 40, y: 6 } });
+  await page.keyboard.press("Control+a");
+  await page.keyboard.type("Opens the vault.");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("For the castle.");
+  await page.keyboard.press("Control+Enter");
+  await expect(page.locator(".type-problem")).toHaveText("Not saved. Not in a test.");
+  await expect(text).toBeFocused();
+  refuse = false;
+  await save.click();
+  await expect(save).toHaveCount(0);
+  await expect(text).toHaveText("Opens the vault.\nFor the castle.", { useInnerText: false });
+  expect(sent.at(-1)).toEqual({ field: "description", was: words, value: "Opens the vault.\nFor the castle." });
+  // A second line is worth a "more", however short the first is.
+  await expect(more).toHaveText("more");
+  // Taken out, it leaves only a few words on the line above.
+  await text.click({ position: { x: 40, y: 6 } });
+  await page.keyboard.press("Control+a");
+  await page.keyboard.press("Delete");
+  await save.click();
+  await expect(add).toBeVisible();
+  await expect(text).toBeHidden();
+  await add.click();
+  await expect(text).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(add).toBeVisible();
+
+  await page.locator('[data-list="settings"]').click();
+  const steps = page.locator("#hud-settings-list [data-step]");
+  await expect(steps).toHaveText(kept.setup);
+  await steps.first().click();
+  await page.keyboard.press("End");
+  await page.keyboard.type(" with paper");
+  await page.keyboard.press("Enter");
+  await expect(steps).toHaveText(["Fill the hopper with paper", "Flip the lever"]);
+  await page.locator("[data-add-step]").click();
+  await page.keyboard.type("Wait a second");
+  await expect(save).toBeInViewport({ ratio: 1 });
+  await save.click();
+  await expect(steps).toHaveText(["Fill the hopper with paper", "Flip the lever", "Wait a second"]);
+  await steps.nth(1).focus();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Delete");
+  await page.keyboard.press("Enter");
+  await expect(steps).toHaveText(["Fill the hopper with paper", "Wait a second"]);
+  expect(sent.at(-1)).toEqual({ field: "setup", was: ["Fill the hopper with paper", "Flip the lever", "Wait a second"], value: ["Fill the hopper with paper", "Wait a second"] });
+  await page.locator("[data-add-step]").click();
+  await page.keyboard.press("Escape");
+  await expect(steps).toHaveCount(2);
   expect(errors.filter((message) => !message.startsWith("Failed to load resource"))).toEqual([]);
 });
 

@@ -125,7 +125,9 @@ def block_notes(schem: Path) -> list[dict]:
 
 def write(path: Path, setup: list[str], notes: list[dict] | None = None) -> None:
     data = json.loads(path.read_text(encoding="utf-8"))
-    data["setup"] = setup
+    # Notes changed in the viewer stay.
+    if "setup" not in data.get("edited", []):
+        data["setup"] = setup
     if notes is not None:
         data["blockNotes"] = notes
     path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")

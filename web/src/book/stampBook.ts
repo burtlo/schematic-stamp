@@ -1,7 +1,8 @@
 import { picturesOf, type PhotoInfo } from "./photos";
 import { mountKeepIn, paintKeepButton, type KeepIn } from "./keepIn";
 import { mountRenameTitle } from "./renameTitle";
-import { createCategory, mountImport, putInGame, renameStamp, reopenAt, saveSwapped, type KeptLayers } from "./importStamps";
+import { mountDescription, mountSetupSteps, stepsHtml } from "./stampNotes";
+import { createCategory, describeStamp, mountImport, putInGame, renameStamp, reopenAt, saveSwapped, type KeptLayers } from "./importStamps";
 import { ITEM_ICON_DISPLAY, itemSpriteHtml, loadItemAtlas, loadItemSheet, paintItemIcon, reloadItems, type ItemAtlas } from "./itemIcons";
 import { createThumbLoader } from "./thumbLoader";
 import { swapTile } from "./pictureFade";
@@ -99,6 +100,8 @@ export type Stamp = {
   thumb?: string;
   schem: string;
   materials: MaterialRow[];
+  /** What it is and does, from stamp.json. */
+  description?: string;
   /** Steps before the build works (load, prime, tune), from stamp.json. */
   setup?: string[];
   /** Notes on single blocks: stamp.json blockNotes plus circuit port descriptions. */
@@ -145,6 +148,7 @@ export function shownMaterials(stamp: Stamp): MaterialRow[] {
 }
 
 type StampJson = {
+  description?: unknown;
   author?: unknown;
   source?: unknown;
   setup?: unknown;
@@ -152,15 +156,15 @@ type StampJson = {
   circuit?: { ports?: { name: string; x: number; y: number; z: number; description?: string }[] };
 };
 
-/** Setup lines and per-block notes from a stamp's stamp.json. */
-export function stampInfo(data: StampJson): Pick<Stamp, "setup" | "blockNotes" | "author" | "source"> {
+/** Description, setup lines and per-block notes from a stamp's stamp.json. */
+export function stampInfo(data: StampJson): Pick<Stamp, "description" | "setup" | "blockNotes" | "author" | "source"> {
   const setup = Array.isArray(data.setup) ? data.setup.filter((line): line is string => typeof line === "string") : [];
   const notes: StampBlockNote[] = (data.blockNotes ?? []).filter((n) => typeof n.note === "string");
   for (const port of data.circuit?.ports ?? []) {
     if (port.description) notes.push({ x: port.x, y: port.y, z: port.z, note: `Port ${port.name}: ${port.description}` });
   }
   const text = (value: unknown) => (typeof value === "string" && value.trim() ? value.trim() : undefined);
-  return { setup, blockNotes: notes, author: text(data.author), source: text(data.source) };
+  return { description: typeof data.description === "string" ? data.description : "", setup, blockNotes: notes, author: text(data.author), source: text(data.source) };
 }
 
 export type Catalog = {
@@ -920,7 +924,6 @@ export function mountStampHud(
   function renderMaterials(): void {
     const panel = root.querySelector("#hud-materials") as HTMLElement;
     const stamp = selectedStamp();
-    const meta = root.querySelector("#hud-materials-meta") as HTMLElement;
     const list = root.querySelector("#hud-materials-list") as HTMLElement;
     if (!stamp) {
       panel.hidden = true;
@@ -951,9 +954,10 @@ export function mountStampHud(
     filteredId = shownId;
     showPanel(panel);
     title.show(stamp);
+    showDescription(stamp);
     const copies = buildsOf(stamp);
     const total = shownMaterials(stamp).reduce((sum, row) => sum + (row.count || 0), 0);
-    meta.textContent = stamp.size ? `Size ${stamp.size} · ${total} items` : `${total} items`;
+    root.querySelector("#hud-block-count")!.textContent = `${total}`;
     placeDesign();
     paintKeepButton(root.querySelector("#hud-keep")!, keptIn(stamp.id));
     const credit = root.querySelector("#hud-materials-credit") as HTMLElement;
@@ -1172,6 +1176,8 @@ export function mountStampHud(
   /** Hand settings counted from the schematic, then the stamp's setup steps. */
   function renderSettings(stamp: Stamp): void {
     const list = root.querySelector("#hud-settings-list") as HTMLElement;
+    if (steps.typing(stamp.id)) return;
+    steps.cancel();
     const setup = stamp.setup ?? [];
     const settings = stamp.settings ?? [];
     const blocks = settings.reduce((sum, row) => sum + row.count, 0);
@@ -1188,11 +1194,8 @@ export function mountStampHud(
           return `<li class="setting${done}" data-setting="${esc(row.label)}" data-key="${esc(row.label)}" title="Click to tick off">${listIconHtml(row.itemId)}<span class="count">${row.count * buildsOf(stamp)}</span>${settingName(row.label)}<span class="tick" aria-hidden="true"></span></li>`;
         })
         .join("") +
-      (setup.length
-        ? `<li class="role-head"><strong>Before it works</strong></li>` +
-          setup.map((line) => `<li class="setting setup-step"><span class="item-name">${esc(line)}</span></li>`).join("")
-        : "") +
-      (nothing && stamp.settings ? `<li class="meta">Nothing to set by hand in this build.</li>` : "");
+      (nothing && stamp.settings ? `<li class="meta">Nothing to set by hand in this build.</li>` : "") +
+      (materialsLoaded.has(stamp.id) ? stepsHtml(setup) : "");
     const draw = () => (list.innerHTML = html);
     if (list.dataset.stamp === stamp.id) redraw(list, draw);
     else draw();
@@ -1686,8 +1689,9 @@ export function mountStampHud(
         <h2 id="hud-materials-title"></h2>
         <div class="stamp-about">
           <div class="about-row">
-            <p class="about-line"><span class="meta" id="hud-materials-meta"></span><span class="meta credit" id="hud-materials-credit" hidden></span></p>
+            <p class="about-line"><span class="meta credit" id="hud-materials-credit" hidden></span><button type="button" id="hud-describe" hidden>Add a description</button></p>
             <p class="save-line" id="hud-changes"></p>
+            <div id="hud-description" hidden></div>
           </div>
           <p class="meta in-collections" id="hud-in-collections" hidden></p>
           <dl class="stamp-facts" id="hud-facts" hidden></dl>
@@ -1709,7 +1713,7 @@ export function mountStampHud(
       <div class="list-tools" id="hud-list-tools"></div>
       <div class="hud-visibility" id="hud-visibility">
         <section class="hud-blocks" aria-label="Blocks">
-          <h3><span class="hud-slices-title">Blocks</span>
+          <h3><span class="hud-slices-title">Blocks <small id="hud-block-count" title="Blocks and items in all"></small></span>
             ${swapButton}
             <button type="button" class="hud-slice-all" id="hud-blocks-all" title="Show every kind of block again">All</button>
           </h3>
@@ -1786,6 +1790,19 @@ export function mountStampHud(
     stamp.name = await renameStamp(stamp.category, id, name);
     showNewNames();
   });
+  const showDescription = mountDescription(root.querySelector("#hud-description")!, root.querySelector("#hud-describe")!, (id, text) => describe(id, "description", text));
+  const steps = mountSetupSteps(root.querySelector("#hud-settings-list")!, selectedStamp, (id, setup) => describe(id, "setup", setup), () => {
+    const stamp = selectedStamp();
+    if (stamp) renderSettings(stamp);
+  });
+  /** Keeps a new description or setup notes, and shows the new summary in the lists. */
+  async function describe(id: string, field: "description" | "setup", now: string | string[]): Promise<void> {
+    const stamp = byId.get(id);
+    if (!stamp) return;
+    const { value, summary } = await describeStamp(stamp.category, id, field, stamp[field] ?? (field === "setup" ? [] : ""), now);
+    Object.assign(stamp, { [field]: value, summary: summary || undefined });
+    showNewNames();
+  }
   /** Names changed: draws them again wherever they are. */
   function showNewNames(): void {
     render();

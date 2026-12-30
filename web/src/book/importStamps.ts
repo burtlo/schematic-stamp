@@ -94,15 +94,26 @@ export async function saveSwapped(request: {
   return { id: String(result.id), say: result.say as string | undefined, gameProblem: result.gameProblem as string | undefined };
 }
 
-/** Give a stamp another name; returns the name as kept. */
-export async function renameStamp(category: string, id: string, name: string): Promise<string> {
+/** A small change to a stamp, with words for when nothing answers. */
+async function change(route: string, body: object): Promise<Record<string, unknown>> {
   try {
-    return String((await post("/import/rename", JSON.stringify({ category, id, name }), true)).name);
+    return await post(route, JSON.stringify(body), true);
   } catch (error) {
     // What fetch says when nothing answers.
     if (error instanceof TypeError) throw new Error("The viewer's server is not answering. Is it still running?");
     throw error;
   }
+}
+
+/** Give a stamp another name; returns the name as kept. */
+export async function renameStamp(category: string, id: string, name: string): Promise<string> {
+  return String((await change("/import/rename", { category, id, name })).name);
+}
+
+/** Change a stamp's description or setup notes from what the page shows; returns them as kept, and its new summary. */
+export async function describeStamp<T extends string | string[]>(category: string, id: string, field: "description" | "setup", was: T, value: T): Promise<{ value: T; summary: string }> {
+  const kept = await change("/import/describe", { category, id, field, was, value });
+  return { value: kept.value as T, summary: String(kept.summary ?? "") };
 }
 
 /** Put a library stamp in the game's schematics folders; returns what to tell. */

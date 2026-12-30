@@ -1,4 +1,4 @@
-"""Renaming a stamp from the viewer: python -m unittest discover -s tools -p "test_*.py"."""
+"""Changing what a stamp says from the viewer: python -m unittest discover -s tools -p "test_*.py"."""
 import json
 import tempfile
 import unittest
@@ -7,6 +7,7 @@ from unittest import mock
 
 import add_stamps
 from extract_library import write_stamp_files
+from litematic_to_schem import save_stamp
 
 
 class RenameTests(unittest.TestCase):
@@ -58,6 +59,38 @@ class RenameTests(unittest.TestCase):
         with mock.patch("extract_library.materials_for_schem", return_value=[]), mock.patch("extract_library.generated", return_value=self.stamp / "materials.json"):
             write_stamp_files(self.stamp, "paper-1", "houses", Path("none.jar"), name="Paper Rocket 1")
         self.assertEqual((self.read()["name"], self.read()["renamed"]), ("Bakery", True))
+
+    def describe(self, field: str, was: object, value: object) -> dict:
+        return add_stamps.describe({"category": "houses", "id": "paper-1", "field": field, "was": was, "value": value})
+
+    def test_the_description_changes_in_the_file_and_the_lists(self) -> None:
+        said = self.describe("description", "Tall", "  A  bakery. With an oven.\r\n\n\n\nFaces south. ")
+        self.assertEqual((said["value"], said["summary"]), ("A bakery. With an oven.\n\nFaces south.", "A bakery."))
+        self.assertEqual(self.read(), {**self.info, "description": said["value"], "edited": ["description"]})
+        row = json.loads(self.catalog.read_text(encoding="utf-8"))["stamps"][0]
+        self.assertEqual(row, {"id": "paper-1", "category": "houses", "name": "Paper Rocket 1", "summary": "A bakery."})
+        self.describe("description", said["value"], "")
+        self.assertNotIn("summary", json.loads(self.catalog.read_text(encoding="utf-8"))["stamps"][0])
+
+    def test_setup_notes_are_a_list_and_empty_ones_go(self) -> None:
+        self.assertEqual(self.describe("setup", [], ["Fill the hopper\nwith paper", " ", "Flip it"])["value"], ["Fill the hopper with paper", "Flip it"])
+        self.assertEqual(self.describe("setup", ["Fill the hopper with paper", "Flip it"], ["Flip it"])["value"], ["Flip it"])
+        self.assertEqual((self.read()["setup"], self.read()["edited"]), (["Flip it"], ["setup"]))
+
+    def test_never_writes_over_a_newer_text(self) -> None:
+        with self.assertRaisesRegex(ValueError, "somewhere else"):
+            self.describe("description", "What it said before", "Mine")
+        for field, value in (("description", "x" * 5001), ("description", "a\x07b"), ("setup", "text"), ("setup", ["x"] * 51), ("name", "x")):
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                self.describe(field, "Tall" if field == "description" else [], value)
+        self.assertEqual(self.read(), self.info)
+
+    def test_importing_again_keeps_the_new_texts(self) -> None:
+        self.describe("description", "Tall", "A bakery")
+        self.describe("setup", [], ["Flip it"])
+        with mock.patch("extract_library.materials_for_schem", return_value=[]), mock.patch("extract_library.generated", return_value=self.stamp / "materials.json"):
+            save_stamp(mock.MagicMock(), self.stamp, "paper-1", "houses", Path("none.jar"), name="Paper Rocket 1", description="Tall")
+        self.assertEqual((self.read()["description"], self.read()["setup"], self.read()["name"]), ("A bakery", ["Flip it"], "Paper Rocket 1"))
 
 
 if __name__ == "__main__":
