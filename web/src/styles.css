@@ -1694,18 +1694,17 @@ kbd {
   border-radius: 6px; padding: 7px; cursor: pointer; overflow-wrap: anywhere;
 }
 
-.stamp-import-pop {
+/* Import and Save as grow out of their button and shrink back into it, see popOut.ts. */
+.pop-out {
   position: fixed; z-index: 50; box-sizing: border-box;
   background: rgb(var(--panel-rgb)); color: var(--text);
-  border: 1px solid rgba(var(--fg-rgb), 0.18); border-radius: 12px;
+  border: 1px solid rgba(var(--accent-rgb), 0.45); border-radius: 12px;
   font-size: 0.82rem; overflow: hidden;
-}
-.stamp-import-pop[hidden] { display: none; }
-.stamp-import-pop {
-  border-color: rgba(var(--accent-rgb), 0.45);
   transition: clip-path 180ms ease-out;
 }
-.stamp-import-pop.open { box-shadow: 0 12px 32px rgba(var(--shadow-rgb), 0.45); }
+.pop-out[hidden] { display: none; }
+.under-pop { visibility: hidden; }
+.pop-out.open { box-shadow: 0 12px 32px rgba(var(--shadow-rgb), 0.45); }
 .stamp-import-pop header { border-bottom: 1px solid var(--line); background: rgba(var(--accent-rgb), 0.14); }
 /* Same box and type as .stamp-import-button, so "Import" stays put while the panel opens around it. */
 .stamp-import-pop .pop-title {
@@ -1719,9 +1718,8 @@ kbd {
 .stamp-import-pop .pop-title .where { color: var(--accent); }
 .stamp-import-pop .pop-title .caret { margin-left: auto; font-size: 0.65rem; opacity: 0.8; }
 .stamp-import-pop .pick-category { display: flex; align-items: center; gap: 8px; padding: 0 14px 10px; color: var(--muted); }
-.stamp-import-button.under-pop { visibility: hidden; }
 @media (prefers-reduced-motion: reduce) {
-  .stamp-import-pop, .stamp-import-pop .pop-title .into { transition: none; }
+  .pop-out, .stamp-import-pop .pop-title .into { transition: none; }
 }
 .stamp-import-pop .pick-category[hidden] { display: none; }
 .stamp-import-pop select {
@@ -2208,8 +2206,15 @@ kbd {
 #hud-save-undo:enabled:hover { color: var(--gold); }
 #hud-save-new:enabled { color: var(--gold); border-color: var(--gold); background: rgba(var(--accent-rgb), 0.18); }
 .collapsed :is(.about-row, #hud-save-undo, #hud-save-new) { display: none; }
-.hud-save { flex: 0 0 auto; display: grid; gap: 0.4rem; margin-bottom: 0.5rem; }
-.hud-save[hidden], .hud-save [hidden], .hud-save p:empty, .hud-save:not(:has(> :not([hidden]))) { display: none; }
+.hud-save { border-color: var(--gold); }
+.hud-save [hidden], .hud-save p:empty { display: none; }
+/* Its picture lies in the corner, where the button's was. */
+.hud-save .save-title { position: relative; display: flex; align-items: center; box-sizing: border-box; width: 100%; padding: 0; border: none; border-bottom: 1px solid var(--line); border-radius: 0; background: rgba(var(--accent-rgb), 0.18); color: var(--gold); text-align: left; }
+.save-title svg { position: absolute; right: calc((var(--button) - 20px) / 2 - 1px); }
+.save-title h3 { flex: 1; margin: 0; padding: 0 0.75rem; font-size: 0.95rem; overflow-wrap: anywhere; opacity: 0; transition: opacity 140ms 60ms; }
+.hud-save .save-name { font-size: 0.95rem; font-weight: 600; overflow-wrap: anywhere; }
+.pop-out.open .save-title h3 { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .save-title h3 { transition: none; } }
 .hud-save p { margin: 0; }
 /* Both lines lie in one place and keep it: the layer squares under them must stay put while someone drags over them. */
 .about-row { display: grid; align-items: center; }
@@ -2220,9 +2225,7 @@ kbd {
 .save-form .save-cut:not([hidden]) { display: flex; align-items: center; gap: 0.4rem; color: var(--text); cursor: pointer; }
 .save-form .save-cut input { width: auto; margin: 0; accent-color: var(--gold); }
 /* The name box, how saving goes, and what came of it: one card in one place, one after the other. */
-.save-card { display: grid; gap: 0.45rem; padding: 0.7rem 0.75rem; border: 1px solid var(--gold); border-radius: 10px; background: rgba(var(--accent-rgb), 0.08); font-size: 0.85rem; }
-.save-card h3 { margin: 0; font-size: 0.95rem; color: var(--gold); overflow-wrap: anywhere; }
-.save-card.saved h3::before { content: "✓ "; }
+.save-card { display: grid; gap: 0.45rem; padding: 0.7rem 0.75rem; font-size: 0.85rem; }
 .save-problem { color: #ff9d8a; font-weight: 600; }
 :root[data-theme="bright"] .save-problem { color: #a3260c; }
 .save-bar { height: 5px; border-radius: 3px; overflow: hidden; background: rgba(var(--fg-rgb), 0.12); }

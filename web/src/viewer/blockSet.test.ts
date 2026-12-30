@@ -65,4 +65,16 @@ describe("changing how blocks are set", () => {
     const both = changeSetting(row, changeSetting(row, slow, [2], "open", "false"), [2], "waterlogged", "true");
     assert.deepEqual(settingWords(settingCells(row, both), row, (state) => (state.includes("repeater") ? "Repeater" : "Trapdoor")), ["Repeater delay 3", "Trapdoor closed", "Trapdoor waterlogged"]);
   });
+
+  it("says how many when others of the kind are set another way", () => {
+    const name = () => "Trapdoor";
+    const row = column("oak_trapdoor[open=true,waterlogged=false]", "oak_trapdoor[open=true,waterlogged=false]", "oak_trapdoor[open=false,waterlogged=false]", "stone");
+    const words = (changes: ReturnType<typeof changeSetting>) => settingWords(settingCells(row, changes), row, name);
+    const closed = changeSetting(row, none, [0, 1], "open", "false");
+    // One was closed already, so by now they all are.
+    assert.deepEqual(words(changeSetting(row, closed, [1], "waterlogged", "true")), ["Trapdoor closed", "1× Trapdoor waterlogged"]);
+    assert.deepEqual(words(changeSetting(row, none, [0], "open", "false")), ["1× Trapdoor closed"]);
+    const doors = column("oak_door[half=lower,open=true]", "oak_door[half=upper,open=true]", "stone", "oak_door[half=lower,open=true]", "oak_door[half=upper,open=true]");
+    assert.deepEqual(settingWords(settingCells(doors, changeSetting(doors, none, [0], "open", "false")), doors, () => "Door"), ["1× Door closed"]);
+  });
 });

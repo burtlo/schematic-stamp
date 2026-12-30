@@ -1769,7 +1769,6 @@ export function mountStampHud(
           <button type="button" class="star" id="hud-star" aria-pressed="false">${icon("star", 20)}</button>
         </span>
       </div>
-      <section class="hud-save" id="hud-save" aria-label="Changes to this stamp" hidden></section>
       <div class="hud-stage">
       <div class="hud-lists">
       <div class="list-tabs" role="tablist" aria-label="List">
@@ -1853,7 +1852,6 @@ export function mountStampHud(
   /** Kept to draw again once the block pictures arrive. */
   let designInfo: DesignInfo | null = null;
   const setChanges = mountSaveAs({
-    root: root.querySelector("#hud-save")!,
     row: root.querySelector("#hud-changes")!,
     undo: root.querySelector("#hud-save-undo")!,
     save: root.querySelector("#hud-save-new")!,
