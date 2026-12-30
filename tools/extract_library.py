@@ -47,8 +47,8 @@ def write_stamp_files(
     jar: Path,
     name: str | None = None,
 ) -> None:
-    """Write stamp.json next to an existing schematic.schem, and its generated materials.json. A stamp renamed in the
-    viewer keeps that name when it is imported again."""
+    """Write stamp.json next to an existing schematic.schem, and its generated materials.json. What was
+    changed in the viewer (the name, description or setup notes) stays when it is imported again."""
     path = out_dir / "stamp.json"
     before = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
     stamp = {
@@ -60,6 +60,8 @@ def write_stamp_files(
     }
     if before.get("renamed"):
         stamp.update(name=before["name"], renamed=True)
+    if before.get("edited"):
+        stamp.update({key: before[key] for key in ("edited", *before["edited"])})
     path.write_text(json.dumps(stamp, indent=2) + "\n", encoding="utf-8")
     materials = materials_for_schem(out_dir / "schematic.schem", jar, roles=category in ROLE_CATALOGS)
     generated(out_dir, "materials.json", create=True).write_text(

@@ -55,7 +55,7 @@ export function mountSlicesPanel(parent: HTMLElement, onChange: () => void): Sli
   const group = document.createElement("div");
   group.innerHTML = `
     <section class="hud-slices" id="hud-slices" hidden aria-label="Layers">
-      <h3><span class="hud-slices-title">Layers</span>
+      <h3><span class="hud-slices-title">Layers <small id="hud-volume" title="Width × height × length"></small></span>
         <span class="hud-slice-axis" role="group" aria-label="Cut layers along">
           ${SLICE_AXES.map(
             (axis) =>
@@ -231,6 +231,7 @@ export function mountSlicesPanel(parent: HTMLElement, onChange: () => void): Sli
       const from = panel.hidden ? null : panel.getBoundingClientRect().height;
       state = createSliceState(volume, axis, memory);
       panel.hidden = false;
+      panel.querySelector("#hud-volume")!.textContent = `${volume.width}×${volume.height}×${volume.length}`;
       syncAxisButtons();
       renderList();
       if (from !== null) animateResize(panel, from);

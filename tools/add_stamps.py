@@ -6,6 +6,7 @@
     python tools/add_stamps.py --swap < swap.json            save a stamp with other solid blocks or only some layers; prints JSON
     python tools/add_stamps.py --send < stamp.json            put a stamp in the game folders; prints JSON
     python tools/add_stamps.py --rename < rename.json         give a stamp another name; prints JSON
+    python tools/add_stamps.py --describe < text.json        change its description or setup notes; prints JSON
 """
 from __future__ import annotations
 
@@ -21,13 +22,14 @@ import sys
 import tempfile
 import zipfile
 from pathlib import Path
+from typing import Callable
 
 from extract_library import write_stamp_files
 from game_copy import copy_to_games, put_in_games
 from make_thumbs import write_thumb
 from litematic_to_schem import DEFAULT_JAR, convert, save_stamp
 from schem_io import load_schem
-from shopping_list import add_saved_stamp, replace_json
+from shopping_list import add_saved_stamp, replace_json, stamp_summary
 from stamp_config import voice_profiles
 from stamp_lock import exclusive
 from stamp_variant import Layers, save_swapped
@@ -39,6 +41,9 @@ DIST = ROOT / "web" / "dist"
 FORMATS = {".schem", ".litematic"}
 MAX_BATCH_FILES = 100
 MAX_NAME = 120
+MAX_DESCRIPTION = 5000
+MAX_STEPS = 50
+MAX_STEP = 1000
 MAX_BATCH_BYTES = 128 * 1024**2
 MAX_ZIP_BYTES = 256 * 1024**2
 
@@ -61,7 +66,7 @@ def new_category(title: str) -> str:
     The catalog gets the category straight away, so the viewer can show it before anything is imported.
     """
     name = re.sub(r"[^a-z0-9]+", "_", title.strip().lower()).strip("_")
-    if not re.fullmatch(r"[a-z0-9]+(?:_[a-z0-9]+)*", name) or len(name) > 40 or name in ("favorites", "category", "info", "swap", "send", "rename"):
+    if not re.fullmatch(r"[a-z0-9]+(?:_[a-z0-9]+)*", name) or len(name) > 40 or name in ("favorites", "category", "info", "swap", "send", "rename", "describe"):
         raise ValueError("Use letters and numbers for the category name.")
     if name in categories():
         raise ValueError(f"There is already a category called {title.strip()}.")
@@ -193,22 +198,69 @@ def rename(request: dict) -> dict:
     Its folder, and so its links and what is made from it, stay as they are, and so does the name BuildPrint Voice
     knows it by. "renamed" keeps the tools that name or import whole packs from putting the old name back."""
     stamp, name = asked_stamp(request), asked_name(request)
+    keep_changes(stamp, {"name": name, "renamed": True}, lambda: {"name": name})
+    return dict(category=stamp.parent.name, id=stamp.name, name=name)
+
+
+def keep_changes(stamp: Path, changes: dict, row_changes: Callable[[], dict]) -> None:
+    """Change parts of a stamp's stamp.json, and of its row in the viewer's catalog (None takes a part out)."""
     path = stamp / "stamp.json"
     before = path.read_bytes()
-    replace_json(path, {**json.loads(before), "name": name, "renamed": True}, indent=2)
+    replace_json(path, {**json.loads(before), **changes}, indent=2)
     try:
+        shown = row_changes()
         for catalog in (ROOT / "web/public/catalog.json", DIST / "catalog.json"):
             if catalog.is_file():
                 data = json.loads(catalog.read_text(encoding="utf-8"))
                 for row in data["stamps"]:
                     if row["id"] == stamp.name and row["category"] == stamp.parent.name:
-                        row["name"] = name
+                        row.update(shown)
+                        for key in [key for key, value in shown.items() if value is None]:
+                            del row[key]
                 replace_json(catalog, data)
     except (OSError, ValueError, KeyError):
         # Said to have failed, so it has to be as it was.
         path.write_bytes(before)
         raise
-    return dict(category=stamp.parent.name, id=stamp.name, name=name)
+
+
+def plain_text(value: object, limit: int, what: str) -> str:
+    """Text someone typed: no control characters, no spaces at the ends of lines, one empty line at most."""
+    text = "\n".join(" ".join(line.split()) for line in str(value).replace("\r\n", "\n").split("\n"))
+    text = re.sub(r"\n{3,}", "\n\n", text).strip()
+    if len(text) > limit:
+        raise ValueError(f"Use up to {limit} letters for {what}; this has {len(text)}.")
+    if not text.replace("\n", "").isprintable():
+        raise ValueError(f"There is a character in {what} that cannot be kept.")
+    return text
+
+
+def describe(request: dict) -> dict:
+    """Change a stamp's description, or the list of what to do before it works ("setup").
+
+    "was" is what the page showed: when the file says something else by now, that is not written over. "edited" keeps
+    importing again from putting the old text back."""
+    stamp, field = asked_stamp(request), request.get("field")
+    info = json.loads((stamp / "stamp.json").read_text(encoding="utf-8"))
+    if field == "description":
+        value, now = plain_text(request["value"], MAX_DESCRIPTION, "the description"), info.get("description") or ""
+    elif field == "setup":
+        if not isinstance(request["value"], list) or len(request["value"]) > MAX_STEPS:
+            raise ValueError(f"Use up to {MAX_STEPS} setup notes.")
+        steps = (" ".join(plain_text(step, MAX_STEP, "a setup note").split()) for step in request["value"])
+        value, now = [step for step in steps if step], info.get("setup") or []
+    else:
+        raise ValueError(f"Unknown part of a stamp: {field}")
+    if now != request.get("was"):
+        raise ValueError("This was changed somewhere else since you opened it. Copy what you typed, then reload the page.")
+    summary: list[str] = []
+
+    def row() -> dict:
+        summary.append(stamp_summary(stamp))
+        return {"summary": summary[0] or None}
+
+    keep_changes(stamp, {field: value, "edited": sorted({*info.get("edited", []), field})}, row)
+    return dict(category=stamp.parent.name, id=stamp.name, value=value, summary=summary[0])
 
 
 def save_swap(request: dict) -> dict:
@@ -278,6 +330,7 @@ def main() -> int:
     parser.add_argument("--swap", action="store_true", help="read a JSON swap request from stdin")
     parser.add_argument("--send", action="store_true", help="read the stamp to put in the game folders from stdin")
     parser.add_argument("--rename", action="store_true", help="read a stamp and its new name from stdin")
+    parser.add_argument("--describe", action="store_true", help="read a stamp and its new description or setup notes from stdin")
     parser.add_argument("--new-category", metavar="TITLE", help="make an empty category")
     args = parser.parse_args()
     os.chdir(ROOT)
@@ -289,13 +342,13 @@ def main() -> int:
         except (ValueError, OSError) as error:
             print(json.dumps({"error": str(error)}), flush=True)
             return 1
-    if args.rename:
+    if args.rename or args.describe:
         try:
             # Someone is waiting at the title, so it does not wait for a long import to end.
             with exclusive(ROOT / "build/import.lock", wait=False) as mine:
                 if not mine:
                     raise ValueError("Something else is being added to your stamps. Wait a moment, then try again.")
-                print(json.dumps(rename(json.loads(sys.stdin.buffer.read()))), flush=True)
+                print(json.dumps((rename if args.rename else describe)(json.loads(sys.stdin.buffer.read()))), flush=True)
             return 0
         except (ValueError, KeyError, TypeError, AttributeError, OSError) as error:
             print(json.dumps({"error": str(error)}), flush=True)

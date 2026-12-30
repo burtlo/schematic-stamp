@@ -140,7 +140,7 @@ class Viewer(SimpleHTTPRequestHandler):
                 status, result = run_tool(["--new-category", title])
             elif category == "swap":
                 status, result = run_tool(["--swap"], body)
-            elif category in ("send", "rename"):
+            elif category in ("send", "rename", "describe"):
                 status, result = run_tool([f"--{category}"], body)
             else:
                 status, result = run_tool(["--batch", category], body)

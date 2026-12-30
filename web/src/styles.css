@@ -225,7 +225,7 @@ input, textarea, .stamp-about {
 /* Still showing the last stamp while the next loads: dim only if it takes a moment, so quick switches never flash. */
 .hud-materials { transition: opacity 0.15s ease; }
 .hud-materials.pending { opacity: 0.6; transition: opacity 0.25s ease 0.35s; }
-/* Title and buttons on the first row; size on the left and maker on the right of the row below. */
+/* The title stands on the line the buttons end on; below it who made it, then the description. */
 .hud-materials-head {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -235,39 +235,61 @@ input, textarea, .stamp-about {
 }
 .hud-materials-head.collapsible-head { padding-right: 0; }
 .hud-materials-head .head-actions { margin-right: var(--hud-btn); }
-.stamp-about { grid-column: 1 / -1; grid-row: 3; min-width: 0; }
-.about-line { display: flex; justify-content: space-between; align-items: baseline; gap: 0.2rem 0.75rem; flex-wrap: wrap; margin: 0; }
-.about-line .credit { margin-left: auto; text-align: right; }
+.stamp-about { grid-column: 1 / -1; grid-row: 3; min-width: 0; margin-top: 0.35rem; }
+.collapsed .stamp-about { margin-top: 0; }
+.about-line { display: flex; justify-content: space-between; align-items: baseline; gap: 0.2rem 0.75rem; flex-wrap: wrap; margin: 0; font-size: 0.75rem; }
+.about-line:not(:has(> :not([hidden]))) { display: none; }
 .hud-materials-head h2 {
   margin: 0;
   font-size: 0.9rem;
   color: var(--gold);
   font-weight: 600;
 }
-/* The name, typed over where it is (renameTitle.ts). Two lines at most; the whole name is in its tooltip and while it
-   is edited. The box around it is a shadow, so the letters stay where they were. */
-.title-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; width: fit-content; max-width: 100%; border-radius: 3px; outline: none; overflow-wrap: anywhere; transition: background 0.15s ease, box-shadow 0.15s ease; }
-.hud-materials:not(.collapsed) .title-name { cursor: text; }
-.hud-materials:not(.collapsed) .title-name:hover, .title-name:focus-visible:not(.done) { background: rgba(var(--fg-rgb), 0.09); box-shadow: 0 0 0 4px rgba(var(--fg-rgb), 0.09); }
-.title-name:focus-visible:not(.done) { box-shadow: 0 0 0 2px var(--gold); }
-/* It has its own ring, not the general one. */
-.hud-materials .title-name { outline: none; }
-.hud-materials:not(.collapsed) .title-name[contenteditable]:not(#_) { display: block; width: auto; min-height: 1lh; margin-bottom: 0.5rem; overflow: visible; white-space: pre-wrap; -webkit-user-select: text; user-select: text; caret-color: var(--text); background: var(--input-bg); box-shadow: 0 0 0 4px var(--input-bg); outline: 1px solid var(--gold); outline-offset: 4px; }
-.title-name[aria-busy="true"][contenteditable] { opacity: 0.6; }
-/* The check and the X take the place of the buttons, which keep their room so the name does not wrap anew. */
-.hud-materials-head :is(.head-actions, .title-choice) { grid-area: 1 / 2; }
-.hud-materials-head h2 { grid-area: 1 / 1; }
+/* Text typed over where it stands (typeOver.ts). The box around it is a shadow and an outline, so the letters stay
+   where they were. */
+.type-over { border-radius: 3px; overflow-wrap: anywhere; transition: background 0.15s ease, box-shadow 0.15s ease; }
+.hud-materials .type-over { outline: none; }
+.collapsible:not(.collapsed) .type-over { cursor: text; }
+.collapsible:not(.collapsed) .type-over:hover, .type-over:focus-visible:not(.done) { background: rgba(var(--fg-rgb), 0.09); box-shadow: 0 0 0 4px rgba(var(--fg-rgb), 0.09); }
+.type-over:focus-visible:not(.done) { box-shadow: 0 0 0 2px var(--gold); }
+.collapsible .type-over[contenteditable]:not(#_) { display: block; width: auto; min-height: 1lh; margin-bottom: 0.5rem; overflow: visible; white-space: pre-wrap; -webkit-user-select: text; user-select: text; caret-color: var(--text); background: var(--input-bg); box-shadow: 0 0 0 4px var(--input-bg); outline: 1px solid var(--gold); outline-offset: 4px; }
+.type-over[aria-busy="true"] { opacity: 0.6; }
+.type-choice { display: flex; gap: 0.3rem; }
+.type-choice .type-save { border-color: var(--gold); color: var(--gold); background: rgba(var(--accent-rgb), 0.18); }
+.type-choice .star:disabled { cursor: default; }
+.type-choice.busy .type-cancel { opacity: 0.4; }
+.type-choice.busy .type-save svg { animation: type-busy 0.7s ease-in-out infinite alternate; }
+@keyframes type-busy { to { opacity: 0.25; } }
+.type-problem { margin: 0.45rem 0 0.35rem; font-size: 0.8rem; line-height: 1.35; color: #f4b3ac; }
+:root[data-theme="bright"] .type-problem { color: #a3260c; }
+@media (prefers-reduced-motion: reduce) { .type-over { transition: none; } .type-choice.busy .type-save svg { animation: none; } }
+/* The name: two lines at most; the whole name is in its tooltip and while it is edited. The check and the X take the
+   place of the buttons, which keep their room so the name does not wrap anew. */
+.title-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; width: fit-content; max-width: 100%; }
+.hud-materials-head h2 { grid-area: 1 / 1; line-height: 1.25; }
+.hud-materials.collapsed .hud-materials-head h2 { align-self: center; }
+.hud-materials:not(.collapsed) .hud-materials-head h2 { align-self: end; margin-bottom: -0.25em; }
+.collapsible .title-name[contenteditable]:not(#_) { margin-bottom: 0; }
+.hud-materials-head > :is(.head-actions, .type-choice) { grid-area: 1 / 2; }
+.hud-materials-head > .type-choice { justify-self: start; margin-right: var(--hud-btn); }
+.hud-materials-head > .type-problem { grid-column: 1 / -1; grid-row: 2; }
 .head-actions.away { visibility: hidden; }
-.title-choice { display: flex; gap: 0.3rem; justify-self: start; margin-right: var(--hud-btn); }
-.title-choice[hidden] { display: none; }
-.title-choice .title-save { border-color: var(--gold); color: var(--gold); background: rgba(var(--accent-rgb), 0.18); }
-.title-choice .star:disabled { cursor: default; }
-.title-choice.busy .title-cancel { opacity: 0.4; }
-.title-choice.busy .title-save svg { animation: title-busy 0.7s ease-in-out infinite alternate; }
-@keyframes title-busy { to { opacity: 0.25; } }
-.title-problem { grid-column: 1 / -1; grid-row: 2; margin: 0.45rem 0 0.35rem; font-size: 0.8rem; color: #f4b3ac; }
-:root[data-theme="bright"] .title-problem { color: #a3260c; }
-@media (prefers-reduced-motion: reduce) { .title-name { transition: none; } .title-choice.busy .title-save svg { animation: none; } }
+/* The description: one line of it and a quiet "more", and opened never more than a third of the window. */
+.about-text { display: flex; align-items: baseline; gap: 0 0.4rem; margin: 0; font-size: 0.75rem; line-height: 1.4; }
+/* A caption, so it does not read as one more row of the tabs below; opened, it is there to be read. */
+.about-text:not(.open, .typing) .about-words { color: var(--muted); }
+.about-text:is(.open, .typing) { flex-wrap: wrap; margin-bottom: 0.3rem; }
+.about-text[hidden], .hud-materials.collapsed .about-text, .about-text.typing .about-more, .about-more[hidden] { display: none; }
+.about-words { flex: 0 1 auto; min-width: 0; box-sizing: border-box; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.about-text.open .about-words { flex: 0 0 100%; max-height: 33vh; overflow-y: auto; scrollbar-width: thin; white-space: pre-line; }
+.collapsible .about-text .about-words[contenteditable]:not(#_) { max-height: 33vh; overflow-y: auto; margin: 0.35rem 0 0.6rem; }
+.about-more, #hud-describe { flex: none; margin-left: auto; padding: 0; border: 0; border-radius: 3px; background: none; color: var(--muted); font: inherit; cursor: pointer; }
+.about-more { text-decoration: underline; text-underline-offset: 0.2em; text-decoration-color: rgba(var(--fg-rgb), 0.3); }
+.about-more:hover, #hud-describe:hover { color: var(--text); text-decoration: underline; }
+.about-text > .type-choice, .setup-step > .type-choice { margin-left: auto; }
+.about-text > .type-problem, .setup-step > .type-problem { flex: 0 0 100%; }
+#hud-describe:first-child, .credit[hidden] + #hud-describe { margin-left: 0; }
+#hud-describe[hidden] { display: none; }
 .hud-materials ol , .hud-settings ol {
   margin: 0;
   padding: 0 0 0.25rem;
@@ -492,6 +514,7 @@ input, textarea, .stamp-about {
 #hud-list-sort:hover { border-color: rgba(var(--fg-rgb), 0.35); }
 #hud-list-sort option { color: var(--text); }
 .hud-slices-title { margin-right: auto; }
+.hud-slices-title small { margin-left: 0.35rem; color: var(--muted); font-size: 0.75rem; font-weight: 400; letter-spacing: 0; }
 /* Y / X / Z: a small segmented switch beside the heading. */
 .hud-slice-axis {
   display: inline-flex;
@@ -715,6 +738,10 @@ h2.collapsible-head { display: flex; align-items: center; min-height: var(--hud-
   font-size: 13px;
   line-height: 1.35;
 }
+.setup-step.typing { flex-wrap: wrap; }
+.setup-step.typing .item-name { flex: 1 1 0; }
+.setup-step.typing .type-choice { flex: 0 0 100%; justify-content: flex-end; }
+.add-step .link { display: inline-flex; align-items: center; gap: 0.3rem; padding: 0.2rem 0; border: 0; background: none; color: var(--gold); font: inherit; font-size: 12px; cursor: pointer; }
 .hud-materials li.setup-step::before , #hud-settings-list li.setup-step::before {
   content: "•";
   color: var(--gold);
@@ -2240,9 +2267,12 @@ kbd {
 @media (prefers-reduced-motion: reduce) { :is(.pop-head, .save-title) h3 { transition: none; } }
 .hud-save p { margin: 0; }
 /* Both lines lie in one place and keep it: the layer squares under them must stay put while someone drags over them. */
-.about-row { display: grid; align-items: center; }
+.about-row { display: grid; align-items: center; margin-bottom: 0.5rem; }
 .about-row > * { grid-area: 1 / 1; min-width: 0; }
-.about-row:not(.changed) > .save-line, .about-row.changed > .about-line { visibility: hidden; }
+/* What changed takes the place of the first line, so nothing below it moves: who made it, or without that the description. */
+.about-row:has(> .about-line > :not([hidden])) > .about-text, .about-row.changed > .about-text:is(.open, .typing) { grid-row: 2; }
+.about-row:not(.changed) > .save-line, .about-row.changed > .about-line,
+.about-row.changed:not(:has(> .about-line > :not([hidden]))) > .about-text:not(.open, .typing) { visibility: hidden; }
 .save-line { display: flex; align-items: center; gap: 0.35rem; height: 1.5rem; margin: 0; font-size: 0.8rem; }
 .save-changes { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .save-form .save-cut:not([hidden]) { display: flex; align-items: center; gap: 0.4rem; color: var(--text); cursor: pointer; }

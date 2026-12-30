@@ -122,7 +122,8 @@ def save_stamp(
     write_stamp_files(out_dir, stamp_id, category, jar, name=name)
     stamp_path = out_dir / "stamp.json"
     stamp = json.loads(stamp_path.read_text(encoding="utf-8"))
-    stamp["description"] = description
+    if "description" not in stamp.get("edited", []):
+        stamp["description"] = description
     if author:
         stamp["author"] = author
     if source:
