@@ -177,6 +177,26 @@ input, textarea, .stamp-about {
   box-shadow: 0 0 0 2px var(--gold);
   border-color: var(--gold);
 }
+/* A picture as a card in its tile. A build in several palettes lies on another card in the same sky blue (cardTile in shapes.ts says where). */
+.cards { --card-edge: #fff; position: relative; isolation: isolate; container-type: inline-size; }
+.cards > .card, .cards.stacked::before, .cards.stacked::after {
+  position: absolute;
+  box-sizing: border-box;
+  width: var(--card);
+  height: var(--card);
+  border: 1px solid var(--card-edge);
+  border-radius: 5px;
+  box-shadow: 0 0 0 0.5px rgba(20, 35, 80, 0.45), 0 1px 3px rgba(20, 35, 80, 0.45);
+}
+.cards > .card { left: var(--front-x); top: var(--front-y); overflow: hidden; background: var(--thumb-bg) center / cover no-repeat; }
+.cards.stacked::before { content: ""; z-index: -1; left: var(--behind-x); top: var(--behind-y); background: #7aa6ff; transform: rotate(var(--turn)); }
+/* A third card, only on tiles large enough for it to read as one. */
+.cards.stacked::after { content: none; z-index: -2; left: var(--low-x); top: var(--low-y); background: #7aa6ff; transform: rotate(var(--low-turn)); }
+@container (min-width: 105px) { .cards.stacked::after { content: ""; } }
+.hud-thumb.cards { overflow: visible; border-color: transparent; background: none; }
+.hud-thumb.cards:hover { --card-edge: #dbe6ff; }
+.hud-thumb.cards.selected { --card-edge: var(--gold); box-shadow: none; }
+.hud-thumb.cards.selected > .card { box-shadow: 0 0 0 1.5px var(--gold); }
 .hud-empty {
   grid-column: 1 / -1;
   color: var(--muted);
@@ -1148,7 +1168,7 @@ kbd {
 .list-tabs button[hidden], .tab-off[hidden] { display: none; }
 .list-tabs button:first-child { border-radius: 6px 0 0 6px; }
 .list-tabs button + button { margin-left: -1px; }
-.list-tabs button:last-child, .list-tabs button:has(+ [hidden]) { border-radius: 0 6px 6px 0; }
+.list-tabs button:last-child { border-radius: 0 6px 6px 0; }
 .list-tabs button:hover { background: rgba(var(--fg-rgb), 0.12); }
 .list-tabs button.active {
   background: rgba(var(--accent-rgb), 0.18);
@@ -1853,19 +1873,23 @@ kbd {
   transition: border-color 0.12s ease, transform 0.12s ease, box-shadow 0.12s ease;
 }
 .book-tile { flex-direction: column; overflow: hidden; }
+.book-tile .cards > .card, .book-tile .cards.stacked::before, .book-tile .cards.stacked::after { border-width: 2px; border-radius: 8px; }
 .book-tile:hover, .book-row:hover { border-color: rgba(var(--fg-rgb), 0.35); }
 .book-tile.focus, .book-row.focus {
   border-color: var(--gold);
   box-shadow: 0 0 0 2px var(--gold);
 }
 .book-tile:focus-visible, .book-row:focus-visible { outline: none; }
+/* Pictures lie straight on the page: the card is the tile, so it takes the hover and the gold. */
+.book-tile, .book-tile:hover, .book-tile.focus { border-color: transparent; box-shadow: none; background: none; }
+.book-tile:hover .cards { --card-edge: #dbe6ff; }
+.book-tile.focus .cards { --card-edge: var(--gold); }
+.book-tile.focus .cards > .card { box-shadow: 0 0 0 2px var(--gold); }
+.book-tile :is(.book-name, .book-facts) { padding-inline: 7%; }
 .book-pic {
   position: relative;
   display: block;
   aspect-ratio: 1;
-  border-radius: 9px 9px 0 0;
-  overflow: hidden;
-  background: var(--thumb-bg) center / cover no-repeat;
 }
 .book-pic img,
 .book-shot img {
@@ -1890,7 +1914,7 @@ kbd {
 .book-facts { display: block; padding: 0 0.5rem 0.35rem; color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .book-star { position: absolute; top: 6px; right: 8px; color: var(--gold); text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6); }
 .book-grid.as-list .book-row { height: var(--row); align-items: center; gap: 0.7rem; padding-right: 1.6rem; }
-.book-grid.as-list .book-pic { flex: 0 0 calc(var(--row) - 2px); height: calc(var(--row) - 2px); border-radius: 9px 0 0 9px; }
+.book-grid.as-list .book-pic { flex: 0 0 calc(var(--row) - 2px); height: calc(var(--row) - 2px); }
 .book-row-text { display: flex; flex-direction: column; gap: 0.15rem; min-width: 0; }
 .book-row-text b { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .book-row-line {
@@ -2161,6 +2185,14 @@ kbd {
 .design-palettes { display: grid; grid-template-columns: repeat(auto-fill, minmax(7.2rem, 1fr)); gap: 0.35rem; }
 .design-palettes button, .design-ghost { display: grid; justify-items: center; gap: 0.1rem; padding: 0.3rem 0.2rem; font-size: 0.75rem; }
 .design-icons { display: flex; align-items: center; }
+.design-picks { display: grid; gap: 0.8rem; align-content: start; }
+#hud-build-palettes h3 small { font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--muted); }
+.build-palettes { display: grid; grid-template-columns: repeat(auto-fill, minmax(3.4rem, 1fr)); gap: 0.3rem; max-height: 13rem; overflow-y: auto; }
+.build-palettes button { aspect-ratio: 1; padding: 0; overflow: hidden; }
+.build-palettes button[aria-pressed="true"] { box-shadow: 0 0 0 1px var(--gold) inset, 0 0 0 1px var(--gold); }
+.build-palettes img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.build-send { margin-top: 0.4rem; padding: 0.25rem 0.6rem; font-size: 0.8rem; }
+.build-send:disabled { opacity: 0.5; }
 .design-icons small { padding-left: 0.2rem; color: var(--muted); }
 .design-groups { display: grid; gap: 0.6rem; }
 .design-groups h4 { margin: 0 0 0.3rem; font-size: 0.75rem; font-weight: 500; color: var(--muted); }

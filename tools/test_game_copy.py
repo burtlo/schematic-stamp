@@ -8,7 +8,7 @@ from pathlib import Path
 import nbtlib
 import numpy as np
 
-from game_copy import NAMES, anchor, copy_to_games
+from game_copy import NAMES, anchor, copy_to_games, put_in_games
 from litematic_to_schem import build_schem
 
 
@@ -54,6 +54,16 @@ class GameCopyTests(unittest.TestCase):
         self.assertEqual(self.rows(self.games[1]), ["# names", "rings/a.schem\trings\tportal ring\t1\t0\t1",
                                                   "rings/portal--stone-2.schem\trings\tportal ring 2\t4\t1\t1"])
         self.assertEqual(copy_to_games(self.stamp, self.picture, "Rings", self.games), "rings 2")
+
+    def test_putting_a_stamp_back_keeps_its_file_and_spoken_name(self) -> None:
+        name = "Portal Ring"
+        self.assertEqual(put_in_games(self.stamp, self.picture, name, self.games), {"say": "portal ring", "added": 2})
+        self.assertEqual(put_in_games(self.stamp, self.picture, name, self.games), {"say": "portal ring", "added": 0})
+        build = self.games[1] / "schematics/rings/portal--stone.schem"
+        build.unlink()
+        self.assertEqual(put_in_games(self.stamp, self.picture, name, self.games), {"say": "portal ring", "added": 1})
+        self.assertTrue(build.is_file())
+        self.assertEqual(self.rows(self.games[1]), ["rings/portal--stone.schem\trings\tportal ring\t4\t1\t1"])
 
     def test_a_missing_game_folder_changes_nothing(self) -> None:
         with self.assertRaises(ValueError):

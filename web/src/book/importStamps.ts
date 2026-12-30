@@ -94,6 +94,12 @@ export async function saveSwapped(request: {
   return { id: String(result.id), note };
 }
 
+/** Put a library stamp in the game's schematics folders; returns what to tell. */
+export async function putInGame(category: string, id: string): Promise<string> {
+  const { say, added } = await post("/import/send", JSON.stringify({ category, id }), true);
+  return `${added ? "Now in your game." : "Already in your game."} Say “show me ${say}”.`;
+}
+
 export function mountImport(options: ImportOptions): void {
   const { search, store, known, categories, label, currentCategory } = options;
   const row = document.createElement("div");

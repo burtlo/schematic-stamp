@@ -7,6 +7,7 @@
  */
 import { icon } from "../icons/icons";
 import { mountPhotoButton, type PhotoButton } from "./photos";
+import { cardTile } from "./shapes";
 import type { Stamp } from "./stampBook";
 import { createVirtualGrid, type VirtualGrid } from "./virtualGrid";
 
@@ -31,6 +32,8 @@ export type BookSource = {
   /** A click inside the filter chips (add or remove a block). */
   onFilterClick: (target: HTMLElement) => boolean;
   selectedId: () => string;
+  /** How many palettes the stamp stands for here (1 when each is shown on its own). */
+  palettes: (stamp: Stamp) => number;
   open: (stamp: Stamp) => void;
   isStarred: (id: string) => boolean;
   toggleStar: (id: string) => void;
@@ -333,14 +336,17 @@ export function mountBookView(source: BookSource): BookView {
     const small = BOOK_SIZES[layout][sizes[layout]] <= 100;
     const big = (small ? stamp.thumb : undefined) ?? stamp.previews[0] ?? stamp.thumb ?? "";
     const back = stamp.thumb ? ` style="background-image:url('${esc(stamp.thumb)}')"` : "";
-    const pic = `<span class="book-pic"${back}><img src="${esc(big)}" alt="" decoding="async" draggable="false"></span>`;
+    const palettes = source.palettes(stamp);
+    const card = cardTile(stamp, palettes);
+    const title = esc(stamp.name + (palettes > 1 ? `, ${palettes} palettes` : ""));
+    const pic = `<span class="book-pic ${card.cls}" style="${card.style}"><span class="card"${back}><img src="${esc(big)}" alt="" decoding="async" draggable="false"></span></span>`;
     const star = source.isStarred(stamp.id) ? `<span class="book-star" title="In Favorites">★</span>` : "";
     const facts = [stamp.fit ? stamp.fit.join("×") : stamp.size, stamp.blocks ? `${stamp.blocks} blocks` : ""].filter(Boolean).join(" · ");
     const on = index === focus ? " focus" : "";
     if (layout === "list") {
-      return `<button type="button" class="book-row${on}" data-index="${index}" title="${esc(stamp.name)}">${pic}<span class="book-row-text"><b>${esc(stamp.name)}</b><span class="book-row-line">${esc(source.describe(stamp))}</span><small>${esc(source.label(stamp.category))}${facts ? ` · ${esc(facts)}` : ""}</small></span>${star}</button>`;
+      return `<button type="button" class="book-row${on}" data-index="${index}" title="${title}">${pic}<span class="book-row-text"><b>${esc(stamp.name)}</b><span class="book-row-line">${esc(source.describe(stamp))}</span><small>${esc(source.label(stamp.category))}${facts ? ` · ${esc(facts)}` : ""}</small></span>${star}</button>`;
     }
-    return `<button type="button" class="book-tile${on}" data-index="${index}" title="${esc(stamp.name)}">${pic}<span class="book-name">${esc(stamp.name)}</span><small class="book-facts">${esc(facts)}</small>${star}</button>`;
+    return `<button type="button" class="book-tile${on}" data-index="${index}" title="${title}">${pic}<span class="book-name">${esc(stamp.name)}</span><small class="book-facts">${esc(facts)}</small>${star}</button>`;
   }
 
   /** Mark the stamp in focus among the tiles on screen. */

@@ -27,6 +27,7 @@ import shutil
 from pathlib import Path
 
 from photos import photos_of
+from shapes import shapes
 from stamp_cache import StampCache
 from stamp_origin import OURS, stamp_sources
 
@@ -375,9 +376,11 @@ def write_catalog_json(
     stamps: list[dict],
     sources: dict[str, dict] | None = None,
     stamp_source: dict[str, str] | None = None,
+    shape_of: dict[str, str] | None = None,
 ) -> None:
     """Viewer index; the viewer fetches /library/<category>/<id>/materials.json on select.
-    With sources, each stamp carries "src" (a key of the top-level "sources") for Share mode."""
+    With sources, each stamp carries "src" (a key of the top-level "sources") for Share mode.
+    Stamps that are one build in other blocks carry the same "shape" (tools/shapes.py)."""
     out_path.parent.mkdir(parents=True, exist_ok=True)
     rows = []
     for record in stamps:
@@ -386,6 +389,8 @@ def write_catalog_json(
             row["src"] = stamp_source[record["id"]]
         if photos := photos_of(DEFAULT_LIBRARY / record["category"] / record["id"]):
             row["photos"] = photos
+        if shape_of and record["id"] in shape_of:
+            row["shape"] = shape_of[record["id"]]
         rows.append(row)
     payload: dict = {"categories": categories, "stamps": rows}
     if sources:
@@ -521,7 +526,7 @@ def main() -> None:
         write_catalog_js(guides_dir / "catalog.js", category_names, records, library_base)
         write_lists_html(guides_dir / "lists.html", summary)
         sources, stamp_source = stamp_sources(args.library, records)
-        write_catalog_json(WEB_CATALOG, category_names, records, sources, stamp_source)
+        write_catalog_json(WEB_CATALOG, category_names, records, sources, stamp_source, shapes(args.library, records))
         write_blocks_json(WEB_CATALOG.with_name("blocks.json"), records)
     print(f"Done: {len(records)} stamps. Open {guides_dir / 'index.html'}")
 

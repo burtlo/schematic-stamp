@@ -692,7 +692,7 @@ function mountShortcutsAndExtras(): void {
     { group: "Panels", keys: ["3"], match: ["3"], label: "Fold or open the lists", run: () => foldPanel(".hud-materials") },
     { group: "Panels", keys: ["4"], match: ["4"], label: "Fold or open block info", run: () => foldPanel(".hud-info") },
     { group: "Panels", keys: ["5"], match: ["5"], label: "Open the Design tab: mix blocks in a pattern", run: () => hud?.openListView("design") },
-    { group: "Panels", keys: ["L"], match: ["l"], label: "Next tab: visibility, list, block setup, design", run: () => hud?.toggleListView() },
+    { group: "Panels", keys: ["L"], match: ["l"], label: "Next tab: visibility, design, block setup, list", run: () => hud?.toggleListView() },
     { group: "Look", keys: ["P"], match: ["p"], label: "Pretty: sun shadows, glowing lamps, shiny water and glass", run: () => camera.togglePretty() },
     { group: "Look", keys: ["M"], match: ["m"], label: "Names on the buttons, or just icons", run: () => showNames(!namesShown()) },
     { group: "Look", keys: ["T"], match: ["t"], label: "Switch light / dark mode", run: toggleTheme },

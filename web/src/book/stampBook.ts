@@ -1,5 +1,5 @@
 import { picturesOf, type PhotoInfo } from "./photos";
-import { createCategory, mountImport, reopenAt, saveSwapped, type KeptLayers } from "./importStamps";
+import { createCategory, mountImport, putInGame, reopenAt, saveSwapped, type KeptLayers } from "./importStamps";
 import { ITEM_ICON_DISPLAY, itemSpriteHtml, loadItemAtlas, loadItemSheet, paintItemIcon, type ItemAtlas } from "./itemIcons";
 import { createThumbLoader } from "./thumbLoader";
 import { makeCollapsible } from "../viewer/collapsible";
@@ -30,6 +30,8 @@ import type { StampChanges } from "./saveOffer";
 import { mountSwapPicker, rowSources, type SwapInfo } from "./swapPicker";
 import { blockToolsHtml, mountBlockFilter } from "./blockTools";
 import { mountDesignPanel, type DesignInfo } from "./designPanel";
+import { mountBuildPalettes } from "./buildPalettes";
+import { cardTile, indexShapes, onePerShape, shapeIndex } from "./shapes";
 import { isDialogOpen } from "../viewer/overlays";
 import type { Texture } from "../viewer/texture";
 import { swapMaterials, type SwappedCells, type SwappedRow } from "../viewer/blockSwap";
@@ -114,6 +116,8 @@ export type Stamp = {
   facts?: [string, string][];
   /** The stamp this was saved from, with other solid blocks or only some of its layers. */
   madeFrom?: string;
+  /** The first stamp with this build: stamps that share it are the same build in other blocks. */
+  shape?: string;
   /** Photos from the real game, shown in place of the drawn pictures. */
   photos?: PhotoInfo;
   /** Solid blocks shown as another block right now. */
@@ -158,7 +162,7 @@ export type Catalog = {
 /** Slim index entry as written to catalog.json. */
 export type CatalogEntry = Pick<
   Stamp,
-  "id" | "category" | "name" | "tags" | "size" | "blocks" | "main" | "summary" | "src" | "kinds" | "fit" | "added" | "facts" | "madeFrom" | "photos"
+  "id" | "category" | "name" | "tags" | "size" | "blocks" | "main" | "summary" | "src" | "kinds" | "fit" | "added" | "facts" | "madeFrom" | "shape" | "photos"
 >;
 
 export const PREVIEW_COUNT = 4;
@@ -245,7 +249,7 @@ export function stackText(count: number, size: number): string {
 }
 
 export type ListView = "visibility" | "shopping" | "settings" | "design";
-const LIST_VIEWS: ListView[] = ["visibility", "shopping", "settings", "design"];
+const LIST_VIEWS: ListView[] = ["visibility", "design", "settings", "shopping"];
 
 /** Which kinds of block the 3D view shows, and what to call after changing it. */
 export type BlockVisibility = { filter: BlockFilter; onChange: () => void };
@@ -318,7 +322,7 @@ export type StampHudHandle = {
   back: () => boolean;
   /** Star or unstar the open stamp. */
   toggleStar: () => void;
-  /** Switch the right panel to its next tab: visibility, list, and block setup when the stamp has any. */
+  /** Switch the right panel to its next tab: visibility, design, block setup when the stamp has any, and list. */
   toggleListView: () => void;
   /** The list showing now. */
   listView: () => ListView;
@@ -534,6 +538,9 @@ export function mountStampHud(
     blocks: [],
   };
   const byId = new Map(catalog.stamps.map((stamp) => [stamp.id, stamp]));
+  const shapes = indexShapes(catalog.stamps);
+  /** Favorites and collections were put together stamp by stamp, so there every palette keeps its own place. */
+  const grouped = () => state.tab !== "favorites" && !collectionOf(state.tab);
   let collections: Collection[] = readCollections();
   const collectionOf = (tab: string): Collection | null => {
     const id = collectionIdOf(tab);
@@ -605,7 +612,8 @@ export function mountStampHud(
 
   function visibleStamps(): Stamp[] {
     if (showingCategories()) return [];
-    return sortStamps(filterStamps(catalog.stamps, state.tab, state.search, state.favorites, filterOptions()), state.sort);
+    const stamps = sortStamps(filterStamps(catalog.stamps, state.tab, state.search, state.favorites, filterOptions()), state.sort);
+    return grouped() ? onePerShape(stamps, state.selectedId) : stamps;
   }
 
   function selectedStamp(): Stamp | null {
@@ -657,12 +665,6 @@ export function mountStampHud(
       nav.hidden = true;
       return;
     }
-    const counts: Record<string, number> = {};
-    const firsts: Record<string, Stamp> = {};
-    for (const stamp of catalog.stamps) {
-      counts[stamp.category] = (counts[stamp.category] || 0) + 1;
-      firsts[stamp.category] ??= stamp;
-    }
     const membersOf = (tab: string) => (tab === "favorites" ? state.favorites : collectionOf(tab)?.ids ?? null);
     const tabs = ["favorites", ...collections.map((item) => collectionTab(item.id)), ...catalog.categories].filter(
       (tab) => !q || placeLabel(tab).toLowerCase().includes(q),
@@ -671,8 +673,8 @@ export function mountStampHud(
     nav.innerHTML = tabs
       .map((tab) => {
         const members = membersOf(tab);
-        const count = members ? members.length : counts[tab] || 0;
-        const first = members ? members.map((id) => byId.get(id)).find(Boolean) : firsts[tab];
+        const count = members ? members.length : buildCount(tab);
+        const first = members ? members.map((id) => byId.get(id)).find(Boolean) : stampsIn(tab)[0];
         const mine = !!collectionOf(tab);
         const thumb = first?.thumb
           ? `<img class="hud-cat-thumb" src="${esc(pictureOf(first))}" alt="" loading="lazy" decoding="async">`
@@ -715,6 +717,7 @@ export function mountStampHud(
       const why = state.search.trim() ? `No stamps match “${esc(state.search.trim())}”` : "No stamps here yet. Use Import to add some.";
       return `<p class="hud-empty">${why}</p>`;
     }
+    const many = grouped();
     let html = "";
     for (let i = start; i < end; i++) {
       const stamp = gridStamps[i];
@@ -726,12 +729,16 @@ export function mountStampHud(
         continue;
       }
       if (state.layout === "list") {
-        const detail = rowDetail(stamp);
+        const palettes = many ? shapes.palettesOf(stamp).length : 1;
+        const detail = `${palettes > 1 ? `${palettes} palettes · ` : ""}${rowDetail(stamp)}`;
         const tail = where ? `<span class="hud-row-cat">${esc(label(stamp.category))}</span>` : "";
         html += `<button type="button" class="hud-thumb hud-row${selected}" data-id="${esc(stamp.id)}" title="${esc(stamp.name + where)}"><img ${imgSrc(src)} alt="" decoding="async"><span class="hud-row-text"><span class="hud-row-name">${esc(stamp.name)}${tail}</span><span class="hud-row-detail">${esc(detail)}</span></span></button>`;
         continue;
       }
-      html += `<button type="button" class="hud-thumb${selected}" data-id="${esc(stamp.id)}" title="${esc(stamp.name + where)}" aria-label="${esc(stamp.name)}"><img ${imgSrc(src)} alt="" decoding="async"></button>`;
+      const palettes = many ? shapes.palettesOf(stamp).length : 1;
+      const card = cardTile(stamp, palettes);
+      const also = palettes > 1 ? `, ${palettes} palettes` : "";
+      html += `<button type="button" class="hud-thumb ${card.cls}${selected}" style="${card.style}" data-id="${esc(stamp.id)}" title="${esc(stamp.name + also + where)}" aria-label="${esc(stamp.name + also)}"><span class="card"><img ${imgSrc(src)} alt="" decoding="async"></span></button>`;
     }
     return html;
   }
@@ -806,7 +813,13 @@ export function mountStampHud(
         : state.search.trim() || state.blocks.length ? `${gridStamps.length} found` : String(gridStamps.length);
       grid.setItems(gridStamps.length);
     }
-    const index = state.selectedId ? gridStamps.findIndex((s) => s.id === state.selectedId) : -1;
+    const open = selectedStamp();
+    const index = grouped() ? shapeIndex(gridStamps, open) : gridStamps.findIndex((s) => s.id === state.selectedId);
+    if (open && index >= 0 && gridStamps[index] !== open) {
+      // Another palette of a build already here: it takes that place.
+      gridStamps[index] = open;
+      grid.refresh();
+    }
     if (index >= 0 && state.selectedId !== lastRevealedId) {
       lastRevealedId = state.selectedId;
       grid.reveal(index);
@@ -886,6 +899,7 @@ export function mountStampHud(
     const copies = buildsOf(stamp);
     const total = shownMaterials(stamp).reduce((sum, row) => sum + (row.count || 0), 0);
     meta.textContent = stamp.size ? `Size ${stamp.size} · ${total} items` : `${total} items`;
+    placeDesign();
     const starred = state.favorites.includes(stamp.id);
     star.classList.toggle("active", starred);
     star.setAttribute("aria-pressed", String(starred));
@@ -1150,7 +1164,11 @@ export function mountStampHud(
   function placeDesign(): void {
     const on = currentListView() === "design" && texturable;
     (root.querySelector("#hud-mix") as HTMLElement).hidden = !on;
-    (root.querySelector("#hud-palettes") as HTMLElement).hidden = !on || sharing;
+    const stamp = selectedStamp();
+    const palettes = stamp ? shapes.palettesOf(stamp) : [];
+    showBuildPalettes(stamp, palettes);
+    (root.querySelector("#hud-palettes") as HTMLElement).hidden = !(on || (currentListView() === "design" && palettes.length > 1)) || sharing;
+    (root.querySelector("#hud-palettes .design-picks") as HTMLElement).hidden = !on;
   }
 
   function setListView(view: ListView): void {
@@ -1189,6 +1207,13 @@ export function mountStampHud(
   let packing = false;
   const picked = new Set<string>();
   const libraryPanel = () => root.querySelector(".hud-library") as HTMLElement;
+
+  const buildCounts = new Map<string, number>();
+  /** Different builds in a category, however many palettes each has. */
+  function buildCount(tab: string): number {
+    if (!buildCounts.has(tab)) buildCounts.set(tab, shapes.count(stampsIn(tab)));
+    return buildCounts.get(tab)!;
+  }
 
   const byCategory = new Map<string, Stamp[]>();
   function stampsIn(tab: string): Stamp[] {
@@ -1585,7 +1610,7 @@ export function mountStampHud(
     </aside>
     <aside class="hud-side hud-palettes" id="hud-palettes" aria-label="Palettes" hidden>
       <h2 class="hud-side-head">Palettes</h2>
-      <div class="design-ui design-scroll"></div>
+      <div class="design-ui design-scroll"><section id="hud-build-palettes" aria-label="This build's palettes" hidden></section><div class="design-picks"></div></div>
     </aside>
     <div class="hud-corner" role="group" aria-label="App"></div>
     </div>
@@ -1611,9 +1636,9 @@ export function mountStampHud(
       <div class="hud-lists">
       <div class="list-tabs" role="tablist" aria-label="List">
         <button type="button" role="tab" data-list="visibility">Visibility<span class="tab-off" hidden></span></button>
-        <button type="button" role="tab" data-list="shopping" title="Everything to gather before you build (L switches tabs)">List</button>
-        <button type="button" role="tab" data-list="settings" hidden>Block setup</button>
         <button type="button" role="tab" data-list="design" title="Mix other blocks into one, in a pattern (L switches tabs)">Design</button>
+        <button type="button" role="tab" data-list="settings" hidden>Block setup</button>
+        <button type="button" role="tab" data-list="shopping" title="Everything to gather before you build (L switches tabs)">List</button>
       </div>
       <div class="list-tools" id="hud-list-tools"></div>
       <div class="hud-visibility" id="hud-visibility">
@@ -1657,11 +1682,15 @@ export function mountStampHud(
     onHeld: (from, held) => swapping.held(from, held),
     from: () => ({ visibility: "Visibility", shopping: "List", settings: "Block setup", design: "Design" })[currentListView()],
   });
+  const showBuildPalettes = mountBuildPalettes(root.querySelector("#hud-build-palettes")!, {
+    onPick: pickStamp,
+    onSend: (stamp) => putInGame(stamp.category, stamp.id),
+  });
   const blockFilter = mountBlockFilter(root, "#hud-visible-list, #hud-design-blocks");
   const designPanel = mountDesignPanel({
     blocks: root.querySelector("#hud-design")!,
     mix: root.querySelector("#hud-mix .design-ui")!,
-    palettes: root.querySelector("#hud-palettes .design-ui")!,
+    palettes: root.querySelector("#hud-palettes .design-picks")!,
   }, {
     iconHtml: (id) => pictured(id, itemSpriteHtml(itemAtlas, id)),
     sliceHtml: (id) => itemSpriteHtml(itemAtlas, id),
@@ -1688,13 +1717,13 @@ export function mountStampHud(
   let swapMode = false;
 
   book = mountBookView({
-    stamps: () => (showingCategories() ? sortStamps(catalog.stamps, state.sort) : gridStamps),
+    stamps: () => (showingCategories() ? onePerShape(sortStamps(catalog.stamps, state.sort), state.selectedId) : gridStamps),
     place: () => placeLabel(state.tab),
     places: () => [
-      { tab: "", label: "All stamps", count: catalog.stamps.length },
+      { tab: "", label: "All stamps", count: shapes.count(catalog.stamps) },
       { tab: "favorites", label: "Favorites", count: state.favorites.length },
       ...collections.map((item) => ({ tab: collectionTab(item.id), label: item.name, count: item.ids.length })),
-      ...catalog.categories.map((tab) => ({ tab, label: label(tab), count: stampsIn(tab).length })),
+      ...catalog.categories.map((tab) => ({ tab, label: label(tab), count: buildCount(tab) })),
     ],
     tab: () => state.tab,
     goTo: (tab) => {
@@ -1710,6 +1739,7 @@ export function mountStampHud(
     filtersHtml: blockFilterHtml,
     onFilterClick: onBlockFilterClick,
     selectedId: () => state.selectedId,
+    palettes: (stamp) => (grouped() ? shapes.palettesOf(stamp).length : 1),
     open: (stamp) => {
       if (!gridStamps.some((item) => item.id === stamp.id)) openCategory(stamp.category);
       pickStamp(stamp);
@@ -2003,8 +2033,8 @@ export function mountStampHud(
     },
     selected: selectedStamp,
     pick(stampId) {
-      const stamp = gridStamps.find((item) => item.id === stampId);
-      if (!stamp) return false;
+      const stamp = byId.get(stampId);
+      if (!stamp || (grouped() ? shapeIndex(gridStamps, stamp) < 0 : !gridStamps.includes(stamp))) return false;
       pickStamp(stamp);
       return true;
     },

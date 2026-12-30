@@ -3,6 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
 import { filterStamps, type Stamp } from "../src/book/stampBook";
+import { onePerShape } from "../src/book/shapes";
 
 const web = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const built = ["public/catalog.json", "public/mc-assets/states.json", "public/mc-assets/atlas.png"].every((f) =>
@@ -65,8 +66,8 @@ test("search covers everything at the top and only the open category inside it",
   await page.goto("/");
   const term = "silver";
   const stamps = catalog.stamps as Stamp[];
-  const everywhere = filterStamps(stamps, "", term, []).length;
-  const inside = filterStamps(stamps, "redstone", term, []).length;
+  const everywhere = onePerShape(filterStamps(stamps, "", term, [])).length;
+  const inside = onePerShape(filterStamps(stamps, "redstone", term, [])).length;
   expect(everywhere).toBeGreaterThan(inside);
 
   await page.locator("#hud-search").fill(term);
@@ -1505,4 +1506,36 @@ test("block lists: icons turn into the view's pictures on every tab, and follow 
   await expect(page.locator("#hud-design-blocks .list-picture").first()).toBeVisible();
   await expect(page.locator("#hud-palettes .design-icons .list-picture").first()).toBeVisible();
   expect(errors).toEqual([]);
+});
+
+test("a house in many palettes is one stamp, and Design switches between them", async ({ page }) => {
+  const members = new Map<string, Stamp[]>();
+  for (const stamp of catalog.stamps as Stamp[]) if (stamp.shape) members.set(stamp.shape, [...(members.get(stamp.shape) ?? []), stamp]);
+  const house = [...members.values()].find((all) => all.length > 5);
+  test.skip(!house, "needs a house pack");
+  const [first, , third] = house!;
+  await page.goto(`/#/${third.category}/${third.id}`);
+  const selected = page.locator("#hud-library-grid .hud-thumb.selected");
+  await expect(selected).toHaveAttribute("data-id", third.id);
+  await expect(selected).toHaveClass(/stacked/);
+  await expect(selected).toHaveAttribute("title", new RegExp(`, ${house!.length} palettes`));
+  await expect(page.locator(`#hud-library-grid [data-id="${first.id}"]`)).toHaveCount(0);
+  await expect(page.locator(".list-tabs button")).toHaveText([/^Visibility/, "Design", "Block setup", "List"]);
+  await page.locator('[data-list="design"]').click();
+  await expect(page.locator("[data-build-palette]")).toHaveCount(house!.length);
+  await page.locator(`[data-build-palette="${first.id}"]`).click();
+  await expect(page.locator("#hud-materials-title")).toHaveText(first.name);
+  await expect(selected).toHaveAttribute("data-id", first.id);
+  await expect(page.locator('[data-build-palette][aria-pressed="true"]')).toHaveAttribute("data-build-palette", first.id);
+  expect(page.url()).toContain(first.id);
+
+  // The full-screen book stacks it too, and in both places a stack's picture is as large as any other.
+  const cardShare = (tiles: string) =>
+    page.locator(tiles).evaluateAll((all) => all.map((tile) => (tile.querySelector<HTMLElement>(".card")!.offsetWidth / (tile as HTMLElement).offsetWidth).toFixed(1)));
+  expect(new Set(await cardShare("#hud-library-grid .cards")).size).toBe(1);
+  await page.locator("#hud-book-open").click();
+  const tile = page.locator(".book-tile.focus");
+  await expect(tile).toHaveAttribute("title", `${first.name}, ${house!.length} palettes`);
+  await expect(tile.locator(".cards")).toHaveClass(/stacked/);
+  expect(new Set(await cardShare(".book-tile .cards")).size).toBe(1);
 });
