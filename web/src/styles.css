@@ -400,16 +400,16 @@ input, textarea, .stamp-about {
   font-size: 0.85rem;
 }
 .block-filter:hover { border-color: rgba(var(--fg-rgb), 0.35); }
-:is(#hud-visible-list, #hud-design-blocks) li[hidden] { display: none; }
+:is(#hud-visible-list, #hud-design-blocks, #hud-materials-list) li[hidden] { display: none; }
 /* Gallery: only the blocks, in as many even columns as the panel fits; hidden ones carry a crossed-out eye. */
-:is(#hud-visible-list, #hud-design-blocks).gallery {
+:is(#hud-visible-list, #hud-design-blocks, #hud-materials-list).gallery {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(3.4rem, 1fr));
   align-content: start;
   gap: 0.35rem;
   padding: 2px;
 }
-:is(#hud-visible-list, #hud-design-blocks).gallery li {
+:is(#hud-visible-list, #hud-design-blocks, #hud-materials-list).gallery li {
   position: relative;
   margin: 0;
   padding: 0.2rem;
@@ -418,12 +418,60 @@ input, textarea, .stamp-about {
   border-radius: 8px;
   background: var(--icon-bg);
 }
-:is(#hud-visible-list, #hud-design-blocks).gallery li:hover, :is(#hud-visible-list, #hud-design-blocks).gallery li.hovered { border-color: var(--gold); }
+:is(#hud-visible-list, #hud-design-blocks, #hud-materials-list).gallery li:hover, :is(#hud-visible-list, #hud-design-blocks, #hud-materials-list).gallery li.hovered { border-color: var(--gold); }
 #hud-visible-list.gallery li.off { border-style: dashed; background: transparent; }
-:is(#hud-visible-list, #hud-design-blocks).gallery .item-icon { width: 100% !important; height: 100% !important; max-width: none; max-height: none; min-width: 0; min-height: 0; flex: 1; background-color: transparent; }
+:is(#hud-visible-list, #hud-design-blocks, #hud-materials-list).gallery .item-icon { width: 100% !important; height: 100% !important; max-width: none; max-height: none; min-width: 0; min-height: 0; flex: 1; background-color: transparent; }
 #hud-visible-list.gallery li.off .item-icon { opacity: 0.25; }
 :is(#hud-visible-list, #hud-design-blocks).gallery :is(.count, .item-name), #hud-visible-list.gallery li:not(.off) .eye { display: none; }
 #hud-visible-list.gallery li.off .eye { position: absolute; inset: 0; align-items: center; justify-content: center; margin: 0; color: var(--text); }
+/* The List's pictures carry counts, so they are a little larger; a tick covers what is gathered. */
+.hud-list { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; }
+.hud-list[hidden] { display: none; }
+#hud-materials-list.gallery { grid-template-columns: repeat(auto-fill, minmax(4.4rem, 1fr)); }
+#hud-materials-list.gallery li { flex-direction: column; padding: 0.2rem 0.2rem 1.15rem; }
+#hud-materials-list.gallery .item-icon { width: auto !important; aspect-ratio: 1; }
+#hud-materials-list.gallery :is(.count, .item-name, .swap-undo), #hud-materials-list:not(.gallery) .stack-pill { display: none; }
+#hud-materials-list.gallery li .tick { position: absolute; top: 3px; right: 3px; width: 1.1rem; }
+#hud-materials-list.gallery li:not(.done) .tick { opacity: 0; }
+#hud-materials-list.gallery li:not(.done):hover .tick { opacity: 1; }
+#hud-materials-list.gallery li.done { background: transparent; border-style: dashed; }
+#hud-materials-list.gallery li.done .tick { background: var(--panel); }
+#hud-materials-list.gallery li.done .stack-pill { opacity: 0.55; }
+/* The count in stacks and what is left: dark in both themes, so it reads the same on any tile. */
+.stack-pill {
+  position: absolute;
+  bottom: 3px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+  padding: 0 0.35rem;
+  border-radius: 999px;
+  background: rgba(12, 16, 30, 0.9);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 17px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.stack-pill b { display: inline-flex; align-items: center; gap: 0.1rem; color: #ffd36b; font-weight: 700; }
+.stack-pill i { font-style: normal; opacity: 0.6; }
+#hud-list-sort {
+  flex: 0 0 auto;
+  max-width: 6.5rem;
+  height: var(--hud-btn);
+  padding: 0 0.3rem;
+  border: 1px solid rgba(var(--fg-rgb), 0.15);
+  border-radius: 8px;
+  background: var(--input-bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.85rem;
+}
+#hud-list-sort:hover { border-color: rgba(var(--fg-rgb), 0.35); }
+#hud-list-sort option { color: var(--text); }
 .hud-slices-title { margin-right: auto; }
 /* Y / X / Z: a small segmented switch beside the heading. */
 .hud-slice-axis {
@@ -510,6 +558,8 @@ input, textarea, .stamp-about {
   opacity: 0.55;
 }
 /* The layer the selected block is in, on the axis showing. */
+/* The layer of the block pointed at; solid once that block is selected. */
+.hud-slice.points-block { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold); font-weight: 800; }
 .hud-slice.holds-block, .hud-slice.holds-block:hover {
   background: var(--gold);
   border-color: var(--gold);
@@ -1223,8 +1273,22 @@ kbd {
 .hud-info[hidden] { display: none; }
 .hud-col > .hud-materials:not(.collapsed) { flex: 1 1 0; }
 /* One height for all of a stamp's blocks, so pointing at a row never moves the list above; longer notes scroll. */
-.hud-col > .hud-info:not(.collapsed) { flex: 0 0 9.25rem; max-height: 40%; }
-.hud-col > .hud-info.has-setup:not(.collapsed) { flex-basis: 11rem; }
+.hud-col > .hud-info:not(.collapsed) { flex: 0 0 17rem; max-height: 50%; }
+/* Under pictures: which block is pointed at. Always one line, so nothing moves. */
+.block-name {
+  flex: none;
+  margin: 0.35rem 0 0;
+  padding-top: 0.35rem;
+  border-top: 1px solid var(--line);
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 0.85rem;
+  line-height: 1.3rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.block-name[hidden], .hud-materials.collapsed .block-name { display: none; }
+.block-name b { color: var(--text); font-weight: 600; }
 .hud-info-head, .hud-side-head {
   margin: 0 0 0.35rem;
   font-size: 0.8rem;
@@ -1232,26 +1296,39 @@ kbd {
   text-transform: uppercase;
   color: var(--gold);
 }
-.info-pos {
-  display: flex;
-  gap: 0.9rem;
-  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
-  font-size: 0.85rem;
-  color: var(--muted);
-}
-.info-held { margin-left: auto; pointer-events: auto; color: var(--gold); }
-.info-pos b { color: var(--text); font-weight: 600; }
-/* On the title's line, between it and the fold button. */
-.hud-info > div > .info-pos {
-  position: absolute;
-  top: 0.5rem;
-  left: 4.75rem;
-  right: 3.25rem;
-  height: var(--hud-btn);
+/* Under the block's name: which one it is. */
+.info-pos { margin-top: 0.1rem; color: var(--muted); font-size: 0.85rem; }
+.info-pos span { margin-left: 0.35rem; white-space: nowrap; }
+.info-pos b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+/* On the title's line, beside the fold button. */
+/* Where parts that go fade out, see contentMotion.ts. */
+.info-rows, #hud-settings-list { position: relative; }
+.info-actions { position: absolute; top: 0.5rem; right: 3.25rem; display: flex; align-items: center; gap: 0.4rem; height: var(--hud-btn); }
+.info-held { margin-right: 0.3rem; color: var(--gold); font-size: 0.85rem; }
+.info-actions button {
+  display: inline-flex;
   align-items: center;
-  white-space: nowrap;
-  pointer-events: none;
+  justify-content: center;
+  gap: 0.35rem;
+  height: 28px;
+  padding: 0 0.6rem;
+  border: 1px solid rgba(var(--fg-rgb), 0.2);
+  border-radius: 8px;
+  background: rgba(var(--fg-rgb), 0.06);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
 }
+:root:not([data-names="on"]) .info-actions button { width: var(--hud-btn); padding: 0; }
+:root:not([data-names="on"]) .info-actions button > span { display: none; }
+.info-actions button, .info-choice button { transition: background 0.15s ease, border-color 0.15s ease, transform 0.12s ease; }
+.info-actions button:active:not(:disabled), .info-choice button:active { transform: scale(0.94); }
+@media (prefers-reduced-motion: reduce) { .info-actions button, .info-choice button { transition: none; } }
+.info-actions button:hover:not(:disabled) { border-color: var(--gold); }
+.info-actions button.primary:not(:disabled) { border-color: var(--gold); background: var(--gold); color: rgb(var(--panel-rgb)); }
+.info-actions button:disabled { opacity: 0.45; cursor: default; }
 .info-block {
   display: flex;
   align-items: center;
@@ -1261,22 +1338,45 @@ kbd {
 .info-block .item-icon { width: 36px; height: 36px; }
 /* Drawn by the 3D view, so it needs no tile behind it. */
 .info-block .block-picture { flex: none; background: none; max-width: none; max-height: none; border-radius: 0; image-rendering: auto; }
-.info-block b { display: block; font-size: 1rem; }
-.info-block code {
-  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
-  font-size: 0.7rem;
-  color: var(--muted);
-  word-break: break-all;
+.info-name { font-size: 1rem; }
+/* One row for each setting, two abreast; what is set by hand has a row to itself, in gold, with how to do it. */
+.info-rows { display: grid; grid-template-columns: 1fr 1fr; margin: 0; font-size: 0.85rem; }
+.info-rows > div { display: flex; align-items: baseline; justify-content: space-between; gap: 0.6rem; min-width: 0; padding: 0.25rem 0; border-top: 1px solid rgba(var(--fg-rgb), 0.1); }
+.info-rows > :is(.by-hand, .wide, .alone) { grid-column: 1 / -1; }
+/* A pair shares one unbroken line, with room between the two. */
+.info-rows > .left { padding-right: 0.6rem; }
+.info-rows > .right { padding-left: 0.6rem; }
+.info-rows dt { flex: none; color: var(--muted); }
+.info-rows dd { margin: 0; min-width: 0; color: var(--text); font-weight: 600; text-align: right; overflow-wrap: anywhere; }
+.info-rows .by-hand dd { color: var(--gold); }
+/* A setting that can be changed: its values side by side, the one it has in gold. */
+.info-rows > .set { grid-column: 1 / -1; align-items: center; }
+.info-rows > .set dd { display: flex; align-items: center; gap: 0.5rem; }
+.info-choice { display: inline-flex; }
+.info-choice button, .info-rows select {
+  height: 28px;
+  min-width: 2.2rem;
+  padding: 0 0.6rem;
+  border: 1px solid rgba(var(--fg-rgb), 0.2);
+  background: rgba(var(--fg-rgb), 0.06);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
 }
-#hud-info-body section h3 {
-  margin: 0.5rem 0 0.15rem;
-  font-size: 0.7rem;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--muted);
-}
-#hud-info-body section ul { margin: 0; padding-left: 1.1rem; font-size: 0.85rem; }
-#hud-info-body section li { margin: 0.1rem 0; }
+.info-rows select { border-radius: 8px; background: rgb(var(--panel-rgb)); }
+.info-choice button + button { margin-left: -1px; }
+.info-choice button:first-child { border-radius: 8px 0 0 8px; }
+.info-choice button:last-child { border-radius: 0 8px 8px 0; }
+.info-choice button:hover { background: rgba(var(--fg-rgb), 0.12); }
+.info-choice button[aria-pressed="true"] { position: relative; border-color: var(--gold); background: rgba(var(--accent-rgb), 0.18); color: var(--gold); }
+#hud-info-body > .meta { margin: 0.35rem 0 0; }
+.info-rows .wide { justify-content: flex-start; }
+.info-rows .wide dt { width: 3rem; }
+.info-rows .wide dd { font-weight: 400; text-align: left; }
+.info-rows small { margin-left: 0.5rem; color: var(--muted); font-size: 0.8rem; font-weight: 400; }
 
 /* Under the list tabs: how many to build, then how much is ticked off; labels left, controls right. */
 .list-tools[hidden] { display: none; }
@@ -2067,8 +2167,8 @@ kbd {
 .was { display: block; color: var(--muted); font-size: 12px; line-height: 1.2; }
 .swap-undo { flex: 0 0 auto; margin-left: auto; padding: 0.1rem 0.5rem; }
 #hud-visible-list.gallery .swap-undo { display: none; }
-#hud-visible-list.gallery .swap-icon { position: absolute; right: 2px; bottom: 2px; width: 20px; height: 20px; border-radius: 6px; background: var(--panel); }
-#hud-visible-list.gallery .swap-icon svg { width: 13px; height: 13px; }
+:is(#hud-visible-list, #hud-materials-list).gallery .swap-icon { position: absolute; top: 2px; right: 2px; width: 20px; height: 20px; border-radius: 6px; background: var(--panel); }
+:is(#hud-visible-list, #hud-materials-list).gallery .swap-icon svg { width: 13px; height: 13px; }
 .swap-mode, .swap-undo, .swap-screen button, .hud-save button {
   font: inherit;
   color: var(--text);
@@ -2229,12 +2329,12 @@ kbd {
 #hud-design-blocks li.picked { background: rgba(var(--accent-rgb), 0.18); box-shadow: inset 0 0 0 1px var(--gold); }
 #hud-design-blocks li:focus-visible { outline: 2px solid var(--gold); outline-offset: -2px; }
 .design-mark { margin-left: auto; font-size: 0.75rem; color: var(--gold); }
-#hud-design-blocks.gallery .design-mark { position: absolute; top: 4px; right: 4px; width: 8px; height: 8px; border-radius: 50%; background: var(--gold); overflow: hidden; text-indent: 1rem; }
+#hud-design-blocks.gallery .design-mark { position: absolute; top: 4px; left: 4px; width: 8px; height: 8px; border-radius: 50%; background: var(--gold); overflow: hidden; text-indent: 1rem; }
 .design-swap { flex: 0 0 30px; display: grid; place-items: center; height: 30px; margin-left: auto; padding: 0; }
 .design-ui .design-swap { color: var(--gold); }
 .design-mark + .design-swap { margin-left: 0; }
 /* On a picture the button waits for the mouse, the keyboard or the block being chosen. */
-#hud-design-blocks.gallery .design-swap { position: absolute; right: 2px; bottom: 2px; width: 22px; height: 22px; border-radius: 6px; background: var(--panel); opacity: 0; }
+#hud-design-blocks.gallery .design-swap { position: absolute; top: 2px; right: 2px; width: 22px; height: 22px; border-radius: 6px; background: var(--panel); opacity: 0; }
 #hud-design-blocks.gallery li:is(:hover, .picked, :focus-within) .design-swap { opacity: 1; }
 #hud-design-blocks.gallery .design-swap svg { width: 14px; height: 14px; }
 .design-icons .item-icon, .design-row .item-icon { width: 24px !important; height: 24px !important; min-width: 24px; min-height: 24px; flex: 0 0 24px; }

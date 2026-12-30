@@ -39,26 +39,57 @@ export function stateProps(state: string): { base: string; props: Record<string,
 
 const clicks = (n: number) => (n === 1 ? "right-click once" : `right-click ${n} times`);
 
+/** A setting a builder makes by hand: when it is one, what it says, and how it is done. */
+type HandSetting = { prop: string; made: (base: string, value: string) => boolean; says: (value: string, name: ItemNamer) => string; how?: (value: string) => string };
+
+const HAND_SETTINGS: HandSetting[] = [
+  { prop: "delay", made: (base, value) => base === "repeater" && value !== "1", says: (value) => `Delay ${value} ticks`, how: (value) => `${clicks(Number(value) - 1)} after placing` },
+  { prop: "mode", made: (base, value) => base === "comparator" && value === "subtract", says: () => "Subtract mode", how: () => "right-click once; front torch lit" },
+  { prop: "note", made: (base, value) => base === "note_block" && value !== "0", says: (value) => `Note ${value}`, how: (value) => clicks(Number(value)) },
+  { prop: "inverted", made: (base, value) => base === "daylight_detector" && value === "true", says: () => "Inverted", how: () => "right-click once" },
+  { prop: "open", made: (base, value) => /(_trapdoor|_door|fence_gate)$/.test(base) && value === "true", says: () => "Open" },
+  { prop: "powered", made: (base, value) => base === "lever" && value === "true", says: () => "Switched on" },
+  { prop: "waterlogged", made: (_, value) => value === "true", says: () => "Waterlogged", how: () => "pour a water bucket into it" },
+  { prop: "item", made: (base, value) => /item_frame$/.test(base) && Boolean(value), says: (value, name) => `Shows ${name(value)}` },
+  { prop: "lit", made: (base, value) => /candle/.test(base) && value === "true", says: () => "Lit" },
+  { prop: "lit", made: (base, value) => /campfire$/.test(base) && value === "false", says: () => "Put out" },
+];
+
+const handSettings = (base: string, props: Record<string, string>) => HAND_SETTINGS.filter(({ prop, made }) => props[prop] !== undefined && made(base, props[prop]));
+
 /** Non-default settings a builder must make by hand, each as a short instruction. */
 export function stateSettings(state: string, name: ItemNamer = titleCaseId): string[] {
   const { base, props } = stateProps(state);
-  const out: string[] = [];
-  if (base === "repeater" && props.delay && props.delay !== "1") {
-    const delay = Number(props.delay);
-    out.push(`Delay ${delay} ticks (${clicks(delay - 1)} after placing)`);
-  }
-  if (base === "comparator" && props.mode === "subtract") out.push("Subtract mode (right-click once; front torch lit)");
-  if (base === "note_block" && props.note && props.note !== "0") {
-    out.push(`Note ${props.note} (${clicks(Number(props.note))})`);
-  }
-  if (base === "daylight_detector" && props.inverted === "true") out.push("Inverted (right-click once)");
-  if (/(_trapdoor|_door|fence_gate)$/.test(base) && props.open === "true") out.push("Open");
-  if (base === "lever" && props.powered === "true") out.push("Switched on");
-  if (props.waterlogged === "true") out.push("Waterlogged (pour a water bucket into it)");
-  if (/item_frame$/.test(base) && props.item) out.push(`Shows ${name(props.item)}`);
-  if (/candle/.test(base) && props.lit === "true") out.push("Lit");
-  if (/campfire$/.test(base) && props.lit === "false") out.push("Put out");
-  return out;
+  return handSettings(base, props).map(({ prop, says, how }) => says(props[prop], name) + (how ? ` (${how(props[prop])})` : ""));
+}
+
+/** One setting of a block for the Block panel; `how` is there when it is made by hand, "" when there is nothing to explain. */
+export type BlockDetail = { prop: string; label: string; value: string; how?: string };
+
+/** What the game works out by itself from the blocks around. */
+const AUTOMATIC = /^(north|east|south|west|up|down|in_wall|shape|distance|persistent|attached|occupied|unstable|disarmed|snowy|short|triggered|enabled|bottom)$/;
+const DETAIL_LABELS: Record<string, string> = { half: "Half", type: "Half", axis: "Runs", face: "Fixed to", power: "Power" };
+const DETAIL_VALUES: Record<string, string> = { true: "Yes", false: "No", "axis=x": "East to west", "axis=y": "Up", "axis=z": "North to south", "half=upper": "Top", "half=lower": "Bottom" };
+
+/** A block's settings in words, the ones made by hand first. The game's own workings, like which way a fence joins, are left out. */
+export function blockDetails(state: string, name: ItemNamer = titleCaseId): BlockDetail[] {
+  const { base, props } = stateProps(state);
+  const byHand = new Map(handSettings(base, props).map((setting) => [setting.prop, setting]));
+  const rows = Object.entries(props)
+    .filter(([prop]) => !AUTOMATIC.test(prop) || byHand.has(prop))
+    .map(([prop, value]): BlockDetail => {
+      const label = (prop === "type" && !/_slab$/.test(base) ? "Type" : DETAIL_LABELS[prop]) ?? titleCaseId(prop);
+      const hand = byHand.get(prop);
+      const words = prop === "delay" ? `${value} tick${value === "1" ? "" : "s"}` : prop === "item" ? name(value) : DETAIL_VALUES[`${prop}=${value}`] ?? DETAIL_VALUES[value] ?? titleCaseId(value);
+      return { prop, label, value: words, ...(hand && { how: hand.how?.(value) ?? "" }) };
+    });
+  return rows.sort((a, b) => Number(b.how !== undefined) - Number(a.how !== undefined));
+}
+
+/** The settings of several blocks of one kind at once: "Varies" where they differ. */
+export function sharedDetails(states: string[], name: ItemNamer = titleCaseId): BlockDetail[] {
+  const [first = [], ...others] = states.map((state) => blockDetails(state, name));
+  return first.map((row) => (others.every((rows) => rows.some((other) => other.prop === row.prop && other.value === row.value)) ? row : { prop: row.prop, label: row.label, value: "Varies" }));
 }
 
 /** What a block entity holds, as lines; slots are numbered from 1 as players count them. */
@@ -117,11 +148,13 @@ export function settingsSummary(
   const perPalette = palette.map((state) => blockSettingLabels(state, undefined, name)[0] ?? "");
   const rows = new Map<string, SettingsRow>();
   const add = (label: string, state: string, cell: number) => {
+    // A door's two halves are one door.
+    const count = stateProps(state).props.half === "upper" ? 0 : 1;
     const row = rows.get(label);
     if (row) {
-      row.count++;
+      row.count += count;
       row.cells.push(cell);
-    } else rows.set(label, { label, count: 1, itemId: itemOf(state), cells: [cell] });
+    } else rows.set(label, { label, count, itemId: itemOf(state), cells: [cell] });
   };
   blocks.forEach((index, cell) => {
     if (perPalette[index]) add(perPalette[index], palette[index], cell);

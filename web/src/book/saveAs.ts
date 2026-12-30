@@ -145,7 +145,7 @@ export function mountSaveAs({ root, row, undo: undoButton, save: saveButton }: S
     undoButton.disabled = busy || !changed;
     saveButton.disabled = busy || !changed || Boolean(problem);
     undoButton.title = changed ? "Undo all: show the stamp as built, with every layer" : "Undo all: nothing has changed";
-    saveButton.title = problem ? `Save as: ${problem}` : changed ? "Save as: keep this version as a stamp of its own" : "Save as: swap or texture a block or hide a layer first";
+    saveButton.title = problem ? `Save as: ${problem}` : changed ? "Save as: keep this version as a stamp of its own" : "Save as: swap, texture or set a block, or hide a layer first";
   }
 
   function showSaved(shown: boolean): void {

@@ -6,10 +6,10 @@
  * The same soft-landing curve as the character editor's panels.
  */
 
-const EASE = "cubic-bezier(0.16, 1, 0.3, 1)";
+export const EASE = "cubic-bezier(0.16, 1, 0.3, 1)";
 export const PANEL_MS = 300;
 
-const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+export const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 type Size = { height: number; opacity?: number; squash?: boolean };
 

@@ -115,7 +115,8 @@ class SwapBlocks:
             raise ValueError(f"{to} is not a block to build with.")
         same = self.same_family(old, base)
         for key, value in props.items():
-            if value not in family.props.get(key, []) and not (same and had.get(key) == value):
+            water = key == "waterlogged" and key in had and value in ("true", "false")  # not drawn, so no family lists it
+            if value not in family.props.get(key, []) and not (same and (water or had.get(key) == value)):
                 raise ValueError(f"{to} is not a state of that block.")
         if not swappable(source):
             raise ValueError(f"{source} cannot be swapped.")
@@ -247,10 +248,14 @@ def state_text(base: str, props: dict[str, str]) -> str:
     return f"{base}[{','.join(f'{key}={props[key]}' for key in sorted(props))}]" if props else base
 
 
+# What a player changes in place, as web/src/viewer/blockSet.ts offers it.
+SET_BY_HAND = ("open", "delay", "mode", "powered", "inverted", "note", "lit", "waterlogged")
+
+
 def stays_working(blocks: SwapBlocks, source: str, to: str, beside_piston: bool) -> bool:
     """Whether a circuit surely behaves the same after this swap, so that its tests still describe it."""
-    old, new = parse_state(source)[0], parse_state(to)[0]
-    if beside_piston:
+    (old, had), (new, props) = parse_state(source), parse_state(to)
+    if beside_piston or any(key in had and key in props and had[key] != props[key] for key in SET_BY_HAND):
         return False
     shape = blocks.shape(old)
     return shape in LOOKS_ONLY and shape == blocks.shape(new) and (shape == "solid" or blocks.same_family(old, new))

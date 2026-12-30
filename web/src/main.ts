@@ -4,8 +4,9 @@
 import * as THREE from "three";
 import { hydrateCatalog, mountStampHud, shownMaterials, type ListRowHover, type ListView, type Stamp } from "./book/stampBook";
 import type { StampChanges } from "./book/saveOffer";
-import { blockSettingLabels, contentsLines, settingsSummary, stateSettings, titleCaseId } from "./schem/blockSettings";
-import { itemIdFromState } from "./schem/itemId";
+import { alike, changeable, changeSetting, countBlocks, mergeCells, sameChanges, settingCells, settingWords, type SettingChanges } from "./viewer/blockSet";
+import { blockSettingLabels, contentsLines, settingsSummary, sharedDetails, titleCaseId } from "./schem/blockSettings";
+import { itemIdFromState, parseState } from "./schem/itemId";
 import { baseName, type McAssets } from "./schem/meshBuild";
 import { idxXyz, type SchematicVolume } from "./schem/parseSchem";
 import { voxelWorldOrigin } from "./viewer/blockBounds";
@@ -49,10 +50,11 @@ import {
   type SwapCatalog,
   type SwapChoice,
   type SwapSource,
+  type SwappedCells,
 } from "./viewer/blockSwap";
 import { isFlat, mixable, otherShapes, palettesFor, type Texture, type TextureChoice } from "./viewer/texture";
 import { mountSlicesPanel } from "./viewer/slicesPanel";
-import { icon } from "./icons/icons";
+import { icon, type IconName } from "./icons/icons";
 import { installHotkeys, type Hotkey } from "./viewer/hotkeys";
 import { closeOpenDialog, mountAbout, mountHotkeyHelp } from "./viewer/overlays";
 import { namesShown, restoreNames, showNames } from "./viewer/buttonNames";
@@ -77,9 +79,10 @@ const redstoneLabels = createRedstoneLabels(ctx.scene, localStorage.getItem(NUMB
 const PRETTY_KEY = "schematic-stamp-pretty";
 const view = createPrettyView(ctx.renderer, ctx.scene, ctx.camera, ctx.controls.target);
 /** Side of the picture in the Block panel. */
-const BLOCK_PICTURE = 84;
+const BLOCK_PICTURE = 60;
 const blockPictures = createBlockPictures(ctx.renderer, () => assetsReady);
 const listPictures = createListPictures(hudRoot, blockPictures, () => assetsReady?.assets ?? null);
+let listView: ListView = "visibility";
 const camera = mountCameraToolbar(cameraRoot, ctx.camera, ctx.controls, {
   prettyOn: localStorage.getItem(PRETTY_KEY) === "on",
   onPrettyToggle(on) {
@@ -99,11 +102,12 @@ const camera = mountCameraToolbar(cameraRoot, ctx.camera, ctx.controls, {
     localStorage.setItem(RULERS_KEY, on ? "on" : "off");
   },
 });
+/** Blue boxes on the blocks with water in them, while that tab is open: the water itself is not drawn. */
+const waterOutline = createMarkOutline(ctx.scene, ctx.renderer, 0x3f8cff, 1, 9);
 const hoverOutline = createHoverOutline(ctx.scene, ctx.renderer);
 const markOutline = createMarkOutline(ctx.scene, ctx.renderer);
 /** Amber boxes on every block that needs a hand setting, while the Block setup tab is open. */
 const settingsOutline = createMarkOutline(ctx.scene, ctx.renderer, 0xffb347, 0.7, 9);
-let listView: ListView = "visibility";
 /** The block clicked in the view: it stays outlined and described, whatever the pointer passes over, until let go. */
 let heldBlock: { x: number; y: number; z: number } | null = null;
 bindSceneTheme(ctx.scene, ctx.ground);
@@ -136,6 +140,13 @@ const ownSwaps = new Map<string, SwapChoice>();
 /** Textures made in one stamp, kept while the page is open. */
 const ownTextures = new Map<string, TextureChoice>();
 let textures: TextureChoice = {};
+/** Blocks set differently in one stamp, like a gate closed, once an edit was kept; there while the page is open. */
+const ownSettings = new Map<string, SettingChanges>();
+/** The open stamp with its swaps made but every block set as it was. */
+let built: SchematicVolume | null = null;
+/** While the Block panel is being edited: the values picked, last one last, and whether they are for every block like the
+ *  selected one. They are drawn at once, but count as changes only when kept. */
+let edit: { set: Record<string, string>; all: boolean } | null = null;
 let textureRaf = 0;
 let preference = readPreference();
 let swapRun = 0;
@@ -168,6 +179,7 @@ if (import.meta.env.DEV) {
           : null,
         swaps: Object.fromEntries(Object.entries(swaps).map(([from, swap]) => [from, swap.to])),
         textures,
+        settings: savedCells().flatMap(({ to, cells }) => cells.map((cell) => [cell, to])),
         rulers: rulers.enabled(),
         pretty: isPretty(),
         hiddenBlocks: loaded ? [...new Set(loaded.volume.palette.filter((_, i) => hiddenPalette[i]).map(itemIdFromState))] : [],
@@ -217,16 +229,39 @@ function stampChanges(): StampChanges | null {
   if (!loaded || !state || !stamp || stamp.id !== viewingId) return null;
   const layers = layersToSave(state);
   const empty = emptyStates();
+  const set = shownSettings();
   return {
     stampId: stamp.id,
     stampName: stamp.name,
     swappedTo: sources.flatMap(({ id }) => (swaps[id] && swaps[id].to !== id ? swapBlocks.blocks.get(swaps[id].to)?.name ?? [] : [])),
     textured: sources.flatMap(({ id }) => (textures[id] ? swapBlocks.blocks.get(id)?.name ?? titleCaseId(id) : [])),
-    testsLost: stamp.category === "redstone" && changesCircuit(sources, swaps, swapBlocks, textures),
+    settings: { count: set.reduce((sum, { cells }) => sum + countBlocks(loaded!.volume, cells), 0), words: built ? settingWords(set, built, (state) => itemName(itemIdFromState(state))) : [] },
+    testsLost: stamp.category === "redstone" && (set.length > 0 || changesCircuit(sources, swaps, swapBlocks, textures)),
     layers: layers && `${layers.axis.toUpperCase()} ${layerRanges(layers.shown)}`,
     layersHoldBlocks: !layers || layersHoldBlocks(state, loaded.volume, (block) => empty.has(block) || empty.has(baseName(block))),
     kindsHidden: hiddenPalette.includes(true),
   };
+}
+
+const keptSettings = (id: string): SettingChanges => ownSettings.get(id) ?? new Map();
+
+/** The kept changes with the running edit on top. */
+function draftSettings(id: string): SettingChanges {
+  const kept = keptSettings(id);
+  if (!edit || !heldBlock || !loaded || !built || id !== viewingId) return kept;
+  const cell = idxXyz(heldBlock.x, heldBlock.y, heldBlock.z, built.width, built.length);
+  const cells = edit.all ? alike(loaded.original, cell) : [cell];
+  return Object.entries(edit.set).reduce((changes, [prop, value]) => changeSetting(built!, changes, cells, prop, value), kept);
+}
+
+const editChanges = () => edit !== null && !sameChanges(keptSettings(viewingId), draftSettings(viewingId));
+
+/** The open stamp's cells whose block is set differently, for good. */
+const shownSettings = () => (built ? settingCells(built, keptSettings(viewingId)) : []);
+
+/** Every cell that differs from the open stamp's file, by what is there now. */
+function savedCells(): SwappedCells[] {
+  return loaded ? mergeCells(swapCells(loaded.original, sources, swaps, swapBlocks, ownTextures.get(viewingId)), shownSettings()) : [];
 }
 
 /** Save the open stamp as shown, without its hidden layers when `cut`, as a new stamp and open it. */
@@ -254,14 +289,15 @@ function showEverything(): void {
 }
 
 /** Work out a stamp's blocks and return the build to draw, with any swaps made and their models read. */
-async function withSwaps(stamp: Stamp, original: SchematicVolume, assets: McAssets): Promise<{ sources: SwapSource[]; swaps: SwapChoice; textures: TextureChoice; volume: SchematicVolume }> {
+async function withSwaps(stamp: Stamp, original: SchematicVolume, assets: McAssets): Promise<{ sources: SwapSource[]; swaps: SwapChoice; textures: TextureChoice; built: SchematicVolume; volume: SchematicVolume }> {
   const solid = (id: string) => (stamp.madeFrom ? swapBlocks.blocks.get(id)?.solid : swapBlocks.blocks.get(id)?.plain) === true;
   const found = swapSources(original, solid, new Set(assets.empty));
   const choice = chooseSwaps(original, found, ownSwaps.get(stamp.id) ?? {}, preference.block, stamp);
   const mixed = ownTextures.get(stamp.id) ?? {};
-  const volume = swapVolume(original, swapCells(original, found, choice, swapBlocks, mixed), swapBlocks);
+  const swapped = swapVolume(original, swapCells(original, found, choice, swapBlocks, mixed), swapBlocks);
+  const volume = swapVolume(swapped, settingCells(swapped, draftSettings(stamp.id)), swapBlocks);
   await loadModels(assets, volume.palette);
-  return { sources: found, swaps: choice, textures: mixed, volume };
+  return { sources: found, swaps: choice, textures: mixed, built: swapped, volume };
 }
 
 /** Tell the right panel what the open stamp is made of now. */
@@ -332,10 +368,29 @@ async function applySwaps(): Promise<void> {
   const run = ++swapRun;
   const next = await withSwaps(stamp, target.original, assetsReady.assets);
   if (run !== swapRun || loaded !== target) return;
-  ({ sources, swaps, textures } = next);
+  ({ sources, swaps, textures, built } = next);
   target.volume = next.volume;
   showLists(stamp);
+  showSettingsOutline();
   onBlocksChanged();
+}
+
+/** Try the selected block, or every one like it, set another way. */
+function pickSetting(prop: string, value: string): void {
+  if (!edit) return;
+  const { [prop]: _, ...others } = edit.set;
+  edit.set = { ...others, [prop]: value };
+  void applySwaps();
+}
+
+/** Stop editing, keeping what was picked or going back to how it was. */
+function endEdit(keep: boolean): void {
+  if (!edit) return;
+  const changed = editChanges();
+  if (changed && keep) ownSettings.set(viewingId, draftSettings(viewingId));
+  edit = null;
+  if (changed) void applySwaps();
+  clearHover();
 }
 
 /** Show one of the open stamp's blocks as another. A solid one in place of the main solid block becomes the preferred block. */
@@ -383,6 +438,9 @@ function resetSwaps(): void {
   if (!stamp) return;
   ownSwaps.delete(stamp.id);
   ownTextures.delete(stamp.id);
+  ownSettings.delete(stamp.id);
+  edit = null;
+  clearHover();
   if (takesPreference(stamp)) {
     preference = { ...preference, block: null };
     writePreference(preference);
@@ -442,42 +500,74 @@ const escHtml = (text: string) =>
   text.replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch]!);
 
 /**
- * Block info panel contents, always in the same order: position, block, settings, contents, notes,
- * then any other blocks of the hovered list row.
+ * What the Block panel says about these blocks of one kind: where it is, its settings (made by hand first, each with how),
+ * what it holds and any notes. Several, from a row of the list, share one description and no position.
  */
-/** What the Block panel says about one block; `count` above 1 means a list row outlined that many, so no single position is shown. */
-function blockInfoHtml(x: number, y: number, z: number, count = 1): string {
+function blockInfoHtml(cells: number[]): string {
   if (!loaded) return "";
   const { width, length, palette, blocks, contents } = loaded.volume;
-  const cell = idxXyz(x, y, z, width, length);
+  const [cell] = cells;
+  const one = cells.length === 1;
+  const [x, y, z] = cellXyz(cell, width, length);
   const state = palette[blocks[cell]];
   const itemId = itemIdFromState(state);
-  const settings = stateSettings(state, itemName);
-  const held = contentsLines(contents?.get(cell), itemName);
-  const notes = (hud?.selected()?.blockNotes ?? []).filter((n) => n.x === x && n.y === y && n.z === z).map((n) => n.note);
-  const list = (title: string, lines: string[]) =>
-    lines.length ? `<section><h3>${title}</h3><ul>${lines.map((l) => `<li>${escHtml(l)}</li>`).join("")}</ul></section>` : "";
-  const where =
-    count > 1
-      ? `<span><b>${count}</b> outlined in this build</span>`
-      : `<span>X <b>${x}</b></span><span>Y <b>${y}</b></span><span>Z <b>${z}</b></span>${heldBlock ? `<span class="info-held" title="Right-click, or click empty space, to let go">Selected</span>` : ""}`;
+  const details = sharedDetails([...new Set(cells.map((at) => blocks[at]))].map((index) => palette[index]), itemName);
+  const held = contentsLines(contents?.get(cell), itemName).map((line) => line.replace(/^Holds /, ""));
+  const notes = one ? (hud?.selected()?.blockNotes ?? []).filter((n) => n.x === x && n.y === y && n.z === z).map((n) => n.note) : [];
+  // Only a block on offer can be placed again when saving. Its settings are told until the selected block is edited.
+  const choices = one && swapBlocks.complete && swapBlocks.familyOf.has(baseName(state)) ? changeable(state) : [];
+  const { props } = parseState(state);
+  const controls = heldBlock && edit ? choices : [];
+  const changed = controls.length > 0 && editChanges();
+  const before = { ...(built && parseState(built.palette[built.blocks[cell]]).props), ...keptSettings(viewingId).get(cell) };
+  const others = controls.length ? countBlocks(loaded.original, alike(loaded.original, cell)) : 1;
+  const pick = (kind: string, items: { value: string; text: string }[], chosen: string, label: string) =>
+    items.length > 5
+      ? `<select data-${kind} data-key="pick:${escHtml(label)}" aria-label="${escHtml(label)}">${items.map(({ value, text }) => `<option value="${value}"${value === chosen ? " selected" : ""}>${text}</option>`).join("")}</select>`
+      : `<span class="info-choice" data-key="pick:${escHtml(label)}" role="group" aria-label="${escHtml(label)}">${items.map(({ value, text }) => `<button type="button" data-${kind}="${value}" data-key="${escHtml(label)}:${value}" aria-pressed="${value === chosen}">${escHtml(text)}</button>`).join("")}</span>`;
+  const control = ({ prop, label, options }: (typeof choices)[number]) => {
+    const was = before[prop] === props[prop] ? "" : options.find(({ value }) => value === before[prop])?.text;
+    return `<div class="set" data-prop="${prop}" data-key="row:${prop}"><dt>${escHtml(label)}</dt><dd>${was ? `<small data-key="was:${prop}">was ${escHtml(was)}</small>` : ""}${pick("set", options, props[prop], label)}</dd></div>`;
+  };
+  const row = (key: string, label: string, value: string, kind = "", how = "") => `<div class="${kind}" data-key="row:${escHtml(key)}"><dt>${escHtml(label)}</dt><dd data-key="value:${escHtml(key)}">${escHtml(value)}${how ? `<small>${escHtml(how)}</small>` : ""}</dd></div>`;
+  const where = one
+    ? `at <span>X <b>${x}</b></span> <span>Y <b>${y}</b></span> <span>Z <b>${z}</b></span>`
+    : `<b>${cells.length}</b> set like this`;
+  const action = (act: string, image: IconName, name: string, title: string, more = "") =>
+    `<button type="button" data-act="${act}" data-key="act:${act}" aria-label="${name}" title="${name}: ${title}"${more}>${icon(image)}<span>${name}</span></button>`;
+  const actions = controls.length
+    ? action("discard", "close", "Discard", "leave everything as it was (Esc)") +
+      action("keep", "check", "Keep", "hold on to these changes in this build. Save as, above, then makes a stamp of them.", ` class="primary"${changed ? "" : " disabled"}`)
+    : `<span class="info-held" data-key="act:held" title="Right-click, or click empty space, to let go">Selected</span>${choices.length ? action("edit", "pencil", "Edit", "change how this block is set") : ""}`;
+  // The short settings pair up; one left over takes the whole line.
+  const told = details.filter(({ prop }) => !controls.some((choice) => choice.prop === prop));
+  const short = told.filter(({ how }) => how === undefined);
+  const place = (i: number) => (i % 2 ? "right" : i === short.length - 1 ? "alone" : "left");
   return (
-    `<div class="info-pos">${where}</div>` +
-    `<div class="info-block"><canvas class="item-icon" data-item-icon="${escHtml(itemId)}" data-block-state="${escHtml(state)}" width="${ITEM_ICON_DISPLAY}" height="${ITEM_ICON_DISPLAY}"></canvas><div><b>${escHtml(itemName(itemId))}</b><code>${escHtml(state.replace(/^minecraft:/, ""))}</code></div></div>` +
-    list("Setup", settings) +
-    list("Holds", held) +
-    list("Notes", notes)
+    (one && heldBlock ? `<div class="info-actions" data-motion="actions">${actions}</div>` : "") +
+    `<div class="info-block"><canvas class="item-icon" data-item-icon="${escHtml(itemId)}" data-block-state="${escHtml(state)}" width="${ITEM_ICON_DISPLAY}" height="${ITEM_ICON_DISPLAY}"></canvas><div><b class="info-name" title="${escHtml(state.replace(/^minecraft:/, ""))}">${escHtml(itemName(itemId))}</b><div class="info-pos">${where}</div></div></div>` +
+    `<dl class="info-rows" data-motion="rows">${[
+      others > 1 ? `<div class="set" data-key="row:scope"><dt>Change</dt><dd>${pick("scope", [{ value: "one", text: "This one" }, { value: "all", text: `All ${others} like it` }], edit?.all ? "all" : "one", "What to change")}</dd></div>` : "",
+      ...controls.map(control),
+      ...told.map((detail) => row(detail.prop, detail.label, detail.value, detail.how === undefined ? place(short.indexOf(detail)) : "by-hand", detail.how)),
+      ...held.map((line, i) => row(`holds${i}`, "Holds", line, "wide by-hand")),
+      ...notes.map((note, i) => row(`note${i}`, "Note", note, "wide")),
+    ].join("")}</dl>` +
+    (choices.length && !heldBlock ? `<p class="meta">Click this block to edit how it is set.</p>` : "")
   );
 }
 
-function showInfo(html: string): void {
-  hud?.showBlockInfo(html);
+function showInfo(cells: number[]): void {
+  if (!loaded) return;
+  const { palette, blocks } = loaded.volume;
+  const name = itemName(itemIdFromState(palette[blocks[cells[0]]]));
+  hud?.showBlockInfo(blockInfoHtml(cells), name, heldBlock !== null, `${viewingId}:${cells.join()}`);
   paintBlockPicture();
 }
 
-/** Draw the block described as the 3D view draws it; without a model for it, the game's icon stays. */
+/** Draw the block described as the 3D view draws it, while its panel shows; without a model for it, the game's icon stays. */
 function paintBlockPicture(): void {
-  const canvas = document.querySelector<HTMLCanvasElement>("#hud-info-body [data-block-state]");
+  const canvas = listView === "settings" ? document.querySelector<HTMLCanvasElement>("#hud-info-body [data-block-state]") : null;
   if (!canvas) return;
   const pixels = Math.round(BLOCK_PICTURE * Math.min(2, window.devicePixelRatio || 1));
   if (blockPictures.paint(canvas, canvas.dataset.blockState!, pixels)) {
@@ -503,28 +593,35 @@ function rowCells(row: ListRowHover): number[] {
 
 function showSettingsOutline(): void {
   const rows = listView === "settings" && loaded ? hud?.selected()?.settings ?? [] : [];
-  const cells = rows.flatMap((row) => row.cells);
-  settingsOutline.set(cells, loaded?.volume ?? null, assetsReady?.assets ?? null, loaded?.mesh ?? null);
+  const wet = (loaded?.volume.palette ?? []).map((state) => parseState(state).props.waterlogged === "true");
+  const cells = new Set(rows.flatMap((row) => row.cells));
+  const water = [...cells].filter((cell) => wet[loaded!.volume.blocks[cell]]);
+  for (const cell of water) cells.delete(cell);
+  const mark = (outline: typeof settingsOutline, marked: number[]) => outline.set(marked, loaded?.volume ?? null, assetsReady?.assets ?? null, loaded?.mesh ?? null);
+  mark(settingsOutline, [...cells]);
+  mark(waterOutline, water);
 }
 
 function onListView(view: ListView): void {
+  if (view !== "settings") endEdit(false);
   listView = view;
   showSettingsOutline();
+  paintBlockPicture();
 }
 
 function onRowHover(row: ListRowHover | null): void {
   const cells = row ? rowCells(row) : [];
   markOutline.set(cells, loaded?.volume ?? null, assetsReady?.assets ?? null, loaded?.mesh ?? null);
   if (!cells.length || !loaded || heldBlock) return;
-  const { width, length } = loaded.volume;
-  showInfo(blockInfoHtml(...cellXyz(cells[0], width, length), cells.length));
+  showInfo(cells);
 }
 
 /** Select a block, or none. Its layers are marked, and zooming in brings it to the middle. */
 function holdBlock(block: { x: number; y: number; z: number } | null): void {
+  if (block?.x !== heldBlock?.x || block?.y !== heldBlock?.y || block?.z !== heldBlock?.z) endEdit(false);
   if (heldBlock && !block) hud?.showBlockInfo("");
   heldBlock = block;
-  slices?.mark(block);
+  slices?.mark(block, true);
   if (!block || !loaded) return camera.setFocus(null);
   const [x, y, z] = voxelWorldOrigin(block.x, block.y, block.z, loaded.mesh);
   camera.setFocus(new THREE.Vector3(x + 0.5, y + 0.5, z + 0.5));
@@ -540,6 +637,7 @@ function clearHover(): void {
     holdBlock(null);
   }
   hud?.highlightMaterial(null);
+  slices?.mark(null, false);
   hoverOutline.set(null, null, null);
 }
 
@@ -549,7 +647,8 @@ function showBlock(hit: VoxelHit): void {
   const held = loaded.volume.contents?.get(idxXyz(hit.x, hit.y, hit.z, loaded.volume.width, loaded.volume.length));
   hud.highlightMaterial(itemIdFromState(hit.state), blockSettingLabels(hit.state, held, itemName));
   hoverOutline.set(hit, assetsReady?.assets ?? null, loaded.mesh, heldBlock !== null);
-  showInfo(blockInfoHtml(hit.x, hit.y, hit.z));
+  slices?.mark(hit, heldBlock !== null);
+  showInfo([idxXyz(hit.x, hit.y, hit.z, loaded.volume.width, loaded.volume.length)]);
 }
 
 /** The block under the pointer, or null. */
@@ -587,7 +686,11 @@ function onViewClick(event: PointerEvent, button: "main" | "second"): void {
   const hit = blockAt(event);
   const next = button === "main" ? hit : null;
   if (!next && !heldBlock) return;
+  if (editChanges()) return askToFinish();
+  // Editing goes on with the next block that has something to set.
+  const editing = edit !== null && next && hit && changeable(hit.state).length > 0;
   holdBlock(next);
+  if (editing) edit ??= { set: {}, all: false };
   if (hit) showBlock(hit);
   else clearHover();
   if (next && listView === "design" && loaded) {
@@ -596,7 +699,14 @@ function onViewClick(event: PointerEvent, button: "main" | "second"): void {
   }
 }
 
+/** Another block was clicked with changes neither kept nor discarded: point at the two buttons instead of losing them. */
+function askToFinish(): void {
+  if (document.querySelector(".hud-info.collapsed")) foldPanel(".hud-info");
+  document.querySelector(".info-actions")?.animate([{ scale: 1 }, { scale: 1.12 }, { scale: 1 }], { duration: 250, iterations: 2 });
+}
+
 function letGo(): void {
+  if (edit) return endEdit(false);
   if (!heldBlock) return;
   holdBlock(null);
   clearHover();
@@ -622,12 +732,13 @@ async function viewStamp(stamp: Stamp): Promise<void> {
     holdBlock(null);
     clearHover();
     loaded = next;
-    ({ sources, swaps, textures } = drawn!);
+    ({ sources, swaps, textures, built } = drawn!);
     hiddenPalette = hiddenStates(next.volume.palette, blockFilter);
     if (initial !== assetsReady) void refreshAppearance().catch(console.warn);
     viewingId = stamp.id;
     markOutline.set([], null, null, null);
     settingsOutline.set([], null, null, null);
+    waterOutline.set([], null, null, null);
     hud?.showBlockInfo("");
     showLists(stamp);
     slices?.setVolume(next.volume);
@@ -660,7 +771,7 @@ async function viewStamp(stamp: Stamp): Promise<void> {
 
 /** Click a panel's fold button, by panel selector. */
 function foldPanel(selector: string): void {
-  document.querySelector<HTMLButtonElement>(`${selector} .panel-fold`)?.click();
+  document.querySelector<HTMLButtonElement>(`${selector}:not([hidden]) .panel-fold`)?.click();
 }
 
 /** Theme, hotkey help and credits buttons in the bottom left corner, and every keyboard shortcut. */
@@ -690,7 +801,7 @@ function mountShortcutsAndExtras(): void {
     { group: "Panels", keys: ["1"], match: ["1"], label: "Fold or open stamps", run: () => foldPanel(".hud-library") },
     { group: "Panels", keys: ["2"], match: ["2"], label: "Open the Visibility tab: layers and blocks", run: () => hud?.openListView("visibility") },
     { group: "Panels", keys: ["3"], match: ["3"], label: "Fold or open the lists", run: () => foldPanel(".hud-materials") },
-    { group: "Panels", keys: ["4"], match: ["4"], label: "Fold or open block info", run: () => foldPanel(".hud-info") },
+    { group: "Panels", keys: ["4"], match: ["4"], label: "Fold or open the block panel, in Block setup", run: () => foldPanel(".hud-info") },
     { group: "Panels", keys: ["5"], match: ["5"], label: "Open the Design tab: mix blocks in a pattern", run: () => hud?.openListView("design") },
     { group: "Panels", keys: ["L"], match: ["l"], label: "Next tab: visibility, design, block setup, list", run: () => hud?.toggleListView() },
     { group: "Look", keys: ["P"], match: ["p"], label: "Pretty: sun shadows, glowing lamps, shiny water and glass", run: () => camera.togglePretty() },
@@ -698,7 +809,7 @@ function mountShortcutsAndExtras(): void {
     { group: "Look", keys: ["T"], match: ["t"], label: "Switch light / dark mode", run: toggleTheme },
     { group: "Look", keys: ["?"], match: ["?"], label: "Show these shortcuts", run: () => help.toggle() },
     { group: "Look", keys: ["I"], match: ["i"], label: "About & credits", run: () => about.toggle() },
-    { group: "Look", keys: ["Esc"], match: ["Escape"], label: "Close this panel, leave the search box, or let go of the selected block", run: () => closeOpenDialog() || letGo() },
+    { group: "Look", keys: ["Esc"], match: ["Escape"], label: "Close this panel, leave the search box, discard an edit, or let go of the selected block", run: () => closeOpenDialog() || letGo() },
   ];
   const help = mountHotkeyHelp(bindings);
   const about = mountAbout();
@@ -745,10 +856,30 @@ async function main(): Promise<void> {
     onRowHover,
     onListView,
     { filter: blockFilter, onChange: onBlocksChanged },
-    { pick: pickSwap, held: holdSwap, texture: setTexture, cells: () => (loaded ? swapCells(loaded.original, sources, swaps, swapBlocks, ownTextures.get(viewingId)) : []) },
+    { pick: pickSwap, held: holdSwap, texture: setTexture, cells: savedCells },
     { onSave: saveShown, onUndo: undoChanges },
     listPictures.html,
   );
+  const infoBody = hudRoot.querySelector<HTMLElement>("#hud-info-body")!;
+  infoBody.addEventListener("click", (event) => {
+    const button = (event.target as HTMLElement).closest<HTMLButtonElement>("button");
+    const prop = button?.closest<HTMLElement>("[data-prop]")?.dataset.prop;
+    const act = button?.dataset.act;
+    if (act) {
+      if (act === "edit") edit = { set: {}, all: false };
+      else endEdit(act === "keep");
+      clearHover();
+      infoBody.querySelector<HTMLElement>(act === "edit" ? '[data-prop] [aria-pressed="true"], [data-prop] select' : '[data-act="edit"]')?.focus({ preventScroll: true });
+    } else if (button?.dataset.scope && edit) {
+      edit.all = button.dataset.scope === "all";
+      if (Object.keys(edit.set).length) void applySwaps();
+      else clearHover();
+    } else if (prop && button?.dataset.set) pickSetting(prop, button.dataset.set);
+  });
+  infoBody.addEventListener("change", (event) => {
+    const box = event.target as HTMLSelectElement;
+    pickSetting(box.closest<HTMLElement>("[data-prop]")!.dataset.prop!, box.value);
+  });
   const visibilityTab = hudRoot.querySelector<HTMLElement>("#hud-visibility")!;
   slices = mountSlicesPanel(visibilityTab, scheduleSliceRebuild);
   mountShortcutsAndExtras();

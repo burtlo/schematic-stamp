@@ -68,7 +68,7 @@ export function mountDesignPanel(places: DesignPlaces, { iconHtml, sliceHtml, on
   const roots = [places.blocks, places.mix, places.palettes];
   places.blocks.innerHTML = `
     <h3>Block to texture</h3>
-    ${blockToolsHtml}
+    ${blockToolsHtml()}
     <ol id="hud-design-blocks" role="radiogroup" aria-label="Block to texture"></ol>
     <p class="meta design-hint" hidden>Nothing in this build can be textured.</p>`;
   places.palettes.innerHTML = `

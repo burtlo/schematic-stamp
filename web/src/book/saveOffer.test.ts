@@ -2,17 +2,18 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { changesText, hasChanges, layerChoice, saveNote, saveProblem, suggestedName, type StampChanges } from "./saveOffer";
 
-const asBuilt: StampChanges = { stampId: "gate", stampName: "Gate", swappedTo: [], textured: [], layers: null, layersHoldBlocks: true, kindsHidden: false, testsLost: false };
+const asBuilt: StampChanges = { stampId: "gate", stampName: "Gate", swappedTo: [], textured: [], settings: { count: 0, words: [] }, layers: null, layersHoldBlocks: true, kindsHidden: false, testsLost: false };
 const swapped = { ...asBuilt, swappedTo: ["Cyan Concrete"] };
 const cut = { ...asBuilt, layers: "Y 1–3" };
 const mixed = { ...asBuilt, textured: ["Stone"] };
+const set = { ...asBuilt, settings: { count: 2, words: ["Oak Fence Gate closed"] } };
 const both = { ...swapped, layers: "Y 1–3" };
 
 describe("saving changes as a new stamp", () => {
   it("offers nothing for a stamp shown as built, whatever kinds of block are hidden", () => {
     assert.equal(hasChanges(asBuilt), false);
     assert.equal(hasChanges({ ...asBuilt, kindsHidden: true }), false);
-    assert.deepEqual([swapped, mixed, cut, both].map(hasChanges), [true, true, true, true]);
+    assert.deepEqual([swapped, mixed, set, cut, both].map(hasChanges), [true, true, true, true, true]);
   });
 
   it("says what changed", () => {
@@ -20,6 +21,7 @@ describe("saving changes as a new stamp", () => {
     assert.equal(changesText({ ...both, swappedTo: ["Quartz", "Quartz"] }), "2 kinds of block swapped · layers Y 1–3 shown");
     assert.equal(changesText(mixed), "Stone textured");
     assert.equal(changesText(cut), "Layers Y 1–3 shown");
+    assert.equal(changesText(set), "2 blocks set differently");
   });
 
   it("asks about hidden layers only when both answers make a different stamp", () => {
@@ -30,6 +32,8 @@ describe("saving changes as a new stamp", () => {
   it("names the copy after its blocks once each, and its layers when they are cut", () => {
     assert.equal(suggestedName({ ...both, swappedTo: ["Quartz", "Quartz"] }, true), "Gate (Quartz, layers Y 1–3)");
     assert.equal(suggestedName(both, false), "Gate (Cyan Concrete)");
+    assert.equal(suggestedName(set, false), "Gate (Oak Fence Gate closed)");
+    assert.equal(suggestedName({ ...set, settings: { count: 3, words: ["a", "b", "c"] } }, false), "Gate (other settings)");
     assert.equal(suggestedName(mixed, false), "Gate (textured Stone)");
   });
 
