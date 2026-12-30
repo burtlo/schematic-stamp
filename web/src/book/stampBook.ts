@@ -31,6 +31,7 @@ import { mountSwapPicker, rowSources, type SwapInfo } from "./swapPicker";
 import { blockToolsHtml, mountBlockFilter } from "./blockTools";
 import { mountDesignPanel, type DesignInfo } from "./designPanel";
 import { mountBuildPalettes } from "./buildPalettes";
+import { mountPictureOutlines } from "./pictureOutline";
 import { cardTile, indexShapes, onePerShape, shapeIndex } from "./shapes";
 import { isDialogOpen } from "../viewer/overlays";
 import type { Texture } from "../viewer/texture";
@@ -698,6 +699,7 @@ export function mountStampHud(
   let gridKey = "";
   let gridStamps: Stamp[] = [];
   let lastRevealedId = "";
+  mountPictureOutlines();
   const thumbLoader = createThumbLoader();
   let vgrid: VirtualGrid | null = null;
 

@@ -1537,5 +1537,8 @@ test("a house in many palettes is one stamp, and Design switches between them", 
   const tile = page.locator(".book-tile.focus");
   await expect(tile).toHaveAttribute("title", `${first.name}, ${house!.length} palettes`);
   await expect(tile.locator(".cards")).toHaveClass(/stacked/);
+  // A drawn picture has a line around the build, from a filter that is in the page.
+  if (!first.photos) await expect(tile.locator(".card img")).toHaveCSS("filter", /picture-outline-\d/);
+  await expect(page.locator("#picture-outlines filter")).toHaveCount(3);
   expect(new Set(await cardShare(".book-tile .cards")).size).toBe(1);
 });

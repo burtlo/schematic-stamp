@@ -193,6 +193,10 @@ input, textarea, .stamp-about {
 /* A third card, only on tiles large enough for it to read as one. */
 .cards.stacked::after { content: none; z-index: -2; left: var(--low-x); top: var(--low-y); background: #7aa6ff; transform: rotate(var(--low-turn)); }
 @container (min-width: 105px) { .cards.stacked::after { content: ""; } }
+/* The build in a drawn picture gets a white line around it (pictureOutline.ts), wider on larger tiles; on the tiniest it would only be noise. */
+@container (min-width: 50px) { .cards.outlined > .card img { filter: url(#picture-outline-1); } }
+@container (min-width: 105px) { .cards.outlined > .card img { filter: url(#picture-outline-2); } }
+@container (min-width: 260px) { .cards.outlined > .card img { filter: url(#picture-outline-3); } }
 .hud-thumb.cards { overflow: visible; border-color: transparent; background: none; }
 .hud-thumb.cards:hover { --card-edge: #dbe6ff; }
 .hud-thumb.cards.selected { --card-edge: var(--gold); box-shadow: none; }

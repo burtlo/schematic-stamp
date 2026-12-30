@@ -67,16 +67,20 @@ export function cardBehind(stamp: Pick<Stamp, "id" | "shape">, nth = 0): { turn:
   return { turn: Math.sign(spread || 1) * (TURN.least + Math.abs(spread) * (TURN.most - TURN.least)), x: Math.cos(way), y: Math.sin(way) };
 }
 
-/** The class and style of a tile whose picture is a card, with another behind it when the build has more palettes (.cards in styles.css). */
-export function cardTile(stamp: Pick<Stamp, "id" | "shape">, palettes: number): { cls: string; style: string } {
+/**
+ * The class and style of a tile whose picture is a card, with others behind it when the build has more palettes (.cards in
+ * styles.css). A drawn picture gets an outline; a photo from the game has a real sky, which cannot be told from the build.
+ */
+export function cardTile(stamp: Pick<Stamp, "id" | "shape" | "photos">, palettes: number): { cls: string; style: string } {
   const at = (slide: number) => `${(((1 - CARD) / 2 + slide) * 100).toFixed(2)}%`;
   const place = (name: string, x: number, y: number) => [`--${name}-x:${at(x)}`, `--${name}-y:${at(y)}`];
   const size = `--card:${CARD * 100}%`;
-  if (palettes < 2) return { cls: "cards", style: [size, ...place("front", 0, 0)].join(";") };
+  const cls = stamp.photos ? "cards" : "cards outlined";
+  if (palettes < 2) return { cls, style: [size, ...place("front", 0, 0)].join(";") };
   const { turn, x, y } = cardBehind(stamp);
   const low = cardBehind(stamp, 1);
   const front = place("front", -x * SLIDE.picture, -y * SLIDE.picture);
   const behind = place("behind", x * SLIDE.behind, y * SLIDE.behind);
   const lowest = [`--low-turn:${low.turn.toFixed(2)}deg`, ...place("low", low.x * SLIDE.behind, low.y * SLIDE.behind)];
-  return { cls: "cards stacked", style: [size, `--turn:${turn.toFixed(2)}deg`, ...front, ...behind, ...lowest].join(";") };
+  return { cls: `${cls} stacked`, style: [size, `--turn:${turn.toFixed(2)}deg`, ...front, ...behind, ...lowest].join(";") };
 }
