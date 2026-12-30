@@ -67,7 +67,7 @@ async function post(route: string, body: BodyInit, json = false): Promise<Record
   });
   const result = await response.json().catch(() => null);
   if (!response.ok || !result || result.error) {
-    throw new Error((result?.error as string) ?? "Importing needs the dev viewer or tools/open_viewer.py.");
+    throw new Error((result?.error as string) ?? "This needs the dev viewer or tools/open_viewer.py.");
   }
   return result;
 }
@@ -92,6 +92,17 @@ export async function saveSwapped(request: {
 }): Promise<{ id: string; say?: string; gameProblem?: string }> {
   const result = await post("/import/swap", JSON.stringify(request), true);
   return { id: String(result.id), say: result.say as string | undefined, gameProblem: result.gameProblem as string | undefined };
+}
+
+/** Give a stamp another name; returns the name as kept. */
+export async function renameStamp(category: string, id: string, name: string): Promise<string> {
+  try {
+    return String((await post("/import/rename", JSON.stringify({ category, id, name }), true)).name);
+  } catch (error) {
+    // What fetch says when nothing answers.
+    if (error instanceof TypeError) throw new Error("The viewer's server is not answering. Is it still running?");
+    throw error;
+  }
 }
 
 /** Put a library stamp in the game's schematics folders; returns what to tell. */

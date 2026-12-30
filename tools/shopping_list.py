@@ -398,10 +398,10 @@ def write_catalog_json(
     out_path.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
 
 
-def replace_json(path: Path, data: dict) -> None:
+def replace_json(path: Path, data: dict, indent: int | None = None) -> None:
     """Write a file the viewer may be reading, in one go. Windows refuses that while another program has the file
     open, which the viewer's server can for as long as it runs; then it is written over where it is."""
-    text = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+    text = json.dumps(data, ensure_ascii=False, separators=(",", ":")) if indent is None else json.dumps(data, indent=indent) + "\n"
     fresh = path.with_suffix(".tmp")
     fresh.write_text(text, encoding="utf-8")
     try:

@@ -20,7 +20,7 @@ function remember(key: string, collapsed: boolean): void {
 }
 
 /** Controls inside a panel heading keep their own double-click behaviour. */
-const OWN_DOUBLE_CLICK = "button, input, select, textarea, a, [role='tab']";
+const OWN_DOUBLE_CLICK = "button, input, select, textarea, a, [role='tab'], .collapsible:not(.collapsed) .title-name";
 
 /**
  * Lets a HUD panel fold down to its heading. A fold button goes into `head` (a direct child of `panel`

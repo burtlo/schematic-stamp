@@ -1457,6 +1457,105 @@ test("block search: suggestions under the search box filter by block; chips come
   expect(errors).toEqual([]);
 });
 
+test("rename: click the title, type over it, and save or cancel beside it", async ({ page }) => {
+  const errors = watchErrors(page);
+  await openLoaded(page, `/#/redstone/${andGate.id}`);
+  // Answered here, so the test leaves the library alone.
+  let answer: { status?: number; json: object } = { status: 409, json: { error: "Not in a test." } };
+  let sent: object[] = [];
+  let release: (() => void) | null = null;
+  await page.route("**/import/rename", async (route) => {
+    sent.push(route.request().postDataJSON());
+    await new Promise<void>((done) => (release = done));
+    await route.fulfill(answer);
+  });
+  const title = page.locator("#hud-materials-title");
+  const name = title.locator(".title-name");
+  const save = page.locator(".title-save");
+  const cancel = page.locator(".title-cancel");
+  const problem = page.locator(".title-problem");
+  const actions = page.locator(".hud-materials-head .head-actions");
+  const text = () => name.evaluate((element) => {
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    const { x, y } = range.getBoundingClientRect();
+    return { x, y, font: getComputedStyle(element).font };
+  });
+  const answered = async () => {
+    await expect(name).toHaveAttribute("aria-busy", "true");
+    await expect(save).toBeDisabled();
+    await expect.poll(() => release !== null).toBe(true);
+    release!();
+    release = null;
+  };
+
+  // The letters stay where they are, and the check and the X take the buttons' place beside them.
+  const before = await text();
+  await name.click();
+  await expect(name).toBeFocused();
+  await expect(name).toHaveRole("textbox");
+  expect(await text()).toEqual(before);
+  await expect(actions).toBeHidden();
+  // Shortcuts and the arrow keys are only text here.
+  await page.keyboard.press("End");
+  await page.keyboard.type(" for the cabin door by the lake, or the vault");
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("ArrowUp");
+  expect((await snapshot(page)).viewingId).toBe(andGate.id);
+  const long = `${andGate.name} for the cabin door by the lake, or the vault`;
+  await expect(name).toHaveText(long);
+  const [words, check] = await Promise.all([name.boundingBox(), save.boundingBox()]);
+  expect(check!.x).toBeGreaterThanOrEqual(words!.x + words!.width);
+
+  // A failed save says so and keeps what was typed, to change and save again.
+  await save.click();
+  await answered();
+  await expect(problem).toHaveText("Not saved. Not in a test.");
+  await expect(name).toHaveText(long);
+  await expect(name).toBeFocused();
+  await expect(save).toBeEnabled();
+  await page.keyboard.press("Control+a");
+  await page.keyboard.press("Delete");
+  await expect(problem).toBeHidden();
+  await page.keyboard.press("Enter");
+  await expect(problem).toHaveText("Not saved. A stamp needs a name.");
+  expect(sent).toHaveLength(1);
+  await cancel.click();
+  await expect(title).toHaveText(andGate.name);
+  await expect(problem).toBeHidden();
+  await expect(actions).toBeVisible();
+
+  // Escape cancels too; a click elsewhere keeps a changed name open and lets go of an unchanged one.
+  await page.keyboard.press("F2");
+  await page.keyboard.type("Vault");
+  await page.mouse.click(640, 120);
+  await expect(name).toHaveText("Vault");
+  await expect(save).toBeVisible();
+  await name.click();
+  await page.keyboard.press("Escape");
+  await expect(title).toHaveText(andGate.name);
+  await name.click();
+  await page.mouse.click(640, 120);
+  await expect(save).toBeHidden();
+
+  // Saved: the new name is everywhere at once, without a reload.
+  answer = { json: { category: "redstone", id: andGate.id, name: "Vault lock" } };
+  await page.keyboard.press("F2");
+  await page.keyboard.type("  Vault   lock ");
+  await page.keyboard.press("Enter");
+  await answered();
+  await expect(title).toHaveText("Vault lock");
+  await expect(save).toBeHidden();
+  expect(sent.at(-1)).toEqual({ category: "redstone", id: andGate.id, name: "Vault lock" });
+  await expect(page.locator(`.hud-thumb[data-id="${andGate.id}"]`)).toHaveAttribute("title", /^Vault lock/);
+  // No box is left around it, as if it were still being typed.
+  await page.mouse.move(640, 700);
+  await expect(name).toHaveCSS("outline-style", "none");
+  await expect(name).toHaveCSS("box-shadow", "none");
+  await expect(name).toBeFocused();
+  expect(errors.filter((message) => !message.startsWith("Failed to load resource"))).toEqual([]);
+});
+
 test("add to: one button puts a stamp in Favorites, and lists where else it can be", async ({ page }) => {
   const errors = watchErrors(page);
   const others = redstone.filter((s) => s.id !== andGate.id).map((s) => s.id);
