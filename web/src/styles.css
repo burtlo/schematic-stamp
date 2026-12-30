@@ -2080,16 +2080,24 @@ kbd {
 .about-row:not(.changed) > .save-line, .about-row.changed > .about-line { visibility: hidden; }
 .save-line { display: flex; align-items: center; gap: 0.35rem; height: 1.5rem; margin: 0; font-size: 0.8rem; }
 .save-changes { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.saved-note { margin: 0 0 0.4rem; color: var(--gold); }
 .save-line button { flex: 0 0 auto; padding: 0.1rem 0.5rem; font-size: 0.75rem; }
 .save-form .save-cut:not([hidden]) { display: flex; align-items: center; gap: 0.4rem; color: var(--text); cursor: pointer; }
 .save-form .save-cut input { width: auto; margin: 0; accent-color: var(--gold); }
-.save-form { display: grid; gap: 0.4rem; }
+.save-line button:disabled { opacity: 0.45; pointer-events: none; }
+/* The name box, how saving goes, and what came of it: one card in one place, one after the other. */
+.save-card { display: grid; gap: 0.45rem; padding: 0.7rem 0.75rem; border: 1px solid var(--gold); border-radius: 10px; background: rgba(var(--accent-rgb), 0.08); font-size: 0.85rem; }
+.save-card h3 { margin: 0; font-size: 0.95rem; color: var(--gold); overflow-wrap: anywhere; }
+.save-card.saved h3::before { content: "✓ "; }
+.save-problem { color: #ff9d8a; font-weight: 600; }
+:root[data-theme="bright"] .save-problem { color: #a3260c; }
+.save-bar { height: 5px; border-radius: 3px; overflow: hidden; background: rgba(var(--fg-rgb), 0.12); }
+.save-bar::before { content: ""; display: block; width: 35%; height: 100%; border-radius: 3px; background: var(--gold); animation: save-bar 1.3s ease-in-out infinite alternate; }
+@keyframes save-bar { from { transform: translateX(-20%); } to { transform: translateX(205%); } }
+@media (prefers-reduced-motion: reduce) { .save-bar::before { width: 100%; animation: none; opacity: 0.6; } }
 .save-form label { font-size: 0.8rem; color: var(--muted); }
-.save-form.busy .save-form-actions { opacity: 0.5; pointer-events: none; }
 .save-form-actions { display: flex; gap: 0.35rem; justify-content: flex-end; }
 .save-form-actions button { padding: 0.3rem 0.9rem; }
-.save-form-actions .primary { border-color: var(--gold); color: var(--gold); }
+.save-form-actions .primary { border-color: var(--gold); color: var(--gold); font-weight: 600; }
 /* Lists on the right: the scroll bar has a strip of its own in the panel's margin, so it never covers a button. */
 .hud-slice-scroll, .hud-materials ol, .swap-results, .design-scroll {
   margin-right: -0.75rem;

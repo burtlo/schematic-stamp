@@ -81,17 +81,16 @@ export async function createCategory(title: string): Promise<string> {
 export type KeptLayers = { axis: "x" | "y" | "z"; shown: number[] };
 
 /** Save a stamp as a new one with the given cells changed, only the given layers, or both; returns the new stamp's id
- *  and, when it was copied to the game too, what to say there. */
+ *  and, when it goes in the game too, what to say there or why it could not be copied. */
 export async function saveSwapped(request: {
   category: string;
   id: string;
   name: string;
   swaps: { to: string; cells: number[] }[];
   layers?: KeptLayers;
-}): Promise<{ id: string; note: string }> {
+}): Promise<{ id: string; say?: string; gameProblem?: string }> {
   const result = await post("/import/swap", JSON.stringify(request), true);
-  const note = result.say ? `Also in your game. Say “show me ${result.say}”.` : result.gameProblem ? `Saved here, but not copied to the game: ${result.gameProblem}` : "";
-  return { id: String(result.id), note };
+  return { id: String(result.id), say: result.say as string | undefined, gameProblem: result.gameProblem as string | undefined };
 }
 
 /** Put a library stamp in the game's schematics folders; returns what to tell. */

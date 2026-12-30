@@ -25,7 +25,7 @@ import {
 } from "./collections";
 import { loadBlockIndex, stampsUsingAll, suggestBlocks, type BlockIndex } from "./blockSearch";
 import { mountBookView, type BookView } from "./bookView";
-import { keepSavedNote, mountSaveAs, type SaveAsOptions } from "./saveAs";
+import { keepSaved, mountSaveAs, type SaveAsOptions } from "./saveAs";
 import type { StampChanges } from "./saveOffer";
 import { mountSwapPicker, rowSources, type SwapInfo } from "./swapPicker";
 import { blockToolsHtml, mountBlockFilter } from "./blockTools";
@@ -1705,12 +1705,22 @@ export function mountStampHud(
   });
   /** Kept to draw again once the block pictures arrive. */
   let designInfo: DesignInfo | null = null;
-  const setChanges = mountSaveAs(root.querySelector("#hud-save")!, root.querySelector("#hud-changes")!, saving);
+  const setChanges = mountSaveAs(root.querySelector("#hud-save")!, root.querySelector("#hud-changes")!, saving, {
+    place: () => label(selectedStamp()?.category ?? ""),
+    palettes: () => {
+      const stamp = selectedStamp();
+      return stamp ? shapes.palettesOf(stamp).length : 1;
+    },
+    open: (id) => {
+      const stamp = byId.get(id);
+      if (stamp) pickStamp(stamp);
+    },
+  });
   async function saveAsNew(stampId: string, name: string, layers?: KeptLayers): Promise<void> {
     const stamp = byId.get(stampId);
     if (!stamp) return;
-    const { id, note } = await saveSwapped({ category: stamp.category, id: stamp.id, name, swaps: swapping.cells(), layers });
-    keepSavedNote(id, note);
+    const { id, ...game } = await saveSwapped({ category: stamp.category, id: stamp.id, name, swaps: swapping.cells(), layers });
+    keepSaved({ id, name, from: { id: stamp.id, name: stamp.name }, ...game });
     reopenAt(STORE, stamp.category, id);
   }
   /** What the picker shows for the open stamp, kept to draw again once the block pictures arrive. */

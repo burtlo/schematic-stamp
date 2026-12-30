@@ -25,6 +25,7 @@ from extract_library import write_stamp_files
 from game_copy import copy_to_games, put_in_games
 from litematic_to_schem import DEFAULT_JAR, convert, save_stamp
 from schem_io import load_schem
+from shopping_list import add_saved_stamp
 from stamp_config import voice_profiles
 from stamp_lock import exclusive
 from stamp_variant import Layers, save_swapped
@@ -109,11 +110,23 @@ def add(name: Path, data: bytes, prefix: str, temp: Path, category: str) -> tupl
     return dest, True
 
 
-def build(category: str, added: list[Path], web_assets: bool = True) -> None:
-    """Previews and thumbnails for one category (only stale ones), then the catalog and web assets."""
-    steps = [] if web_assets else ["--only", "previews", "thumbnails", "catalog"]
-    subprocess.run([sys.executable, str(ROOT / "tools/stamp.py"), "build", "--category", category, *steps],
-                   cwd=ROOT, check=True, env={**os.environ, "PYTHONUTF8": "1"})
+def build(category: str, added: list[Path], saved_from: Path | None = None) -> None:
+    """Previews and thumbnails for one category (only stale ones), then the catalog and web assets. One stamp saved
+    from another is only added to the catalog, and every block it can have is in the web assets (tools/swap_blocks.py)."""
+    def run(*steps: str) -> None:
+        subprocess.run([sys.executable, str(ROOT / "tools/stamp.py"), "build", "--category", category, *steps],
+                       cwd=ROOT, check=True, env={**os.environ, "PYTHONUTF8": "1"})
+
+    if saved_from is None:
+        run()
+    else:
+        run("--only", "previews", "thumbnails")
+        try:
+            listed = add_saved_stamp(added[0], saved_from)
+        except OSError:  # The viewer had the file open.
+            listed = False
+        if not listed:
+            run("--only", "catalog")
     if not (DIST / "catalog.json").is_file():
         return
     # A built viewer serves web/dist: give it the new stamps and the new catalog, nothing else.
@@ -186,8 +199,7 @@ def save_swap(request: dict) -> dict:
     layers = Layers(str(cut["axis"]), [int(layer) for layer in cut["shown"]]) if cut else None
     dest = save_swapped(stamp, swaps, name, DEFAULT_JAR, layers)
     print("Building the new stamp...", flush=True)
-    # Every block a swap can use is already in the web assets (tools/swap_blocks.py).
-    build(category, [dest], web_assets=False)
+    build(category, [dest], saved_from=stamp)
     return dict(added=1, skipped=0, category=category, id=dest.name, **send_to_games(dest, name))
 
 

@@ -757,7 +757,7 @@ test("design: mix a palette into a block, change its pattern, save it, take it o
   await page.locator("#hud-save-new").click();
   await expect(page.locator("#hud-save-name")).toHaveValue(/ \(textured .+\)$/);
   await page.locator(".save-form button[type=submit]").click();
-  await expect(page.locator(".save-form [role=status]")).toHaveText("Not in a test.");
+  await expect(page.locator(".save-problem[role=alert]")).toHaveText("Not saved. Not in a test.");
   expect(sent!.swaps.map((swap) => swap.to)).toContain("minecraft:cyan_concrete");
 
   await page.locator(".design-remove").click();
@@ -916,7 +916,7 @@ test("design: a stamp saved right after a change is saved with it", async ({ pag
   const save = async (count: number) => {
     await page.locator(".save-form button[type=submit]").click();
     await expect.poll(() => sent.length).toBe(count);
-    await expect(page.locator(".save-form [role=status]")).toHaveText("Not in a test.");
+    await expect(page.locator(".save-problem[role=alert]")).toHaveText("Not saved. Not in a test.");
   };
   await palettes.first().click();
   await expect(page.locator("#hud-changes")).toContainText("textured");
@@ -969,18 +969,31 @@ test("design: a color gradient, and deleting a ready-made palette and bringing i
   expect(errors.filter((text) => !text.startsWith("Failed to load resource"))).toEqual([]);
 });
 
-test("save as: says what to say in the game, until another stamp is opened", async ({ page }) => {
+test("save as: tells what it will do, how it goes and what came of it, until another stamp is opened", async ({ page }) => {
   const errors = watchErrors(page);
   await openLoaded(page, `/#/redstone/${andGate.id}`);
-  const note = page.locator(".saved-note");
+  const note = page.locator(".save-card.saved");
   await expect(note).toBeHidden();
   await page.locator('[data-list="design"]').click();
   await page.locator("[data-palette]").first().click();
   // Answered here, so the test leaves the library and the game alone; the page then opens the stamp named.
-  await page.route("**/import/swap", (route) => route.fulfill({ json: { added: 1, skipped: 0, category: "redstone", id: andGate.id, say: "rocky gate" } }));
+  let finish = () => {};
+  const asked = new Promise<void>((resolve) => (finish = resolve));
+  await page.route("**/import/swap", async (route) => {
+    await asked;
+    await route.fulfill({ json: { added: 1, skipped: 0, category: "redstone", id: andGate.id, say: "rocky gate" } });
+  });
   await page.locator("#hud-save-new").click();
+  await expect(page.locator(".save-where")).toHaveText(`Goes in Redstone. ${andGate.name} stays as it is.`);
+  await page.locator("#hud-save-name").fill("Rocky gate");
   await page.locator(".save-form button[type=submit]").click();
-  await expect(note).toHaveText("Also in your game. Say “show me rocky gate”.", { timeout: 20_000 });
+  await expect(page.locator(".save-card.saving")).toContainText("Saving “Rocky gate”…");
+  await expect(page.locator(".save-form")).toBeHidden();
+  await expect(page.locator("#hud-save-undo")).toBeDisabled();
+  finish();
+  await expect(note).toContainText("Saved “Rocky gate”", { timeout: 20_000 });
+  await expect(note).toContainText("Say “show me rocky gate”.");
+  await expect(note.locator("[data-original]")).toHaveText(`Back to ${andGate.name}`);
   await reload(page);
   await expect(page.locator("#hud-slice-list .hud-slice").first()).toBeAttached({ timeout: 20_000 });
   await expect(note).toBeHidden();
@@ -1055,7 +1068,7 @@ test("layers: save the ones shown as a new stamp, with the block being tried", a
   });
   await name.fill("Top half");
   await name.press("Enter");
-  await expect(page.locator(".save-form [role=status]")).toHaveText("Another import is running.");
+  await expect(page.locator(".save-problem[role=alert]")).toHaveText("Not saved. Another import is running.");
   expect(sent!).toMatchObject({ id: andGate.id, name: "Top half", layers: { axis: "y", shown: Array.from({ length: height - 1 }, (_, i) => i + 1) } });
   expect(sent!.swaps.map((swap) => swap.to)).toEqual(["minecraft:cyan_concrete"]);
   await name.press("Enter");

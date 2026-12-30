@@ -54,6 +54,17 @@ def group(outlines: dict[tuple[str, str], list | None]) -> dict[str, str]:
     }
 
 
+def shape_with(stamp_dir: Path, original: Path, original_shape: str | None) -> str | None:
+    """The group a stamp just saved from `original` belongs to: the original's, or a new one named after the original
+    when this is its first palette. None when it fills other cells or its original is not in a pack."""
+    if stamp_dir.parent.name in SEPARATE:
+        return None
+    ours, theirs = outline(stamp_dir), outline(original)
+    if not ours or not theirs or ours[0] != theirs[0] or not (original_shape or theirs[1]):
+        return None
+    return original_shape or original.name
+
+
 def shapes(library: Path, records: list[dict]) -> dict[str, str]:
     """The group of every stamp that shares its shape with another. Only stamps whose files changed are read."""
     folders = {(str(r["category"]), str(r["id"])): library / str(r["category"]) / str(r["id"])

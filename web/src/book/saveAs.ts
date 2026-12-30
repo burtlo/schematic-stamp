@@ -7,48 +7,84 @@ export type SaveAsOptions = {
   onUndo: () => void;
 };
 
-const NOTE_KEY = "stamp-book:saved-note";
+/** What the form and the message after saving need from the stamp book. */
+export type SaveAsBook = {
+  /** Name of the category the open stamp is in; a new one goes there too. */
+  place: () => string;
+  /** How many palettes the open stamp's build has. */
+  palettes: () => number;
+  open: (stampId: string) => void;
+};
 
-/** Shows a line under this stamp's title once the page has reloaded with it. */
-export function keepSavedNote(stampId: string, note: string): void {
-  if (note) sessionStorage.setItem(NOTE_KEY, JSON.stringify({ stampId, note }));
+/** A stamp just saved, to tell about once the page has reloaded with it. */
+export type SavedStamp = {
+  id: string;
+  name: string;
+  from: { id: string; name: string };
+  /** Its name in the game, when it was copied there. */
+  say?: string;
+  /** Why it was not copied to the game. */
+  gameProblem?: string;
+};
+
+const SAVED_KEY = "stamp-book:saved";
+/** Saving usually takes a few seconds; after this many it says that it is still going. */
+const SLOW_AFTER = 8;
+
+export function keepSaved(saved: SavedStamp): void {
+  sessionStorage.setItem(SAVED_KEY, JSON.stringify(saved));
 }
 
-/** The line kept for after the reload, once. */
-function takeSavedNote(): { stampId: string; note: string } | null {
-  const kept = sessionStorage.getItem(NOTE_KEY);
-  sessionStorage.removeItem(NOTE_KEY);
+/** The stamp kept for after the reload, once. */
+function takeSaved(): SavedStamp | null {
+  const kept = sessionStorage.getItem(SAVED_KEY);
+  sessionStorage.removeItem(SAVED_KEY);
   return kept ? JSON.parse(kept) : null;
 }
 
 /**
  * Saving the open stamp as a new one while it differs from its file: `row` says what changed, with a way back and the
- * save button, and `root` has the name box. The row lies over the stamp's size and shows instead of it, so hiding a
- * layer never moves the squares below it mid-drag. Returns the function that tells it the changes.
+ * save button, and `root` has the name box, how saving goes and what came of it. The row lies over the stamp's size and
+ * shows instead of it, so hiding a layer never moves the squares below it mid-drag. Returns the function that tells it
+ * the changes.
  */
-export function mountSaveAs(root: HTMLElement, row: HTMLElement, { onSave, onUndo }: SaveAsOptions): (changes: StampChanges | null) => void {
+export function mountSaveAs(root: HTMLElement, row: HTMLElement, { onSave, onUndo }: SaveAsOptions, book: SaveAsBook): (changes: StampChanges | null) => void {
   row.innerHTML = `<span class="save-changes" role="status"></span><button type="button" id="hud-save-undo" title="Show the stamp as built, with every layer">Undo all</button><button type="button" class="save-as" id="hud-save-new" aria-expanded="false" aria-controls="hud-save" title="Keep this version as a stamp of its own" hidden>Save as</button>`;
   root.innerHTML = `
-    <p class="meta saved-note" role="status" hidden></p>
-    <form class="save-form" hidden>
-      <label for="hud-save-name">Name for the new stamp</label>
+    <div class="save-card saved" role="status" hidden>
+      <h3></h3>
+      <p class="saved-where"></p>
+      <p class="saved-game"></p>
+      <span class="save-form-actions"><button type="button" data-original></button><button type="button" class="primary" data-ok>OK</button></span>
+    </div>
+    <form class="save-card save-form" hidden>
+      <h3>Save as a new stamp</h3>
+      <label for="hud-save-name">Name</label>
       <input id="hud-save-name" type="text" maxlength="120" required autocomplete="off">
       <label class="save-cut" hidden><input type="checkbox" id="hud-save-cut" checked> Leave out hidden layers</label>
+      <p class="meta save-where"></p>
       <p class="meta save-note"></p>
-      <span class="save-form-actions"><button type="submit" class="primary">Save</button><button type="button" data-cancel>Cancel</button></span>
-      <p class="meta" role="status"></p>
-    </form>`;
+      <p class="save-problem" role="alert"></p>
+      <span class="save-form-actions"><button type="button" data-cancel>Cancel</button><button type="submit" class="primary">Save new stamp</button></span>
+    </form>
+    <div class="save-card saving" role="status" hidden>
+      <h3></h3>
+      <span class="save-bar" aria-hidden="true"></span>
+      <p class="meta saving-now"></p>
+    </div>`;
   const $ = <T extends HTMLElement>(selector: string) => root.querySelector<T>(selector)!;
   const line = row.querySelector<HTMLElement>(".save-changes")!;
   const undoButton = row.querySelector<HTMLButtonElement>("#hud-save-undo")!;
   const saveButton = row.querySelector<HTMLButtonElement>("#hud-save-new")!;
   const form = $<HTMLFormElement>("form");
+  const submit = $<HTMLButtonElement>("form [type=submit]");
   const nameBox = $<HTMLInputElement>("#hud-save-name");
   const cutRow = $(".save-cut");
   const cutBox = $<HTMLInputElement>("#hud-save-cut");
-  const status = $("form [role=status]");
-  const noteLine = $(".saved-note");
-  const saved = takeSavedNote();
+  const problemLine = $(".save-problem");
+  const savingCard = $(".saving");
+  const savedCard = $(".saved");
+  let saved = takeSaved();
   let changes: StampChanges | null = null;
   let suggested = "";
   let busy = false;
@@ -65,11 +101,17 @@ export function mountSaveAs(root: HTMLElement, row: HTMLElement, { onSave, onUnd
     suggested = suggestedName(changes, cuts()).slice(0, nameBox.maxLength);
     if (untouched) nameBox.value = suggested;
     cutRow.hidden = layerChoice(changes) !== "ask";
+    $(".save-where").textContent = `Goes in ${book.place()}. ${changes.stampName} stays as it is.`;
     $(".save-note").textContent = saveNote(changes, cuts());
   }
 
+  function showProblem(text: string): void {
+    problemLine.textContent = text && `Not saved. ${text}`;
+    submit.textContent = text ? "Try again" : "Save new stamp";
+  }
+
   function open(): void {
-    status.textContent = "";
+    showProblem("");
     nameBox.value = suggested = "";
     cutBox.checked = true;
     suggest();
@@ -87,9 +129,33 @@ export function mountSaveAs(root: HTMLElement, row: HTMLElement, { onSave, onUnd
     if (focused) saveButton.focus({ preventScroll: true });
   }
 
+  /** The form makes way for how it is going, and comes back as it was if saving fails. */
+  function setBusy(on: boolean): void {
+    busy = on;
+    form.hidden = on;
+    savingCard.hidden = !on;
+    undoButton.disabled = saveButton.disabled = on;
+  }
+
+  function showSaved(shown: boolean): void {
+    savedCard.hidden = !shown;
+    if (!shown || !saved) return;
+    const palettes = book.palettes();
+    $(".saved h3").textContent = `Saved “${saved.name}”`;
+    $(".saved-where").textContent = `This is your new stamp, in ${book.place()}.${palettes > 1 ? ` It is also one of this build's ${palettes} palettes, under Design.` : ""}`;
+    $(".saved-game").textContent = saved.say ? `It is in your game too. Say “show me ${saved.say}”.` : saved.gameProblem ? `It could not be copied to your game: ${saved.gameProblem}` : "";
+    $(".saved-game").classList.toggle("save-problem", Boolean(saved.gameProblem));
+    $("[data-original]").textContent = `Back to ${saved.from.name}`;
+  }
+
   saveButton.addEventListener("click", () => (form.hidden ? open() : close()));
   undoButton.addEventListener("click", onUndo);
   $("[data-cancel]").addEventListener("click", close);
+  $("[data-ok]").addEventListener("click", () => {
+    saved = null;
+    showSaved(false);
+  });
+  $("[data-original]").addEventListener("click", () => saved && book.open(saved.from.id));
   cutBox.addEventListener("change", suggest);
   form.addEventListener("keydown", (event) => {
     if (event.key !== "Escape") return;
@@ -99,17 +165,30 @@ export function mountSaveAs(root: HTMLElement, row: HTMLElement, { onSave, onUnd
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     if (busy) return;
-    busy = true;
-    form.classList.add("busy");
-    status.textContent = "Saving and drawing its pictures…";
+    const name = nameBox.value.trim();
+    const started = Date.now();
+    const tell = () => {
+      const seconds = Math.round((Date.now() - started) / 1000);
+      $(".saving-now").textContent = seconds < SLOW_AFTER ? "Drawing its pictures and adding it to your stamps. It opens here in a few seconds." : `Still working, ${seconds} seconds so far. It opens here when it is ready.`;
+    };
+    showProblem("");
+    $(".saving h3").textContent = `Saving “${name}”…`;
+    tell();
+    const ticking = setInterval(tell, 1000);
+    const cut = cuts();
+    setBusy(true);
+    let problem = "";
     try {
-      await onSave(nameBox.value.trim(), cuts());
+      await onSave(name, cut);
     } catch (error) {
-      status.textContent = error instanceof Error ? error.message : String(error);
-    } finally {
-      busy = false;
-      form.classList.remove("busy");
+      problem = error instanceof Error ? error.message : String(error);
     }
+    clearInterval(ticking);
+    // Once saved, the page is reloading with the new stamp, so it goes on saying so until then.
+    if (!problem) return;
+    setBusy(false);
+    showProblem(problem);
+    submit.focus({ preventScroll: true });
   });
 
   return (next) => {
@@ -117,9 +196,8 @@ export function mountSaveAs(root: HTMLElement, row: HTMLElement, { onSave, onUnd
     if (!next || next.stampId !== changes?.stampId || !hasChanges(next) || problem) close();
     changes = next;
     const changed = Boolean(next && hasChanges(next));
-    root.hidden = !next;
-    noteLine.hidden = !saved || next?.stampId !== saved.stampId || changed;
-    noteLine.textContent = noteLine.hidden ? "" : saved!.note;
+    root.hidden = !next && !busy;
+    showSaved(Boolean(saved && next?.stampId === saved.id && !changed));
     row.parentElement!.classList.toggle("changed", changed);
     undoButton.hidden = !changed;
     saveButton.hidden = !changed || Boolean(problem);

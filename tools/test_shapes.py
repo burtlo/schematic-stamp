@@ -10,7 +10,8 @@ import nbtlib
 import numpy as np
 
 from litematic_to_schem import build_schem
-from shapes import group, outline
+from shapes import group, outline, shape_with
+from shopping_list import add_saved_stamp
 from slim_games import extras, move
 
 
@@ -44,6 +45,31 @@ class ShapeTests(unittest.TestCase):
             ("houses", "alone"): ["y", True], ("rings", "r1"): ["x", True],
             ("rings", "r--a"): ["z", False], ("rings", "r--b"): ["z", False], ("houses", "none"): None,
         }), {"h1": "h1", "h2": "h1", "h1--birch": "h1"})
+
+    def test_a_saved_palette_joins_the_catalog_beside_its_build(self) -> None:
+        planks = ["minecraft:oak_planks", "minecraft:stone"]
+        first, last = self.stamp("a", planks, variant=1), self.stamp("b", planks, variant=2)
+        saved = self.stamp("a--birch", ["minecraft:birch_planks", "minecraft:stone"], madeFrom="a", name="Birch")
+        cut = self.stamp("a--cut", planks, filled=2, madeFrom="a")
+        self.assertEqual(shape_with(saved, first, "a"), "a")
+        self.assertEqual(shape_with(saved, first, None), "a")
+        self.assertIsNone(shape_with(cut, first, "a"))
+        self.assertIsNone(shape_with(saved, self.stamp("own", planks), None))
+        for folder, wood in ((first, "oak"), (last, "oak"), (saved, "birch")):
+            rows = [{"id": f"minecraft:{wood}_planks", "name": f"{wood.title()} Planks", "count": 2}]
+            (folder / "materials.json").write_text(json.dumps({"items": rows}), encoding="utf-8")
+        catalog = self.root / "catalog.json"
+        catalog.write_text(json.dumps({"categories": ["houses"], "stamps": [{"id": i, "category": "houses"} for i in "ab"]}), encoding="utf-8")
+        self.assertFalse(add_saved_stamp(saved, first, catalog))
+        search = self.root / "blocks.json"
+        search.write_text(json.dumps({"blocks": [["minecraft:oak_planks", "Oak Planks"]], "uses": [[0], [0]]}), encoding="utf-8")
+        self.assertTrue(add_saved_stamp(saved, first, catalog))
+        rows = json.loads(catalog.read_text(encoding="utf-8"))["stamps"]
+        self.assertEqual([(row["id"], row.get("shape")) for row in rows], [("a", "a"), ("a--birch", "a"), ("b", None)])
+        self.assertEqual(rows[1]["name"], "Birch")
+        self.assertEqual(json.loads(search.read_text(encoding="utf-8")),
+                         {"blocks": [["minecraft:oak_planks", "Oak Planks"], ["minecraft:birch_planks", "Birch Planks"]], "uses": [[0], [1], [0]]})
+        self.assertFalse(add_saved_stamp(saved, first, catalog))
 
     def test_setting_aside_keeps_one_of_each_whatever_is_in_use_and_whatever_differs(self) -> None:
         game = self.root / "game"

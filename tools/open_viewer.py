@@ -110,7 +110,7 @@ class Viewer(SimpleHTTPRequestHandler):
         if not 0 < size <= MAX_UPLOAD:
             return self.send_error(413)
         if not IMPORT_LOCK.acquire(False):
-            return self.send_error(409, "Another import is running.")
+            return self.send_error(409, "Something else is being added to your stamps. Wait a moment, then try again.")
         try:
             body = self.rfile.read(size)
             if category == "category":

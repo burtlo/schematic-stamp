@@ -142,7 +142,7 @@ export function importStamps(repo: string): Plugin {
           return;
         }
         if (busy) {
-          send(res, 409, JSON.stringify({ error: "Another import is running." }));
+          send(res, 409, JSON.stringify({ error: "Something else is being added to your stamps. Wait a moment, then try again." }));
           return;
         }
         busy = true;
