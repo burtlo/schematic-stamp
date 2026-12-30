@@ -58,19 +58,24 @@ function serveLibrary(): Plugin {
   };
 }
 
-/** Tell open pages when the block models are exported again, so they redraw without a reload. */
-function announceBlockModels(): Plugin {
+/** Tell open pages when the block models or the item pictures are exported again, so they redraw without a reload. */
+function announceExports(): Plugin {
   return {
-    name: "announce-block-models",
+    name: "announce-exports",
     configureServer(server) {
-      const states = path.resolve(root, "public", "mc-assets", "states.json");
-      let timer: ReturnType<typeof setTimeout> | undefined;
+      const assets = path.resolve(root, "public", "mc-assets");
+      const events = new Map([
+        [path.join(assets, "states.json"), "stamp:block-models"],
+        [path.join(assets, "items.json"), "stamp:items"],
+      ]);
+      const timers = new Map<string, ReturnType<typeof setTimeout>>();
       const onWrite = (file: string) => {
-        if (path.resolve(file) !== states) return;
-        clearTimeout(timer);
-        timer = setTimeout(() => server.ws.send({ type: "custom", event: "stamp:block-models" }), 1000);
+        const event = events.get(path.resolve(file));
+        if (!event) return;
+        clearTimeout(timers.get(event));
+        timers.set(event, setTimeout(() => server.ws.send({ type: "custom", event }), 1000));
       };
-      server.watcher.add(states);
+      server.watcher.add([...events.keys()]);
       server.watcher.on("change", onWrite);
       server.watcher.on("add", onWrite);
     },
@@ -84,5 +89,5 @@ export default defineConfig({
     port: 5174,
     fs: { allow: [root, repo] },
   },
-  plugins: [serveLibrary(), announceBlockModels(), importStamps(repo)],
+  plugins: [serveLibrary(), announceExports(), importStamps(repo)],
 });

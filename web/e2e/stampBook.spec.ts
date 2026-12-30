@@ -1560,6 +1560,45 @@ test("block lists: icons turn into the view's pictures on every tab, and follow 
   expect(errors).toEqual([]);
 });
 
+test("list: raw resources to gather instead of the blocks, with ticks of their own", async ({ page }) => {
+  const errors = watchErrors(page);
+  await openLoaded(page, `/#/redstone/${andGate.id}`);
+  await page.locator('[data-list="shopping"]').click();
+  const raw = page.locator('[data-gather="raw"]');
+  const rows = page.locator("#hud-materials-list li");
+  await expect(raw).toBeVisible();
+  const blocks = await rows.count();
+  await raw.click();
+  await expect(raw).toHaveAttribute("aria-pressed", "true");
+  // A redstone torch or repeater takes redstone; nothing listed is itself a block to craft.
+  const dust = page.locator('#hud-materials-list li[data-raw="minecraft:redstone"]');
+  await expect(dust).toBeVisible();
+  await expect(page.locator('#hud-materials-list li[data-raw="minecraft:redstone_torch"]')).toHaveCount(0);
+  await expect(page.locator("#hud-list-head [data-swap-mode]")).toBeHidden();
+  const one = Number(await dust.locator(".count").innerText());
+  await page.locator('[data-builds="1"]').click();
+  await expect(dust.locator(".count")).toHaveText(String(one * 2));
+  await page.locator('[data-builds="-1"]').click();
+
+  // Ticks are kept apart from the blocks', and both choices last.
+  await dust.click();
+  await expect(page.locator(".ticked")).toHaveText(/^1 of /);
+  await page.locator('[data-gather="blocks"]').click();
+  await expect(rows).toHaveCount(blocks);
+  await expect(page.locator(".ticked")).toHaveText(/^0 of /);
+  await raw.click();
+  await reload(page);
+  await page.locator('[data-list="shopping"]').click();
+  await expect(dust).toHaveClass(/done/);
+  await page.locator("[data-clear]").click();
+  await expect(dust).not.toHaveClass(/done/);
+  // X goes back to the blocks, which are what can be swapped.
+  await page.keyboard.press("x");
+  await expect(page.locator('[data-gather="blocks"]')).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("#hud-list-head [data-swap-mode]")).toHaveAttribute("aria-pressed", "true");
+  expect(errors).toEqual([]);
+});
+
 test("a house in many palettes is one stamp, and Design switches between them", async ({ page }) => {
   const members = new Map<string, Stamp[]>();
   for (const stamp of catalog.stamps as Stamp[]) if (stamp.shape) members.set(stamp.shape, [...(members.get(stamp.shape) ?? []), stamp]);

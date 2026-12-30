@@ -10,6 +10,7 @@ Writes:
   <out>/blocks/NAME.json   every state of one block, read when a stamp has it
   <out>/items.png
   <out>/items.json
+  <out>/recipes.json       how each item is made from what is gathered
 
 Usage:
   py -3.13 tools/export_web_assets.py
@@ -36,6 +37,7 @@ from item_icons import (
     export_item_icons,
 )
 from mc_block_models import DEFAULT_JAR, MinecraftAssets, load_assets
+from recipes import recipe_items, recipe_payload
 from render_ingame_preview import atlas_mips, base_name, iter_library_schems, pack_atlas
 from schem_io import CATALOGS, EMPTY_BLOCKS, load_schem, parse_state
 from solid_blocks import drawn_states, solid_blocks
@@ -217,11 +219,19 @@ def export_web_assets(library: Path, out_dir: Path, jar: Path, category: str | N
         )
         print(f"Wrote {out_dir / 'atlas.png'} ({atlas.size[0]}x{atlas.size[1]})")
         print(f"Wrote {out_dir / 'states.json'} ({len(drawn)} states in the library)")
-        item_ids = sorted({*collect_icon_ids(library, states), *(item for item, _, _ in swaps.offered)})
+        item_ids = sorted({*collect_icon_ids(library, states), *(item for item, _, _ in swaps.offered), *write_recipes(jar, out_dir)})
         export_item_icons(assets, item_ids, out_dir, ingame_dir=DEFAULT_INGAME_ICON_DIR)
         return payload
     finally:
         assets.close()
+
+
+def write_recipes(jar: Path, out_dir: Path) -> set[str]:
+    """Write how items are made; returns the items that can be gathered for them, which need pictures too."""
+    payload = recipe_payload(jar)
+    (out_dir / "recipes.json").write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
+    print(f"Wrote {out_dir / 'recipes.json'} ({len(payload['made'])} recipes)")
+    return recipe_items(payload)
 
 
 def collect_icon_ids(library: Path, states: list[str]) -> list[str]:
@@ -251,6 +261,7 @@ def main() -> None:
         item_ids = sorted({*collect_icon_ids(args.library, collect_states(args.library, args.category)), *(row[0] for row in written.get("blocks", []))})
         if not item_ids:
             raise SystemExit("No materials.json files found in the library, and no exported states.json")
+        item_ids = sorted({*item_ids, *write_recipes(args.jar, args.out)})
         assets = load_assets(args.jar)
         try:
             export_item_icons(assets, item_ids, args.out, ingame_dir=args.ingame_icons)

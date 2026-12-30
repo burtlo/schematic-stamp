@@ -1,8 +1,9 @@
 import { picturesOf, type PhotoInfo } from "./photos";
 import { createCategory, mountImport, putInGame, reopenAt, saveSwapped, type KeptLayers } from "./importStamps";
-import { ITEM_ICON_DISPLAY, itemSpriteHtml, loadItemAtlas, loadItemSheet, paintItemIcon, type ItemAtlas } from "./itemIcons";
+import { ITEM_ICON_DISPLAY, itemSpriteHtml, loadItemAtlas, loadItemSheet, paintItemIcon, reloadItems, type ItemAtlas } from "./itemIcons";
 import { createThumbLoader } from "./thumbLoader";
 import { swapTile } from "./pictureFade";
+import { loadRecipes, rawResources, type Recipes } from "./rawResources";
 import { makeCollapsible } from "../viewer/collapsible";
 import { hidePanel, showPanel } from "../viewer/panelMotion";
 import { icon } from "../icons/icons";
@@ -57,6 +58,10 @@ const ROLE_HINTS: Record<MaterialRole, string> = {
 
 /** One row of the List: `free` of the blocks can be any solid block, as strictly as `role` says; `noItem` ones, like water, come in no stacks. */
 export type ListRow = { id: string; name: string; count: number; free: number; role?: MaterialRole; noItem?: true };
+
+/** A raw resource as listed. Of the blocks it goes into, only the first few are named. */
+type ListedRaw = { id: string; name: string; count: number; into: string[] };
+const INTO_SHOWN = 3;
 
 /** Most used first; the same count goes by name. */
 const byCount = (a: { count: number; name: string }, b: { count: number; name: string }) => b.count - a.count || a.name.localeCompare(b.name);
@@ -270,6 +275,7 @@ export type ListRowHover = { kind: "material"; itemId: string } | { kind: "setti
 
 const BLOCKS_LAYOUT_KEY = "stamp-book:blocks-layout";
 const BUILDS_KEY = "stamp-book:builds";
+const GATHER_RAW_KEY = "stamp-book:gather-raw";
 const GATHERED_KEY = "stamp-book:gathered";
 
 function readMap<T>(key: string): Record<string, T> {
@@ -525,7 +531,7 @@ export function mountStampHud(
   let homeSearch = "";
   /** Copies of each stamp to gather for, by stamp id (absent means 1). */
   const builds = readMap<number>(BUILDS_KEY);
-  /** Rows ticked off as gathered or set, by stamp id: "m:<item id>" and "s:<setting>". */
+  /** Rows ticked off as gathered or set, by stamp id: "m:<item id>", "r:<item id>" for raw resources, and "s:<setting>". */
   const gathered = readMap<string[]>(GATHERED_KEY);
   const buildsOf = (stamp: Stamp) => Math.max(1, Math.min(99, Math.floor(builds[stamp.id] || 1)));
   const isDone = (stamp: Stamp, key: string) => (gathered[stamp.id] ?? []).includes(key);
@@ -947,13 +953,58 @@ export function mountStampHud(
       const action = swapMode ? (swapSources(row.id).length ? "Click to swap" : "This can't be swapped") : "Click to tick off";
       return `<li class="${hover}${done}${swapClass(row.id)}" data-item="${esc(row.id)}" title="${action}">${iconHtml}<span class="count">${count}</span><span class="item-name">${esc(row.name)}${stackHtml}${freeHtml}${wasHtml(row.id)}</span>${undoHtml(row.id)}<span class="tick" aria-hidden="true"></span>${swapIcon}</li>`;
     };
-    const rows = listRows(stamp).map(materialRow).join("");
-    list.innerHTML = rows || "<li>No materials</li>";
+    const raw = rawOf(stamp);
+    const rows = raw ? raw.rows.map((row) => rawRowHtml(stamp, row)) : listRows(stamp).map(materialRow);
+    list.innerHTML = rows.join("") || "<li>No materials</li>";
+    renderGathering(raw);
     renderVisibility(stamp);
     renderSettings(stamp);
     renderListTools(stamp);
     paintMaterialIcons();
     applyMaterialHover();
+  }
+
+  /** What to gather for the open stamp, when the List shows that. */
+  function rawOf(stamp: Stamp): { rows: ListedRaw[]; fuel: number; cut: boolean } | null {
+    if (!gatherRaw || !recipes) return null;
+    const copies = buildsOf(stamp);
+    const blocks = listRows(stamp).filter((row) => !row.noItem).map(({ id, count }) => ({ id, count: count * copies }));
+    const raw = rawResources(blocks, recipes);
+    return { ...raw, rows: raw.rows.map((row) => ({ ...row, name: titleCaseId(row.id) })).sort(byCount) };
+  }
+
+  function rawRowHtml(stamp: Stamp, { id, name, count, into }: ListedRaw): string {
+    const stacks = stackText(count, stackSize(id));
+    const uses = into.map((block) => titleCaseId(block));
+    const few = uses.length > INTO_SHOWN ? `${uses.slice(0, INTO_SHOWN).join(", ")} and ${uses.length - INTO_SHOWN} more` : uses.join(", ");
+    return `<li class="${isDone(stamp, `r:${id}`) ? "done" : ""}" data-raw="${esc(id)}" title="${esc(uses.length ? `For ${uses.join(", ")}\n` : "")}Click to tick off">${listIconHtml(id)}<span class="count">${count}</span><span class="item-name">${esc(name)}${stacks ? `<small class="stacks">${stacks}</small>` : ""}${few ? `<small class="free">For ${esc(few)}</small>` : ""}</span><span class="tick" aria-hidden="true"></span></li>`;
+  }
+
+  /** The switch between blocks and raw resources, and what the raw counts leave out. */
+  function renderGathering(raw: ReturnType<typeof rawOf>): void {
+    const head = root.querySelector("#hud-list-head") as HTMLElement;
+    head.querySelector<HTMLElement>(".gather-as")!.hidden = !recipes;
+    head.querySelector<HTMLElement>(".hud-slices-title")!.hidden = Boolean(recipes);
+    head.querySelectorAll<HTMLButtonElement>("[data-gather]").forEach((button) => button.setAttribute("aria-pressed", String((button.dataset.gather === "raw") === Boolean(raw))));
+    head.querySelector<HTMLElement>("[data-swap-mode]")!.hidden = Boolean(raw);
+    const note = head.querySelector<HTMLElement>(".gather-note")!;
+    note.textContent = [
+      raw?.fuel ? `Smelting takes ${raw.fuel} more coal.` : "",
+      raw?.cut ? "Counted with a stonecutter, which wastes the least." : "",
+    ].filter(Boolean).join(" ");
+    note.hidden = !note.textContent;
+  }
+
+  function setGatherRaw(on: boolean): void {
+    gatherRaw = on;
+    if (on && swapMode) setSwapMode(false);
+    try {
+      localStorage.setItem(GATHER_RAW_KEY, on ? "1" : "");
+    } catch {
+      /* keeps it for this visit */
+    }
+    renderMaterials();
+    (root.querySelector("#hud-materials-list") as HTMLElement).scrollTop = 0;
   }
 
   /** The build's own blocks behind a row of the open lists. */
@@ -976,6 +1027,7 @@ export function mountStampHud(
 
   function setSwapMode(on: boolean): void {
     swapMode = on;
+    if (on && gatherRaw && currentListView() === "shopping") setGatherRaw(false);
     if (!on) swapPicker.close();
     listsPanel.classList.toggle("swapping", on);
     root.querySelectorAll("[data-swap-mode]").forEach((button) => button.setAttribute("aria-pressed", String(on)));
@@ -1101,7 +1153,7 @@ export function mountStampHud(
     tools.hidden = view === "visibility" || view === "design";
     if (tools.hidden) return;
     const keys = view === "shopping"
-      ? listRows(stamp).map((row) => `m:${row.id}`)
+      ? rawOf(stamp)?.rows.map((row) => `r:${row.id}`) ?? listRows(stamp).map((row) => `m:${row.id}`)
       : (stamp.settings || []).map((row) => `s:${row.label}`);
     const done = keys.filter((key) => isDone(stamp, key)).length;
     const copies = buildsOf(stamp);
@@ -1180,7 +1232,7 @@ export function mountStampHud(
   function setListView(view: ListView): void {
     swapPicker.close();
     listView = view;
-    if (swapMode && (view === "settings" || view === "design")) setSwapMode(false);
+    if (swapMode && (view === "settings" || view === "design" || (view === "shopping" && gatherRaw))) setSwapMode(false);
     applyListView();
     const stamp = selectedStamp();
     if (stamp) renderListTools(stamp);
@@ -1662,8 +1714,14 @@ export function mountStampHud(
         </section>
       </div>
       <div class="list-head" id="hud-list-head" hidden>
-        <h3><span class="hud-slices-title">Blocks</span>${swapButton}</h3>
+        <h3><span class="hud-slices-title">Blocks</span>
+          <span class="gather-as" role="group" aria-label="List" hidden>
+            <button type="button" data-gather="blocks" title="The blocks to build with">Blocks</button>
+            <button type="button" data-gather="raw" title="What to collect to make them: logs, sand, iron ingots">Raw resources</button>
+          </span>
+          ${swapButton}</h3>
         ${swapHint}
+        <p class="meta gather-note" hidden></p>
       </div>
       <ol id="hud-materials-list" hidden></ol>
       <ol id="hud-settings-list" hidden></ol>
@@ -1739,6 +1797,14 @@ export function mountStampHud(
   let swapInfo: SwapInfo | null = null;
   /** Clicking a row swaps its block instead of hiding it or ticking it off. */
   let swapMode = false;
+  /** The List shows what to gather instead of the blocks themselves, once the recipes are there. */
+  let gatherRaw = false;
+  try {
+    gatherRaw = localStorage.getItem(GATHER_RAW_KEY) === "1";
+  } catch {
+    /* starts with the blocks */
+  }
+  let recipes: Recipes | null = null;
 
   book = mountBookView({
     stamps: () => (showingCategories() ? onePerShape(sortStamps(catalog.stamps, state.sort), state.selectedId) : gridStamps),
@@ -1879,6 +1945,11 @@ export function mountStampHud(
       openCategory(go.dataset.openTab!);
       return;
     }
+    const gather = target.closest<HTMLElement>("[data-gather]")?.dataset.gather;
+    if (gather) {
+      setGatherRaw(gather === "raw");
+      return;
+    }
     if (target.closest("[data-swap-mode]")) {
       setSwapMode(!swapMode);
       return;
@@ -1918,15 +1989,16 @@ export function mountStampHud(
       return;
     }
     if (target.closest("[data-clear]")) {
-      const prefix = currentListView() === "shopping" ? "m:" : "s:";
+      const prefix = currentListView() !== "shopping" ? "s:" : rawOf(stamp) ? "r:" : "m:";
       gathered[stamp.id] = (gathered[stamp.id] ?? []).filter((key) => !key.startsWith(prefix));
       if (!gathered[stamp.id].length) delete gathered[stamp.id];
       writeMap(GATHERED_KEY, gathered);
       renderMaterials();
       return;
     }
-    const li = target.closest<HTMLElement>("li[data-item], li[data-setting]");
-    if (li?.dataset.item && swapMode) swapPicker.open(li.dataset.item);
+    const li = target.closest<HTMLElement>("li[data-item], li[data-raw], li[data-setting]");
+    if (li?.dataset.raw) toggleDone(`r:${li.dataset.raw}`);
+    else if (li?.dataset.item && swapMode) swapPicker.open(li.dataset.item);
     else if (li) toggleDone(li.dataset.item ? `m:${li.dataset.item}` : `s:${li.dataset.setting}`);
   });
 
@@ -2030,12 +2102,22 @@ export function mountStampHud(
     pickStamp(stamps[next]);
   });
 
-  void Promise.all([loadItemAtlas(), loadItemSheet()]).then(([atlas, sheet]) => {
+  const showItems = ([atlas, sheet]: [ItemAtlas | null, HTMLImageElement]) => {
     itemAtlas = atlas;
     itemSheet = sheet;
     renderMaterials();
     swapPicker.update(swapInfo);
     designPanel.update(designInfo);
+  };
+  const showRecipes = (loaded: Recipes | null) => {
+    recipes = loaded;
+    renderMaterials();
+  };
+  void Promise.all([loadItemAtlas(), loadItemSheet()]).then(showItems);
+  void loadRecipes().then(showRecipes);
+  import.meta.hot?.on("stamp:items", () => {
+    void reloadItems().then(showItems).catch(console.warn);
+    void loadRecipes().then(showRecipes);
   });
 
   if (state.blocks.length) needBlocks();

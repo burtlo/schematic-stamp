@@ -93,7 +93,7 @@ def build_due() -> list[str]:
         due.append("the viewer's catalog is older than the library or the code that writes it")
     if modified(REPO / "guides" / "catalog.js") < newest:
         due.append("the printable guides are older than the library")
-    exporters = [TOOLS / "mc_block_models.py", TOOLS / "export_web_assets.py", TOOLS / "swap_blocks.py"]
+    exporters = [TOOLS / "mc_block_models.py", TOOLS / "export_web_assets.py", TOOLS / "swap_blocks.py", TOOLS / "recipes.py"]
     if modified(WEB_PUBLIC / "mc-assets" / "states.json") < max(modified(path) for path in exporters):
         due.append("the viewer's block models are older than the code that draws them")
     return due

@@ -8,8 +8,6 @@ export type ItemAtlas = {
   icons: Record<string, [number, number]>;
 };
 
-let sheetPromise: Promise<HTMLImageElement> | null = null;
-
 export async function loadItemAtlas(): Promise<ItemAtlas | null> {
   const res = await fetch("/mc-assets/items.json");
   if (!res.ok) return null;
@@ -17,15 +15,20 @@ export async function loadItemAtlas(): Promise<ItemAtlas | null> {
 }
 
 export function loadItemSheet(src = "/mc-assets/items.png"): Promise<HTMLImageElement> {
-  if (!sheetPromise) {
-    sheetPromise = new Promise((resolve, reject) => {
-      const img = new Image();
-      img.onload = () => resolve(img);
-      img.onerror = () => reject(new Error(`Failed to load ${src}`));
-      img.src = src;
-    });
-  }
-  return sheetPromise;
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error(`Failed to load ${src}`));
+    img.src = src;
+  });
+}
+
+/** Read the pictures again after an export: a new address, so that the old sheet isn't shown at the new places. */
+export async function reloadItems(): Promise<[ItemAtlas | null, HTMLImageElement]> {
+  const src = `/mc-assets/items.png?${Date.now()}`;
+  const loaded = await Promise.all([loadItemAtlas(), loadItemSheet(src)]);
+  document.documentElement.style.setProperty("--item-sheet", `url("${src}")`);
+  return loaded;
 }
 
 /** An icon as a plain element showing its part of the sheet, for long lists where a canvas each would be heavy. */
