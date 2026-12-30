@@ -399,10 +399,16 @@ def write_catalog_json(
 
 
 def replace_json(path: Path, data: dict) -> None:
-    """Write a file the viewer may be reading, in one go."""
+    """Write a file the viewer may be reading, in one go. Windows refuses that while another program has the file
+    open, which the viewer's server can for as long as it runs; then it is written over where it is."""
+    text = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
     fresh = path.with_suffix(".tmp")
-    fresh.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-    fresh.replace(path)
+    fresh.write_text(text, encoding="utf-8")
+    try:
+        fresh.replace(path)
+    except PermissionError:
+        path.write_text(text, encoding="utf-8")
+        fresh.unlink()
 
 
 def add_saved_stamp(stamp_dir: Path, original: Path, web_catalog: Path = WEB_CATALOG, jar: Path = DEFAULT_JAR) -> bool:

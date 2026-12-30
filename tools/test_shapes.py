@@ -5,13 +5,14 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import nbtlib
 import numpy as np
 
 from litematic_to_schem import build_schem
 from shapes import group, outline, shape_with
-from shopping_list import add_saved_stamp
+from shopping_list import add_saved_stamp, replace_json
 from slim_games import extras, move
 
 
@@ -70,6 +71,14 @@ class ShapeTests(unittest.TestCase):
         self.assertEqual(json.loads(search.read_text(encoding="utf-8")),
                          {"blocks": [["minecraft:oak_planks", "Oak Planks"], ["minecraft:birch_planks", "Birch Planks"]], "uses": [[0], [1], [0]]})
         self.assertFalse(add_saved_stamp(saved, first, catalog))
+
+    def test_a_file_the_viewer_holds_open_is_written_all_the_same(self) -> None:
+        path = self.root / "catalog.json"
+        path.write_text("{}", encoding="utf-8")
+        with mock.patch.object(Path, "replace", side_effect=PermissionError):
+            replace_json(path, {"stamps": [1]})
+        self.assertEqual(json.loads(path.read_text(encoding="utf-8")), {"stamps": [1]})
+        self.assertFalse(path.with_suffix(".tmp").exists())
 
     def test_setting_aside_keeps_one_of_each_whatever_is_in_use_and_whatever_differs(self) -> None:
         game = self.root / "game"

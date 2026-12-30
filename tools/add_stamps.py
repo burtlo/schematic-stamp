@@ -23,9 +23,10 @@ from pathlib import Path
 
 from extract_library import write_stamp_files
 from game_copy import copy_to_games, put_in_games
+from make_thumbs import write_thumb
 from litematic_to_schem import DEFAULT_JAR, convert, save_stamp
 from schem_io import load_schem
-from shopping_list import add_saved_stamp
+from shopping_list import add_saved_stamp, replace_json
 from stamp_config import voice_profiles
 from stamp_lock import exclusive
 from stamp_variant import Layers, save_swapped
@@ -69,9 +70,7 @@ def new_category(title: str) -> str:
         data = json.loads(catalog.read_text(encoding="utf8"))
         if name not in data["categories"]:
             data["categories"].append(name)
-            tmp = catalog.with_suffix(".tmp")
-            tmp.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf8")
-            tmp.replace(catalog)
+            replace_json(catalog, data)
     return name
 
 
@@ -112,21 +111,18 @@ def add(name: Path, data: bytes, prefix: str, temp: Path, category: str) -> tupl
 
 def build(category: str, added: list[Path], saved_from: Path | None = None) -> None:
     """Previews and thumbnails for one category (only stale ones), then the catalog and web assets. One stamp saved
-    from another is only added to the catalog, and every block it can have is in the web assets (tools/swap_blocks.py)."""
-    def run(*steps: str) -> None:
-        subprocess.run([sys.executable, str(ROOT / "tools/stamp.py"), "build", "--category", category, *steps],
+    from another is drawn and added to the catalog on its own, and every block it can have is in the web assets (tools/swap_blocks.py)."""
+    def run(tool: str, *args: str) -> None:
+        subprocess.run([sys.executable, str(ROOT / "tools" / tool), *args],
                        cwd=ROOT, check=True, env={**os.environ, "PYTHONUTF8": "1"})
 
     if saved_from is None:
-        run()
+        run("stamp.py", "build", "--category", category)
     else:
-        run("--only", "previews", "thumbnails")
-        try:
-            listed = add_saved_stamp(added[0], saved_from)
-        except OSError:  # The viewer had the file open.
-            listed = False
-        if not listed:
-            run("--only", "catalog")
+        run("render_ingame_preview.py", "--schem", str(added[0]))
+        write_thumb(added[0])
+        if not add_saved_stamp(added[0], saved_from):
+            run("stamp.py", "build", "--only", "catalog")
     if not (DIST / "catalog.json").is_file():
         return
     # A built viewer serves web/dist: give it the new stamps and the new catalog, nothing else.
