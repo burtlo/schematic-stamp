@@ -101,6 +101,8 @@ export function createVirtualGrid(
   let width = -1;
   new ResizeObserver(() => {
     const next = scroller.clientWidth;
+    // Folded away: nothing to see, and the same tiles are wanted when it opens again.
+    if (!next) return;
     render(next !== width);
     width = next;
   }).observe(scroller);

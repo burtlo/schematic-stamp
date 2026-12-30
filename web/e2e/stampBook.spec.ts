@@ -1875,7 +1875,8 @@ test("a house in many palettes is one stamp, and Design switches between them", 
   const house = [...members.values()].find((all) => all.length > 5);
   test.skip(!house, "needs a house pack");
   const [first, , third] = house!;
-  await page.goto(`/#/${third.category}/${third.id}`);
+  // The palettes to mix with, and so the panel's height, come once the build has loaded.
+  await openLoaded(page, `/#/${third.category}/${third.id}`);
   const selected = page.locator("#hud-library-grid .hud-thumb.selected");
   await expect(selected).toHaveAttribute("data-id", third.id);
   await expect(selected).toHaveClass(/stacked/);
@@ -1890,11 +1891,20 @@ test("a house in many palettes is one stamp, and Design switches between them", 
   // Beside the stamps it has at most this much of the column.
   const shared = await page.locator("#hud-palettes").evaluate((panel) => Math.round(panel.parentElement!.getBoundingClientRect().height * 0.58));
   await expect.poll(height).toBeLessThanOrEqual(shared + 1);
+  await page.locator("#hud-library-grid .hud-thumb").evaluateAll((all) => all.forEach((tile) => tile.setAttribute("data-kept", "")));
   await page.locator(".hud-library .panel-fold").click();
   await expect.poll(height).toBeGreaterThan(shared + 50);
   expect(await gap()).toBeGreaterThanOrEqual(0);
   await page.locator(".hud-library .panel-fold").click();
   await expect.poll(height).toBeLessThanOrEqual(shared + 1);
+  // Unfolding shows the tiles in view again instead of drawing them anew; rows farther off come and go with the height.
+  await page.waitForTimeout(400);
+  const inView = await page.locator("#hud-library-grid .hud-thumb").evaluateAll((all) => {
+    const view = document.querySelector(".hud-library-scroll")!.getBoundingClientRect();
+    return all.filter((tile) => tile.getBoundingClientRect().bottom > view.top && tile.getBoundingClientRect().top < view.bottom).map((tile) => tile.hasAttribute("data-kept"));
+  });
+  expect(inView.length).toBeGreaterThan(3);
+  expect(inView).not.toContain(false);
   // The other tiles are left alone, and the last picture stays over the new one until that has loaded.
   await page.evaluate(() => document.querySelectorAll("#hud-library-grid .hud-thumb").forEach((tile) => tile.setAttribute("data-was", "")));
   const pictures = await page.locator(`[data-build-palette="${first.id}"]`).evaluate((button: HTMLElement) => {
