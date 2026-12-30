@@ -1,6 +1,6 @@
 /**
  * Collections: your own named groups of stamps ("Castle build", "Clocks to try"), kept in this browser.
- * A stamp can sit in any number of them. Favorites stays the one-key star beside them.
+ * A stamp can sit in any number of them. Favorites is kept apart, as it is always there; one list ticks them all (keepIn.ts).
  */
 
 export type Collection = { id: string; name: string; ids: string[] };

@@ -1788,7 +1788,6 @@ kbd {
 
 /* Collections: your own named groups, next to Favorites. */
 .head-actions { display: flex; gap: 0.3rem; flex-shrink: 0; }
-.star.collect.active svg { fill: none; transform: none; }
 .in-collections { margin-top: 0.15rem; }
 .in-collections .link,
 .hud-place-tools .link {
@@ -1814,8 +1813,7 @@ kbd {
 .hud-place-tools .link.danger { text-decoration-color: #f4b3ac; }
 .hud-place-tools form { display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: center; width: 100%; }
 .hud-place-tools input { flex: 1 1 8rem; min-width: 0; }
-.hud-place-tools button[type="submit"],
-.collect-new button {
+.hud-place-tools button[type="submit"] {
   border: 1px solid #1d4f91;
   background: #1d4f91;
   color: #fff;
@@ -1828,39 +1826,47 @@ kbd {
 .hud-library.collapsed .hud-block-filter { display: none; }
 .hud-cat-thumb-empty .icon { opacity: 0.8; }
 
-.collect-menu {
-  position: fixed;
-  z-index: 300;
-  width: 260px;
-  max-height: min(70vh, 420px);
-  overflow: auto;
-  padding: 0.6rem 0.7rem;
-  background: rgb(var(--panel-rgb));
-  color: var(--text);
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  box-shadow: 0 12px 32px rgba(var(--shadow-rgb), 0.45);
-  font-size: 13px;
-  animation: collect-in 0.16s cubic-bezier(0.16, 1, 0.3, 1);
-}
-@keyframes collect-in { from { opacity: 0; transform: translateY(-4px); } }
-.collect-title { margin: 0 0 0.4rem; color: var(--muted); }
-.collect-title b { color: var(--text); font-weight: 600; }
-.collect-menu ul { list-style: none; margin: 0 0 0.5rem; padding: 0; }
-.collect-menu label {
-  display: flex;
-  align-items: center;
-  gap: 0.45rem;
-  padding: 0.25rem 0.3rem;
-  border-radius: 6px;
-  cursor: pointer;
-}
-.collect-menu label:hover { background: rgba(var(--fg-rgb), 0.07); }
-.collect-menu label span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.collect-menu label small { color: var(--muted); font-variant-numeric: tabular-nums; }
-.collect-empty { margin: 0 0 0.5rem; color: var(--muted); }
-.collect-new { display: flex; gap: 0.35rem; }
-.collect-new input,
+/* Favorites and collections, a list to tick that grows out of one button, see keepIn.ts. Above the book, which has the button too. */
+.keep-in { z-index: 300; border-color: var(--gold); font-size: 0.85rem; }
+.keep-in[hidden] { display: none; }
+.keep-in:not([hidden]) { display: flex; flex-direction: column; max-height: min(80vh, 30rem); }
+.keep-in > * { flex: 0 0 auto; }
+.keep-in [hidden] { display: none; }
+.keep-list { position: relative; list-style: none; margin: 0; padding: 0.35rem; overflow-y: auto; scrollbar-width: thin; }
+.keep-in > .keep-list { flex: 0 1 auto; min-height: 3.2rem; }
+.keep-list label { display: flex; align-items: center; gap: 0.6rem; padding: 0.3rem 0.45rem; border-radius: 8px; cursor: pointer; }
+.keep-list label:hover, .keep-new:hover { background: rgba(var(--fg-rgb), 0.07); }
+.keep-list label:has(:focus-visible) { outline: 2px solid var(--gold); outline-offset: -2px; }
+.keep-list img, .keep-blank, .keep-new svg { flex: 0 0 34px; width: 34px; height: 34px; box-sizing: border-box; border-radius: 6px; }
+.keep-list img { object-fit: cover; }
+.keep-blank { display: grid; place-items: center; background: rgba(var(--accent-rgb), 0.18); color: var(--gold); }
+.keep-list li[data-key="favorites"] .keep-blank svg { fill: currentColor; }
+.keep-name { flex: 1; min-width: 0; line-height: 1.25; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.keep-name small { display: block; color: var(--muted); font-size: 0.75rem; font-weight: 400; }
+.keep-list input { position: absolute; opacity: 0; pointer-events: none; }
+.keep-check { flex: 0 0 22px; display: grid; place-items: center; height: 22px; box-sizing: border-box; border: 2px solid rgba(var(--fg-rgb), 0.4); border-radius: 50%; color: rgb(var(--panel-rgb)); transition: background 0.15s ease, border-color 0.15s ease; }
+.keep-check svg { stroke-width: 3.5; scale: 0; transition: scale 0.25s cubic-bezier(0.34, 1.56, 0.64, 1); }
+.keep-list label:hover .keep-check { border-color: var(--gold); }
+:checked + .keep-check { background: var(--gold); border-color: var(--gold); }
+:checked + .keep-check svg { scale: 1; }
+.keep-find, .keep-form input { box-sizing: border-box; min-width: 0; font: inherit; color: var(--text); background: var(--input-bg); border: 1px solid var(--line); border-radius: 8px; padding: 0.4rem 0.6rem; }
+.keep-find { margin: 0.6rem 0.75rem 0.1rem; }
+.keep-none { margin: 0; padding: 0.3rem 0.8rem 0.7rem; color: var(--muted); }
+.keep-new { display: flex; align-items: center; gap: 0.6rem; margin: 0; padding: 0.4rem 0.8rem; border: none; border-top: 1px solid var(--line); background: none; color: var(--text); font: inherit; font-weight: 600; text-align: left; cursor: pointer; }
+.keep-new svg { padding: 8px; border: 1px dashed rgba(var(--fg-rgb), 0.35); color: var(--gold); }
+.keep-form { display: flex; flex-wrap: wrap; gap: 0.4rem; padding: 0.55rem 0.75rem 0.65rem; border-top: 1px solid var(--line); }
+.keep-form input { flex: 1; }
+.keep-form button { font: inherit; font-weight: 600; color: var(--gold); background: rgba(var(--accent-rgb), 0.14); border: 1px solid var(--gold); border-radius: 8px; padding: 0.3rem 0.8rem; cursor: pointer; }
+.keep-mark { display: contents; }
+.keep-new:focus-visible { outline: 2px solid var(--gold); outline-offset: -3px; border-radius: 0 0 11px 11px; }
+.keep-error { flex-basis: 100%; margin: 0; color: #f4b3ac; }
+:root[data-theme="bright"] .keep-error { color: #a3260c; }
+.keep-error:empty { display: none; }
+/* Plus until the stamp is kept somewhere, then a check that pops in. */
+.star.keep.active svg { fill: none; transform: none; }
+.star.keep[data-kept="true"] svg, .keep-mark[data-kept="true"] svg { animation: keep-pop 0.3s cubic-bezier(0.34, 1.56, 0.64, 1); }
+@keyframes keep-pop { from { scale: 0.6; } }
+@media (prefers-reduced-motion: reduce) { .keep-check, .keep-check svg { transition: none; } .star.keep[data-kept="true"] svg, .keep-mark[data-kept="true"] svg { animation: none; } }
 .hud-place-tools input {
   flex: 1;
   min-width: 0;
@@ -1871,10 +1877,6 @@ kbd {
   padding: 0.25rem 0.45rem;
   font: inherit;
 }
-.collect-error { margin: 0.3rem 0 0; color: #f4b3ac; font-size: 12px; }
-.collect-error:empty { display: none; }
-@media (prefers-reduced-motion: reduce) { .collect-menu { animation: none; } }
-
 /* Search by block: chips under the search box. */
 .hud-block-filter {
   display: flex;
@@ -2113,8 +2115,7 @@ kbd {
 }
 .book-actions button.primary { background: #1d4f91; border-color: #1d4f91; color: #fff; font-weight: 700; }
 .book-actions button.primary:hover { background: #255fae; }
-.book-actions [data-star].on { color: var(--gold); border-color: var(--gold); }
-.book-actions [data-star].on svg { fill: currentColor; }
+.book-actions .keep.active { color: var(--gold); border-color: var(--gold); }
 .book-materials { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.25rem; }
 .book-materials li { display: flex; align-items: center; gap: 0.5rem; font-size: 13px; }
 .book-materials .count { color: var(--gold); font-weight: 600; min-width: 2.6em; text-align: right; font-variant-numeric: tabular-nums; }
@@ -2209,12 +2210,12 @@ kbd {
 .hud-save { border-color: var(--gold); }
 .hud-save [hidden], .hud-save p:empty { display: none; }
 /* Its picture lies in the corner, where the button's was. */
-.hud-save .save-title { position: relative; display: flex; align-items: center; box-sizing: border-box; width: 100%; padding: 0; border: none; border-bottom: 1px solid var(--line); border-radius: 0; background: rgba(var(--accent-rgb), 0.18); color: var(--gold); text-align: left; }
-.save-title svg { position: absolute; right: calc((var(--button) - 20px) / 2 - 1px); }
-.save-title h3 { flex: 1; margin: 0; padding: 0 0.75rem; font-size: 0.95rem; overflow-wrap: anywhere; opacity: 0; transition: opacity 140ms 60ms; }
+.pop-head, .hud-save .save-title { position: relative; display: flex; align-items: center; box-sizing: border-box; width: 100%; padding: 0; border: none; border-bottom: 1px solid var(--line); border-radius: 0; background: rgba(var(--accent-rgb), 0.18); color: var(--gold); text-align: left; }
+.pop-head svg, .save-title svg { position: absolute; right: calc((var(--button) - 20px) / 2 - 1px); }
+.pop-head h3, .save-title h3 { flex: 1; min-width: 0; margin: 0; padding: 0 calc(var(--button) + 0.3rem) 0 0.75rem; font-size: 0.95rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: 0; transition: opacity 140ms 60ms; }
 .hud-save .save-name { font-size: 0.95rem; font-weight: 600; overflow-wrap: anywhere; }
-.pop-out.open .save-title h3 { opacity: 1; }
-@media (prefers-reduced-motion: reduce) { .save-title h3 { transition: none; } }
+.pop-out.open :is(.pop-head, .save-title) h3 { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { :is(.pop-head, .save-title) h3 { transition: none; } }
 .hud-save p { margin: 0; }
 /* Both lines lie in one place and keep it: the layer squares under them must stay put while someone drags over them. */
 .about-row { display: grid; align-items: center; }

@@ -10,7 +10,8 @@ export type PopOut = {
 };
 
 export type PopOutOptions = {
-  button: HTMLButtonElement;
+  /** The button, or a way to get the one on screen now. */
+  button: HTMLButtonElement | (() => HTMLButtonElement);
   /** The panel, position: fixed with the class "pop-out". Its first row lies over the button, see `place`. */
   pop: HTMLElement;
   /** Put the panel where its first row covers the button, whose box is given; also run when the window changes size. */
@@ -23,22 +24,24 @@ export type PopOutOptions = {
  * A panel that grows out of its button and shrinks back into it. It is clipped to the button's box, so what the button
  * shows can stay put while the panel opens around it. A press outside or Escape closes it.
  */
-export function popOut({ button, pop, place, mayClose }: PopOutOptions): PopOut {
+export function popOut({ button: given, pop, place, mayClose }: PopOutOptions): PopOut {
   let closing: ReturnType<typeof setTimeout> | undefined;
   let shown = false;
-  button.setAttribute("aria-haspopup", "dialog");
-  button.setAttribute("aria-expanded", "false");
+  const current = () => (typeof given === "function" ? given() : given);
+  current().setAttribute("aria-haspopup", "dialog");
+  current().setAttribute("aria-expanded", "false");
   pop.setAttribute("role", "dialog");
   pop.hidden = true;
 
   const buttonClip = () => {
-    const rect = button.getBoundingClientRect();
+    const rect = current().getBoundingClientRect();
     const box = pop.getBoundingClientRect();
     return `inset(${rect.top - box.top}px ${box.right - rect.right}px ${box.bottom - rect.bottom}px ${rect.left - box.left}px round 6px)`;
   };
 
   function open(): void {
     if (shown) return;
+    const button = current();
     clearTimeout(closing);
     shown = true;
     const fresh = pop.hidden;
@@ -59,6 +62,7 @@ export function popOut({ button, pop, place, mayClose }: PopOutOptions): PopOut 
   function close(refocus = true): void {
     if (!shown || !mayClose()) return;
     shown = false;
+    const button = current();
     const focused = pop.contains(document.activeElement);
     pop.classList.remove("open");
     pop.inert = true;
@@ -71,7 +75,7 @@ export function popOut({ button, pop, place, mayClose }: PopOutOptions): PopOut 
   }
 
   document.addEventListener("pointerdown", (event) => {
-    if (shown && !pop.contains(event.target as Node) && !button.contains(event.target as Node)) close(false);
+    if (shown && !pop.contains(event.target as Node) && !current().contains(event.target as Node)) close(false);
   });
   // Before anyone else hears it: Escape then only closes the panel.
   document.addEventListener("keydown", (event) => {
@@ -79,7 +83,7 @@ export function popOut({ button, pop, place, mayClose }: PopOutOptions): PopOut 
     event.stopPropagation();
     close();
   }, true);
-  window.addEventListener("resize", () => shown && place(button.getBoundingClientRect()));
+  window.addEventListener("resize", () => shown && place(current().getBoundingClientRect()));
 
   return { open, close, isOpen: () => shown };
 }

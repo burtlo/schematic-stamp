@@ -5,6 +5,7 @@
  *
  * Arrows move, Page Up / Page Down go a screen at a time, Enter opens the stamp in 3D, Esc goes back.
  */
+import { paintKeepButton } from "./keepIn";
 import { icon } from "../icons/icons";
 import { mountPhotoButton, type PhotoButton } from "./photos";
 import { cardTile } from "./shapes";
@@ -39,7 +40,11 @@ export type BookSource = {
   toggleStar: (id: string) => void;
   /** Names of the collections the stamp is in. */
   collectionsOf: (id: string) => string[];
-  openCollections: (anchor: HTMLElement, id: string) => void;
+  /** Names of Favorites and the collections the stamp is in. */
+  keptIn: (id: string) => string[];
+  /** Open or close the list that puts the stamp in Favorites and collections. */
+  pressKeep: (id: string) => void;
+  closeKeep: () => void;
   /** One line under the name in the list layout. */
   describe: (stamp: Stamp) => string;
   /** The stamp's facts table rows (dt/dd HTML), "" when it has none. */
@@ -229,13 +234,7 @@ export function mountBookView(source: BookSource): BookView {
       return renderFacing();
     }
     if (target.closest("[data-open]")) return openStamp(focus);
-    if (target.closest("[data-star]")) {
-      const stamp = stamps[focus];
-      if (stamp) source.toggleStar(stamp.id);
-      return renderAll();
-    }
-    const collect = target.closest<HTMLElement>("[data-collect]");
-    if (collect && stamps[focus]) return source.openCollections(collect, stamps[focus].id);
+    if (target.closest("[data-keep-open]") && stamps[focus]) return source.pressKeep(stamps[focus].id);
   }
 
   function setLayout(next: BookLayout): void {
@@ -373,7 +372,6 @@ export function mountBookView(source: BookSource): BookView {
     }
     const shots = stamp.previews.slice(0, 4);
     const big = shots[Math.min(preview, shots.length - 1)] ?? stamp.thumb ?? "";
-    const starred = source.isStarred(stamp.id);
     const lic = source.licence(stamp);
     const facts = [
       source.label(stamp.category),
@@ -397,11 +395,11 @@ export function mountBookView(source: BookSource): BookView {
       ${inCols.length ? `<p class="book-in">In ${inCols.map((name) => `<span>${esc(name)}</span>`).join("")}</p>` : ""}
       <div class="book-actions">
         <button type="button" class="primary" data-open title="Open it in the 3D view (Enter)">Open in 3D</button>
-        <button type="button" data-star class="${starred ? "on" : ""}" aria-pressed="${starred}" title="${starred ? "Remove from" : "Add to"} Favorites (F)">${icon("star", 16)}</button>
-        <button type="button" data-collect title="Add to a collection (C)">${icon("folderPlus", 16)}<span>Collect</span></button>
+        <button type="button" class="keep" data-keep-open></button>
         ${photos?.free() ? `<button type="button" data-photo title="${stamp.photos ? "Take its photos again" : "Take photos of it"} in the real game, with your shaders">${icon("camera", 16)}</button>` : ""}
       </div>
       ${materials.length ? `<ol class="book-materials">${materials.map((row) => `<li>${source.iconHtml(row.id)}<span class="count">${row.count}</span><span>${esc(row.name)}</span></li>`).join("")}</ol>` : `<p class="book-meta book-loading">Loading the shopping list…</p>`}`;
+    paintKeepButton(details.querySelector("[data-keep-open]")!, source.keptIn(stamp.id));
     for (const img of details.querySelectorAll("img")) if (img.complete && img.naturalWidth) img.classList.add("loaded");
     source.paintIcons(details);
     if (!stamp.materials?.length) {
@@ -473,7 +471,7 @@ export function mountBookView(source: BookSource): BookView {
 
   function onKey(event: KeyboardEvent): void {
     if (!el || event.ctrlKey || event.altKey || event.metaKey) return;
-    if (document.querySelector(".collect-menu")) return;
+    if (document.querySelector(".keep-in.open")) return;
     const target = event.target as HTMLElement;
     // The slider and the divider take the arrow keys while they have the keyboard.
     if (/^(Arrow|Page|Home|End)/.test(event.key) && target?.closest?.(".book-size, .book-divider")) return;
@@ -504,7 +502,7 @@ export function mountBookView(source: BookSource): BookView {
     }
     if (key === "c" && stamps[focus]) {
       event.preventDefault();
-      return source.openCollections(el.querySelector<HTMLElement>("[data-collect]") ?? el, stamps[focus].id);
+      return source.pressKeep(stamps[focus].id);
     }
     if (key === "b") return setLayout(layout === "list" ? "pictures" : "list");
     if (key === "/") {
@@ -572,7 +570,7 @@ export function mountBookView(source: BookSource): BookView {
     photos = null;
     window.removeEventListener("keydown", onKey, true);
     window.removeEventListener("resize", onResize);
-    document.querySelector(".collect-menu")?.remove();
+    source.closeKeep();
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return node.remove();
     node.style.pointerEvents = "none";
     node.animate([{ opacity: 1 }, { opacity: 0, transform: "scale(0.985)" }], { duration: 160, easing: "ease-in" }).finished.then(

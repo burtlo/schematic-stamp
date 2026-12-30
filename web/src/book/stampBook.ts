@@ -1,4 +1,5 @@
 import { picturesOf, type PhotoInfo } from "./photos";
+import { mountKeepIn, paintKeepButton, type KeepIn } from "./keepIn";
 import { createCategory, mountImport, putInGame, reopenAt, saveSwapped, type KeptLayers } from "./importStamps";
 import { ITEM_ICON_DISPLAY, itemSpriteHtml, loadItemAtlas, loadItemSheet, paintItemIcon, reloadItems, type ItemAtlas } from "./itemIcons";
 import { createThumbLoader } from "./thumbLoader";
@@ -602,6 +603,7 @@ export function mountStampHud(
     gridKey = "";
   }
   let book: BookView | null = null;
+  let keepIn: KeepIn | null = null;
   let blockIndex: BlockIndex | null = null;
   let blockIndexAsked = false;
   /** Fetch the block index the first time it is needed, then draw again with it. */
@@ -918,7 +920,6 @@ export function mountStampHud(
     const title = root.querySelector("#hud-materials-title") as HTMLElement;
     const meta = root.querySelector("#hud-materials-meta") as HTMLElement;
     const list = root.querySelector("#hud-materials-list") as HTMLElement;
-    const star = root.querySelector("#hud-star") as HTMLButtonElement;
     if (!stamp) {
       panel.hidden = true;
       shownId = "";
@@ -952,11 +953,7 @@ export function mountStampHud(
     const total = shownMaterials(stamp).reduce((sum, row) => sum + (row.count || 0), 0);
     meta.textContent = stamp.size ? `Size ${stamp.size} · ${total} items` : `${total} items`;
     placeDesign();
-    const starred = state.favorites.includes(stamp.id);
-    star.classList.toggle("active", starred);
-    star.setAttribute("aria-pressed", String(starred));
-    star.title = starred ? "Remove from Favorites (F)" : "Add to Favorites (F)";
-    star.setAttribute("aria-label", starred ? "Remove from Favorites" : "Add to Favorites");
+    paintKeepButton(root.querySelector("#hud-keep")!, keptIn(stamp.id));
     const credit = root.querySelector("#hud-materials-credit") as HTMLElement;
     const by = stamp.author ? `By ${esc(stamp.author)}` : "";
     const from = stamp.source && /^https?:\/\//.test(stamp.source)
@@ -967,15 +964,7 @@ export function mountStampHud(
     const facts = root.querySelector("#hud-facts") as HTMLElement;
     facts.innerHTML = factsHtml(stamp);
     facts.hidden = !stamp.facts?.length;
-    star.onclick = () => {
-      if (starred) state.favorites = state.favorites.filter((id) => id !== stamp.id);
-      else state.favorites = [...state.favorites, stamp.id];
-      render();
-    };
-    const collect = root.querySelector("#hud-collect") as HTMLButtonElement;
     const holding = collectionsHolding(collections, stamp.id);
-    collect.classList.toggle("active", holding.length > 0);
-    collect.onclick = () => openCollections(collect, stamp.id);
     const inLine = root.querySelector("#hud-in-collections") as HTMLElement;
     inLine.innerHTML = holding.length
       ? `In ${holding.map((item) => `<button type="button" class="link" data-open-tab="${esc(collectionTab(item.id))}" title="Open this collection">${esc(item.name)}</button>`).join(", ")}`
@@ -1501,6 +1490,7 @@ export function mountStampHud(
     renderMaterials();
     save();
     book?.refresh();
+    keepIn?.refresh();
   }
 
   /** Stamps in the place and block filter, ignoring the typed search; undefined is every stamp. */
@@ -1622,79 +1612,17 @@ export function mountStampHud(
     if (target.closest("[data-col-cancel]")) reset();
   }
 
-  /** The small menu that puts a stamp in collections, or makes a new collection with it. */
-  function openCollections(anchor: HTMLElement, stampId: string): void {
-    const old = document.querySelector<HTMLElement>(".collect-menu");
-    if (old) {
-      old.remove();
-      if (old.dataset.stamp === stampId) return;
-    }
-    const stamp = byId.get(stampId);
-    if (!stamp) return;
-    const menu = document.createElement("div");
-    menu.className = "collect-menu";
-    menu.dataset.stamp = stampId;
-    menu.setAttribute("role", "dialog");
-    menu.setAttribute("aria-label", `Collections for ${stamp.name}`);
-    const draw = () => {
-      const rows = collections
-        .map(
-          (item) =>
-            `<li><label><input type="checkbox" data-col="${esc(item.id)}"${item.ids.includes(stampId) ? " checked" : ""}><span>${esc(item.name)}</span><small>${item.ids.length}</small></label></li>`,
-        )
-        .join("");
-      menu.innerHTML = `<p class="collect-title">Put <b>${esc(stamp.name)}</b> in</p>
-        ${rows ? `<ul>${rows}</ul>` : `<p class="collect-empty">No collections yet. Name one for a project or an idea.</p>`}
-        <form class="collect-new"><input type="text" maxlength="40" placeholder="New collection" aria-label="New collection name"><button type="submit">Add</button></form>
-        <p class="collect-error" role="status"></p>`;
-    };
-    draw();
-    document.body.append(menu);
-    const box = anchor.getBoundingClientRect();
-    const width = menu.getBoundingClientRect().width;
-    menu.style.left = `${Math.max(8, Math.min(window.innerWidth - width - 8, box.right - width))}px`;
-    const height = menu.getBoundingClientRect().height;
-    menu.style.top = `${box.bottom + 6 + height > window.innerHeight - 8 ? Math.max(8, box.top - 6 - height) : box.bottom + 6}px`;
-    (menu.querySelector<HTMLElement>("[data-col]") ?? menu.querySelector<HTMLElement>(".collect-new input"))?.focus();
-    menu.addEventListener("change", (event) => {
-      const check = (event.target as HTMLElement).closest<HTMLInputElement>("[data-col]");
-      if (!check) return;
-      saveCollections(setMember(collections, check.dataset.col!, stampId, check.checked));
-      const count = check.closest("label")?.querySelector("small");
-      if (count) count.textContent = String(collections.find((item) => item.id === check.dataset.col)?.ids.length ?? 0);
-      render();
-    });
-    menu.addEventListener("submit", (event) => {
-      event.preventDefault();
-      const input = menu.querySelector<HTMLInputElement>(".collect-new input")!;
-      const problem = checkCollectionName(input.value, collections);
-      if (problem) {
-        menu.querySelector(".collect-error")!.textContent = problem;
-        return;
-      }
-      saveCollections(addCollection(collections, input.value, [stampId]).list);
-      draw();
-      menu.querySelector<HTMLInputElement>(".collect-new input")!.focus();
-      render();
-    });
-    const shut = (event: Event) => {
-      if (menu.isConnected) {
-        if (event instanceof KeyboardEvent) {
-          if (event.key !== "Escape") return;
-          event.preventDefault();
-          event.stopPropagation();
-        } else if (menu.contains(event.target as Node) || anchor.contains(event.target as Node)) {
-          return;
-        }
-        menu.remove();
-        if (event instanceof KeyboardEvent) anchor.focus();
-      }
-      window.removeEventListener("keydown", shut, true);
-      document.removeEventListener("pointerdown", shut, true);
-    };
-    window.addEventListener("keydown", shut, true);
-    document.addEventListener("pointerdown", shut, true);
+  /** Put a stamp in Favorites or a collection, or take it out. */
+  function setKept(tab: string, stampId: string, on: boolean): void {
+    if (tab === "favorites") {
+      const others = state.favorites.filter((id) => id !== stampId);
+      state.favorites = on ? [...others, stampId] : others;
+    } else saveCollections(setMember(collections, collectionIdOf(tab)!, stampId, on));
+    render();
   }
+
+  /** Names of Favorites and the collections a stamp is in. */
+  const keptIn = (id: string) => [...(state.favorites.includes(id) ? ["Favorites"] : []), ...collectionsHolding(collections, id).map((item) => item.name)];
 
   root.innerHTML = `
     <div class="hud-col hud-col-left">
@@ -1765,8 +1693,7 @@ export function mountStampHud(
         <span class="head-actions">
           <button type="button" class="star" id="hud-save-undo" aria-label="Undo all" disabled>${icon("undo", 20)}</button>
           <button type="button" class="star save-as" id="hud-save-new" aria-label="Save as" aria-expanded="false" aria-controls="hud-save" disabled>${icon("save", 20)}</button>
-          <button type="button" class="star collect" id="hud-collect" title="Put it in a collection (C)" aria-label="Put it in a collection">${icon("folderPlus", 20)}</button>
-          <button type="button" class="star" id="hud-star" aria-pressed="false">${icon("star", 20)}</button>
+          <button type="button" class="star keep" id="hud-keep"></button>
         </span>
       </div>
       <div class="hud-stage">
@@ -1888,6 +1815,32 @@ export function mountStampHud(
   }
   let recipes: Recipes | null = null;
 
+  keepIn = mountKeepIn({
+    button: () => document.querySelector<HTMLButtonElement>(".book-actions [data-keep-open]") ?? root.querySelector("#hud-keep")!,
+    openStamp: () => state.selectedId,
+    places: (id) => {
+      const pictureFor = (ids: string[]) => {
+        const first = ids.map((member) => byId.get(member)).find(Boolean);
+        return first?.thumb ?? first?.previews?.[0] ?? null;
+      };
+      return [
+        { tab: "favorites", name: "Favorites", count: state.favorites.length, picture: null, holds: state.favorites.includes(id) },
+        ...collections.map((item) => ({ tab: collectionTab(item.id), name: item.name, count: item.ids.length, picture: pictureFor(item.ids), holds: item.ids.includes(id) })),
+      ];
+    },
+    setKept,
+    make: (name, id) => {
+      const problem = checkCollectionName(name, collections);
+      if (problem) return problem;
+      saveCollections(addCollection(collections, name, [id]).list);
+      render();
+      return null;
+    },
+  });
+  root.querySelector("#hud-keep")!.addEventListener("click", () => {
+    const stamp = selectedStamp();
+    if (stamp) keepIn?.press(stamp.id);
+  });
   book = mountBookView({
     stamps: () => (showingCategories() ? onePerShape(sortStamps(catalog.stamps, state.sort), state.selectedId) : gridStamps),
     place: () => placeLabel(state.tab),
@@ -1917,12 +1870,11 @@ export function mountStampHud(
       pickStamp(stamp);
     },
     isStarred: (id) => state.favorites.includes(id),
-    toggleStar: (id) => {
-      state.favorites = state.favorites.includes(id) ? state.favorites.filter((other) => other !== id) : [...state.favorites, id];
-      render();
-    },
+    toggleStar: (id) => setKept("favorites", id, !state.favorites.includes(id)),
     collectionsOf: (id) => collectionsHolding(collections, id).map((item) => item.name),
-    openCollections,
+    keptIn,
+    pressKeep: (id) => keepIn?.press(id),
+    closeKeep: () => keepIn?.close(),
     describe: rowDetail,
     facts: factsHtml,
     licence: (stamp) => licenceOf(stamp.src, catalog.sources),
@@ -2289,18 +2241,14 @@ export function mountStampHud(
     },
     toggleCollections() {
       const stamp = selectedStamp();
-      if (stamp) openCollections(root.querySelector("#hud-collect") as HTMLElement, stamp.id);
+      if (stamp) keepIn?.press(stamp.id);
     },
     openBook() {
       book?.open();
     },
     toggleStar() {
       const stamp = selectedStamp();
-      if (!stamp) return;
-      state.favorites = state.favorites.includes(stamp.id)
-        ? state.favorites.filter((id) => id !== stamp.id)
-        : [...state.favorites, stamp.id];
-      render();
+      if (stamp) setKept("favorites", stamp.id, !state.favorites.includes(stamp.id));
     },
     setSettings(stampId, rows, blockKinds) {
       const stamp = catalog.stamps.find((item) => item.id === stampId);
