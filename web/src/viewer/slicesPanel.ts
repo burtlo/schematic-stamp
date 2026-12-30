@@ -90,7 +90,8 @@ export function mountSlicesPanel(parent: HTMLElement, onChange: () => void): Sli
       return;
     }
     list.dataset.axis = current.axis;
-    const indices = sliceIndices(current);
+    // Counting down, so hiding squares in reading order takes the build apart from the top.
+    const indices = [...sliceIndices(current)].reverse();
     while (list.childElementCount > indices.length) list.lastElementChild!.remove();
     while (list.childElementCount < indices.length) {
       const btn = document.createElement("button");

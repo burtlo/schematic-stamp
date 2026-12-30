@@ -389,6 +389,9 @@ test("layers: numbered squares per axis; click, drag a range, walk it back, All"
 
   await expect(squares).toHaveCount(height);
   await expect(square(0)).toHaveText("0");
+  // They count down, from the top of the build to the ground.
+  await expect(squares.first()).toHaveText(String(height - 1));
+  await expect(squares.last()).toHaveText("0");
   await expect(page.locator("#hud-slice-all")).toBeDisabled();
 
   // The squares stay where they are as layers are hidden, whatever the line under the title says.
