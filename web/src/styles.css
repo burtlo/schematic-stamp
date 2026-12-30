@@ -11,7 +11,7 @@
   --muted: rgba(var(--fg-rgb), 0.55);
   --input-bg: rgba(var(--shadow-rgb), 0.35);
   --thumb-bg: #111;
-  --icon-bg: #0a0c14;
+  --icon-bg: #46536f;
 }
 :root[data-theme="bright"] {
   color-scheme: light;
@@ -25,7 +25,7 @@
   --muted: rgba(31, 39, 71, 0.6);
   --input-bg: #fff;
   --thumb-bg: #e8eef8;
-  --icon-bg: #c9d3e6;
+  --icon-bg: #8494b3;
 }
 :root {
   --panel: rgba(var(--panel-rgb), 0.92);
@@ -375,6 +375,9 @@ input, textarea, .stamp-about {
 #hud-visible-list li.off .eye svg:first-child { display: none; }
 #hud-visible-list li.off .eye { color: var(--muted); }
 #hud-visible-list li.off > :not(.eye) { opacity: 0.45; }
+/* Every other row is shaded, counting only the rows a filter leaves, and each block sits on a tile it stands out from. */
+:where(#hud-visible-list, #hud-design-blocks, #hud-materials-list) > :where(li:nth-child(even of :not([hidden]))) { background: rgba(var(--fg-rgb), 0.055); }
+:is(#hud-visible-list, #hud-design-blocks, #hud-materials-list) .item-icon { background-color: var(--icon-bg); border-radius: 6px; }
 /* The same row as over the stamps on the left: pictures or a list, then a box that filters. */
 .block-tools { display: flex; flex: none; gap: 0.4rem; margin: 0 0 0.45rem; }
 .block-tools .hud-layout { flex: 0 0 auto; }
@@ -1160,6 +1163,7 @@ kbd {
   margin: 0 0 0.45rem;
 }
 .list-tabs button {
+  position: relative;
   padding: 0.35rem 0.2rem;
   white-space: nowrap;
   border: 1px solid rgba(var(--fg-rgb), 0.2);
@@ -1178,15 +1182,18 @@ kbd {
   background: rgba(var(--accent-rgb), 0.18);
   border-color: var(--gold);
   color: var(--gold);
-  position: relative;
 }
+/* On the tab's corner, so the label stays where it is when something is hidden. */
 .tab-off {
-  display: inline-grid;
+  position: absolute;
+  z-index: 1;
+  top: -0.4rem;
+  right: -0.4rem;
+  display: grid;
   place-items: center;
   box-sizing: border-box;
-  min-width: 1.35rem;
-  height: 1.35rem;
-  margin: -0.2rem 0 -0.2rem 0.4rem;
+  min-width: 1.2rem;
+  height: 1.2rem;
   padding: 0 0.3rem;
   border-radius: 999px;
   background: var(--gold);
@@ -2035,7 +2042,7 @@ kbd {
 #hud-visible-list.gallery .swap-undo { display: none; }
 #hud-visible-list.gallery .swap-icon { position: absolute; right: 2px; bottom: 2px; width: 20px; height: 20px; border-radius: 6px; background: var(--panel); }
 #hud-visible-list.gallery .swap-icon svg { width: 13px; height: 13px; }
-.swap-mode, .swap-undo, .swap-screen button, .hud-save button, .save-line button {
+.swap-mode, .swap-undo, .swap-screen button, .hud-save button {
   font: inherit;
   color: var(--text);
   background: rgba(var(--fg-rgb), 0.06);
@@ -2045,7 +2052,7 @@ kbd {
 }
 .swap-mode { font-size: 0.85rem; font-weight: 500; letter-spacing: 0; text-transform: none; }
 .swap-undo { font-size: 0.75rem; }
-.swap-mode:hover, .swap-mode:focus-visible, .swap-undo:hover, .swap-undo:focus-visible, .hud-save button:hover, .hud-save button:focus-visible, .save-line button:hover, .save-line button:focus-visible, .swap-screen button:hover, .swap-screen button:focus-visible { border-color: var(--gold); }
+.swap-mode:hover, .swap-mode:focus-visible, .swap-undo:hover, .swap-undo:focus-visible, .hud-save button:hover, .hud-save button:focus-visible, .swap-screen button:hover, .swap-screen button:focus-visible { border-color: var(--gold); }
 .swap-text { display: grid; min-width: 0; line-height: 1.2; }
 .swap-text small { color: var(--muted); font-size: 0.7rem; }
 .swap-text small, .swap-text b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -2068,9 +2075,12 @@ kbd {
   border-radius: 8px;
   padding: 0.4rem 0.6rem;
 }
-/* What changed in the stamp and Save as, shown in place of its size; the name box comes under them. */
-.save-line button.save-as { white-space: nowrap; color: var(--gold); border-color: var(--gold); }
-.save-line [hidden], .collapsed .about-row { display: none; }
+/* What changed in the stamp, shown in place of its size; Undo all and Save as light up beside the title. */
+.head-actions .star:disabled { opacity: 0.4; cursor: default; border-color: var(--line); color: var(--muted); }
+#hud-save-undo:enabled { color: var(--text); }
+#hud-save-undo:enabled:hover { color: var(--gold); }
+#hud-save-new:enabled { color: var(--gold); border-color: var(--gold); background: rgba(var(--accent-rgb), 0.18); }
+.collapsed :is(.about-row, #hud-save-undo, #hud-save-new) { display: none; }
 .hud-save { flex: 0 0 auto; display: grid; gap: 0.4rem; margin-bottom: 0.5rem; }
 .hud-save[hidden], .hud-save [hidden], .hud-save p:empty, .hud-save:not(:has(> :not([hidden]))) { display: none; }
 .hud-save p { margin: 0; }
@@ -2080,10 +2090,8 @@ kbd {
 .about-row:not(.changed) > .save-line, .about-row.changed > .about-line { visibility: hidden; }
 .save-line { display: flex; align-items: center; gap: 0.35rem; height: 1.5rem; margin: 0; font-size: 0.8rem; }
 .save-changes { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.save-line button { flex: 0 0 auto; padding: 0.1rem 0.5rem; font-size: 0.75rem; }
 .save-form .save-cut:not([hidden]) { display: flex; align-items: center; gap: 0.4rem; color: var(--text); cursor: pointer; }
 .save-form .save-cut input { width: auto; margin: 0; accent-color: var(--gold); }
-.save-line button:disabled { opacity: 0.45; pointer-events: none; }
 /* The name box, how saving goes, and what came of it: one card in one place, one after the other. */
 .save-card { display: grid; gap: 0.45rem; padding: 0.7rem 0.75rem; border: 1px solid var(--gold); border-radius: 10px; background: rgba(var(--accent-rgb), 0.08); font-size: 0.85rem; }
 .save-card h3 { margin: 0; font-size: 0.95rem; color: var(--gold); overflow-wrap: anywhere; }
@@ -2121,7 +2129,7 @@ kbd {
   flex: 1 1 auto;
   min-height: 0;
   margin: 0 -0.75rem;
-  overflow: clip;
+  overflow-x: clip; /* Only sideways: the count on a tab stands out over the top. */
 }
 .hud-lists, .swap-screen { display: flex; flex-direction: column; box-sizing: border-box; min-width: 0; min-height: 0; padding: 0 0.75rem; transition: transform var(--slide), visibility 0s; }
 .hud-lists { flex: 1 1 100%; }
@@ -2193,6 +2201,13 @@ kbd {
 #hud-design-blocks li:focus-visible { outline: 2px solid var(--gold); outline-offset: -2px; }
 .design-mark { margin-left: auto; font-size: 0.75rem; color: var(--gold); }
 #hud-design-blocks.gallery .design-mark { position: absolute; top: 4px; right: 4px; width: 8px; height: 8px; border-radius: 50%; background: var(--gold); overflow: hidden; text-indent: 1rem; }
+.design-swap { flex: 0 0 30px; display: grid; place-items: center; height: 30px; margin-left: auto; padding: 0; }
+.design-ui .design-swap { color: var(--gold); }
+.design-mark + .design-swap { margin-left: 0; }
+/* On a picture the button waits for the mouse, the keyboard or the block being chosen. */
+#hud-design-blocks.gallery .design-swap { position: absolute; right: 2px; bottom: 2px; width: 22px; height: 22px; border-radius: 6px; background: var(--panel); opacity: 0; }
+#hud-design-blocks.gallery li:is(:hover, .picked, :focus-within) .design-swap { opacity: 1; }
+#hud-design-blocks.gallery .design-swap svg { width: 14px; height: 14px; }
 .design-icons .item-icon, .design-row .item-icon { width: 24px !important; height: 24px !important; min-width: 24px; min-height: 24px; flex: 0 0 24px; }
 .design-palettes { display: grid; grid-template-columns: repeat(auto-fill, minmax(7.2rem, 1fr)); gap: 0.35rem; }
 .design-palettes button, .design-ghost { display: grid; justify-items: center; gap: 0.1rem; padding: 0.3rem 0.2rem; font-size: 0.75rem; }
@@ -2203,6 +2218,7 @@ kbd {
 .build-palettes button { aspect-ratio: 1; padding: 0; overflow: hidden; }
 .build-palettes button[aria-pressed="true"] { box-shadow: 0 0 0 1px var(--gold) inset, 0 0 0 1px var(--gold); }
 .build-palettes img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.build-palettes .outlined img { filter: url(#picture-outline-1); }
 .build-send { margin-top: 0.4rem; padding: 0.25rem 0.6rem; font-size: 0.8rem; }
 .build-send:disabled { opacity: 0.5; }
 .design-icons small { padding-left: 0.2rem; color: var(--muted); }

@@ -305,7 +305,7 @@ export type StampHudHandle = {
   saveAsNew: (stampId: string, name: string, layers?: KeptLayers) => Promise<void>;
   /** Say how the open stamp differs from its file, to offer saving it as a new one; null takes the offer away. */
   setChanges: (changes: StampChanges | null) => void;
-  /** Turn Swap mode on or off: clicking a block in the lists chooses another in its place. */
+  /** Turn Swap mode on or off: clicking a block in the lists chooses another in its place. In Design, swap the block being textured. */
   toggleSwapMode: () => void;
   /** Redraw what is shown and hidden; `layers` is how many layers of the open stamp are hidden. */
   syncVisibility: (layers: number) => void;
@@ -1629,6 +1629,8 @@ export function mountStampHud(
           <dl class="stamp-facts" id="hud-facts" hidden></dl>
         </div>
         <span class="head-actions">
+          <button type="button" class="star" id="hud-save-undo" aria-label="Undo all" disabled>${icon("undo", 20)}</button>
+          <button type="button" class="star save-as" id="hud-save-new" aria-label="Save as" aria-expanded="false" aria-controls="hud-save" disabled>${icon("save", 20)}</button>
           <button type="button" class="star collect" id="hud-collect" title="Put it in a collection (C)" aria-label="Put it in a collection">${icon("folderPlus", 20)}</button>
           <button type="button" class="star" id="hud-star" aria-pressed="false">${icon("star", 20)}</button>
         </span>
@@ -1702,10 +1704,16 @@ export function mountStampHud(
       placeDesign();
     },
     onTexture: (id, texture) => swapping.texture(id, texture),
+    onSwap: (own, shown) => swapPicker.open(shown, own),
   });
   /** Kept to draw again once the block pictures arrive. */
   let designInfo: DesignInfo | null = null;
-  const setChanges = mountSaveAs(root.querySelector("#hud-save")!, root.querySelector("#hud-changes")!, saving, {
+  const setChanges = mountSaveAs({
+    root: root.querySelector("#hud-save")!,
+    row: root.querySelector("#hud-changes")!,
+    undo: root.querySelector("#hud-save-undo")!,
+    save: root.querySelector("#hud-save-new")!,
+  }, saving, {
     place: () => label(selectedStamp()?.category ?? ""),
     palettes: () => {
       const stamp = selectedStamp();
@@ -2123,6 +2131,7 @@ export function mountStampHud(
       designPanel.update(info);
     },
     designBlock(id) {
+      swapPicker.close();
       designPanel.choose(id);
       // A block clicked in the view shows its row, whatever the filter says.
       if (root.querySelector("#hud-design-blocks li.picked[hidden]")) {
@@ -2132,7 +2141,11 @@ export function mountStampHud(
     },
     saveAsNew,
     setChanges,
-    toggleSwapMode: () => setSwapMode(!swapMode),
+    toggleSwapMode() {
+      if (currentListView() !== "design") setSwapMode(!swapMode);
+      else if (listsPanel.classList.contains("picking")) swapPicker.close();
+      else designPanel.swap();
+    },
     highlightMaterial(itemId, settingLabels = []) {
       const next = itemId || "";
       if (next === hoveredItemId && settingLabels.join("\n") === hoveredSettings.join("\n")) return;

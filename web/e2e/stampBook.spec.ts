@@ -766,6 +766,42 @@ test("design: mix a palette into a block, change its pattern, save it, take it o
   expect(errors.filter((text) => !text.startsWith("Failed to load resource"))).toEqual([]);
 });
 
+test("design: swap a block from its own row", async ({ page }) => {
+  const errors = watchErrors(page);
+  await openLoaded(page, `/#/redstone/${andGate.id}`);
+  const label = () => page.locator('[data-list="visibility"]').evaluate((tab) => {
+    const range = document.createRange();
+    range.selectNodeContents(tab.firstChild!);
+    return range.getBoundingClientRect().x;
+  });
+  const before = await label();
+  await page.locator("#hud-visible-list li").last().click();
+  await expect(page.locator(".tab-off")).toHaveText("1");
+  expect(await label(), "the label keeps its place beside the count").toBe(before);
+  await page.locator("#hud-visible-list li").last().click();
+
+  const solid = await page.locator("#hud-materials-list li:has(.free)").first().getAttribute("data-item");
+  await page.locator('[data-list="design"]').click();
+  const row = page.locator(`#hud-design-blocks li[data-design-block="${solid}"]`);
+  await row.locator(".design-swap").click();
+  await expect(row).toHaveAttribute("aria-checked", "true");
+  await expect(page.locator(".swap-back")).toHaveText("Design");
+  await page.locator(".swap-search").fill("cy con");
+  await page.locator(".swap-search").press("Enter");
+  await expect(page.locator(".swap-shown b")).toHaveText("Cyan Concrete");
+  await page.locator(".swap-search").press("Escape");
+  await expect(row.locator(".item-name")).toContainText("Cyan Concrete");
+  await expect(row).toContainText("was ");
+  // X opens the same picker for the chosen block, and closes it.
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.keyboard.press("x");
+  await expect(page.locator(".swap-shown b")).toBeVisible();
+  await page.locator('[data-swap="reset"]').click();
+  await page.locator(".swap-back").click();
+  await expect(row).not.toContainText("was ");
+  expect(errors).toEqual([]);
+});
+
 test("design: save a palette, use it on another block, replace it, delete it and undo", async ({ page }) => {
   const errors = watchErrors(page);
   await openLoaded(page, `/#/redstone/${andGate.id}`);
@@ -1011,22 +1047,22 @@ test("layers: save the ones shown as a new stamp, with the block being tried", a
   const shown = height > 2 ? `1–${height - 1}` : "1";
 
   // Offered only while some layers are hidden and the rest hold blocks.
-  await expect(save).toBeHidden();
+  await expect(save).toBeDisabled();
   const size = page.locator("#hud-materials-meta");
   await expect(size).toBeVisible();
   // From the layout, not the screen: the panel may still be opening.
   const top = () => page.locator("#hud-materials .list-tabs").evaluate((tabs: HTMLElement) => tabs.offsetTop);
   const before = await top();
   await square(0).click({ modifiers: ["Alt"] });
-  await expect(save).toBeVisible();
+  await expect(save).toBeEnabled();
   // What changed takes the place of the size, so the squares stay put under the pointer.
   await expect(size).toBeHidden();
   expect(await top()).toBe(before);
   await page.locator("#hud-slice-all").click();
-  await expect(save).toBeHidden();
+  await expect(save).toBeDisabled();
   for (let i = 0; i < height; i++) await square(i).click();
   await expect(page.locator("#hud-changes")).toContainText("nothing to save");
-  await expect(save).toBeHidden();
+  await expect(save).toBeDisabled();
   await page.locator("#hud-slice-all").click();
 
   await square(0).click();
@@ -1043,7 +1079,7 @@ test("layers: save the ones shown as a new stamp, with the block being tried", a
   await page.locator("#hud-visibility [data-swap-mode]").click();
   await expect(page.locator(".save-changes")).toHaveText(`1 kind of block swapped · layers Y ${shown} shown`);
   await page.locator("#hud-save-undo").click();
-  await expect(save).toBeHidden();
+  await expect(save).toBeDisabled();
   expect((await snapshot(page)).slices.hidden).toEqual([]);
 
   await square(0).click();

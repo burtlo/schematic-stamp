@@ -38,8 +38,8 @@ export type SwapPickerOptions = {
 
 export type SwapPicker = {
   update: (info: SwapInfo | null) => void;
-  /** Choose what to show for a row of the lists, which may hold more than one of the build's own blocks. */
-  open: (shownId: string) => void;
+  /** Choose what to show for a row of the lists, which may hold more than one of the build's own blocks; `own` is the one to start on. */
+  open: (shownId: string, own?: string) => void;
   close: () => void;
 };
 
@@ -140,11 +140,11 @@ export function mountSwapPicker(screen: HTMLElement, panel: HTMLElement, options
     renderResults();
   }
 
-  function open(shownId: string): void {
+  function open(shownId: string, own = ""): void {
     const rows = rowSources(info?.sources ?? [], shownId);
     if (!rows.length) return;
     ids = rows.map((item) => item.id);
-    source = ids[0];
+    source = ids.includes(own) ? own : ids[0];
     every = false;
     isOpen = true;
     opener = document.activeElement as HTMLElement | null;

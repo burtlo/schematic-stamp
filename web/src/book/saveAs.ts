@@ -42,14 +42,18 @@ function takeSaved(): SavedStamp | null {
   return kept ? JSON.parse(kept) : null;
 }
 
+/** Where the parts go: the name box and what comes of it, the line that says what changed, and the two buttons. */
+export type SaveAsPlaces = { root: HTMLElement; row: HTMLElement; undo: HTMLButtonElement; save: HTMLButtonElement };
+
 /**
- * Saving the open stamp as a new one while it differs from its file: `row` says what changed, with a way back and the
- * save button, and `root` has the name box, how saving goes and what came of it. The row lies over the stamp's size and
+ * Saving the open stamp as a new one while it differs from its file: `row` says what changed, `undo` goes back and
+ * `save` opens the name box in `root`, which also has how saving goes and what came of it. The buttons are always there,
+ * dimmed while there is nothing to undo or save, so the title beside them never moves. The row lies over the stamp's size and
  * shows instead of it, so hiding a layer never moves the squares below it mid-drag. Returns the function that tells it
  * the changes.
  */
-export function mountSaveAs(root: HTMLElement, row: HTMLElement, { onSave, onUndo }: SaveAsOptions, book: SaveAsBook): (changes: StampChanges | null) => void {
-  row.innerHTML = `<span class="save-changes" role="status"></span><button type="button" id="hud-save-undo" title="Show the stamp as built, with every layer">Undo all</button><button type="button" class="save-as" id="hud-save-new" aria-expanded="false" aria-controls="hud-save" title="Keep this version as a stamp of its own" hidden>Save as</button>`;
+export function mountSaveAs({ root, row, undo: undoButton, save: saveButton }: SaveAsPlaces, { onSave, onUndo }: SaveAsOptions, book: SaveAsBook): (changes: StampChanges | null) => void {
+  row.innerHTML = `<span class="save-changes" role="status"></span>`;
   root.innerHTML = `
     <div class="save-card saved" role="status" hidden>
       <h3></h3>
@@ -74,8 +78,6 @@ export function mountSaveAs(root: HTMLElement, row: HTMLElement, { onSave, onUnd
     </div>`;
   const $ = <T extends HTMLElement>(selector: string) => root.querySelector<T>(selector)!;
   const line = row.querySelector<HTMLElement>(".save-changes")!;
-  const undoButton = row.querySelector<HTMLButtonElement>("#hud-save-undo")!;
-  const saveButton = row.querySelector<HTMLButtonElement>("#hud-save-new")!;
   const form = $<HTMLFormElement>("form");
   const submit = $<HTMLButtonElement>("form [type=submit]");
   const nameBox = $<HTMLInputElement>("#hud-save-name");
@@ -134,7 +136,16 @@ export function mountSaveAs(root: HTMLElement, row: HTMLElement, { onSave, onUnd
     busy = on;
     form.hidden = on;
     savingCard.hidden = !on;
-    undoButton.disabled = saveButton.disabled = on;
+    enableButtons();
+  }
+
+  function enableButtons(): void {
+    const changed = Boolean(changes && hasChanges(changes));
+    const problem = changes ? saveProblem(changes) : "";
+    undoButton.disabled = busy || !changed;
+    saveButton.disabled = busy || !changed || Boolean(problem);
+    undoButton.title = changed ? "Undo all: show the stamp as built, with every layer" : "Undo all: nothing has changed";
+    saveButton.title = problem ? `Save as: ${problem}` : changed ? "Save as: keep this version as a stamp of its own" : "Save as: swap or texture a block or hide a layer first";
   }
 
   function showSaved(shown: boolean): void {
@@ -199,8 +210,7 @@ export function mountSaveAs(root: HTMLElement, row: HTMLElement, { onSave, onUnd
     root.hidden = !next && !busy;
     showSaved(Boolean(saved && next?.stampId === saved.id && !changed));
     row.parentElement!.classList.toggle("changed", changed);
-    undoButton.hidden = !changed;
-    saveButton.hidden = !changed || Boolean(problem);
+    enableButtons();
     line.textContent = line.title = problem || (next && changed ? changesText(next) : "As built");
     if (!next || !changed) return;
     suggest();

@@ -1,3 +1,4 @@
+import { icon } from "../icons/icons";
 import { blockToolsHtml } from "./blockTools";
 import { searchBlocks, type SwapBlock } from "../viewer/blockSwap";
 import { findPalette, MAX_MIX, MAX_SIZE, newTexture, PATTERNS, putPalette, readDeleted, readPalettes, shares, textureCells, toPalette, withPalette, writeDeleted, writePalettes, type PaletteOffer, type Pattern, type SavedPalette, type Texture } from "../viewer/texture";
@@ -31,6 +32,8 @@ export type DesignPanel = {
   update: (info: DesignInfo | null) => void;
   /** Work on one of the stamp's own blocks, if it can be textured. */
   choose: (id: string) => void;
+  /** Swap the block being textured for another. */
+  swap: () => void;
 };
 
 export type DesignPanelOptions = {
@@ -43,6 +46,8 @@ export type DesignPanelOptions = {
   onTexturable: (some: boolean) => void;
   /** Mix blocks into one of the stamp's own, or stop with null. */
   onTexture: (id: string, texture: Texture | null) => void;
+  /** Choose another block to stand in place of one of the stamp's own. */
+  onSwap: (own: string, shown: string) => void;
 };
 
 const esc = (text: string) => text.replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch]!);
@@ -59,7 +64,7 @@ const MAX_OTHERS = 60;
 export type DesignPlaces = { blocks: HTMLElement; mix: HTMLElement; palettes: HTMLElement };
 
 /** The Design tab: choose a block, a palette to mix into it and the pattern that places it. */
-export function mountDesignPanel(places: DesignPlaces, { iconHtml, sliceHtml, onBlocksDrawn, onTexturable, onTexture }: DesignPanelOptions): DesignPanel {
+export function mountDesignPanel(places: DesignPlaces, { iconHtml, sliceHtml, onBlocksDrawn, onTexturable, onTexture, onSwap }: DesignPanelOptions): DesignPanel {
   const roots = [places.blocks, places.mix, places.palettes];
   places.blocks.innerHTML = `
     <h3>Block to texture</h3>
@@ -152,7 +157,7 @@ export function mountDesignPanel(places: DesignPlaces, { iconHtml, sliceHtml, on
     const own = item();
     $("#hud-design-blocks").innerHTML = (info?.items ?? [])
       .map(({ id, shown, count, texture }) =>
-        `<li class="${id === own?.id ? "picked" : ""}" data-design-block="${esc(id)}" data-shown="${esc(shown.id)}" role="radio" tabindex="0" aria-checked="${id === own?.id}" aria-label="${esc(shown.name)}" title="${esc(shown.name)}, ${count}${texture ? ", textured" : ""}">${iconHtml(shown.id)}<span class="count">${count}</span><span class="item-name">${esc(shown.name)}</span>${texture ? `<span class="design-mark">textured</span>` : ""}</li>`)
+        `<li class="${id === own?.id ? "picked" : ""}" data-design-block="${esc(id)}" data-shown="${esc(shown.id)}" role="radio" tabindex="0" aria-checked="${id === own?.id}" aria-label="${esc(shown.name)}" title="${esc(shown.name)}, ${count}${texture ? ", textured" : ""}">${iconHtml(shown.id)}<span class="count">${count}</span><span class="item-name">${esc(shown.name)}${shown.id === id ? "" : `<small class="was">was ${esc(info!.blockName(id))}</small>`}</span>${texture ? `<span class="design-mark">textured</span>` : ""}<button type="button" class="design-swap" data-design-swap="${esc(id)}" title="Swap ${esc(shown.name)} for another block" aria-label="Swap ${esc(shown.name)}">${icon("swap", 16)}</button></li>`)
       .join("");
     onBlocksDrawn();
   }
@@ -308,7 +313,7 @@ export function mountDesignPanel(places: DesignPlaces, { iconHtml, sliceHtml, on
     const focused = roots.some((root) => root.contains(document.activeElement)) ? { ...(document.activeElement as HTMLElement).dataset } : {};
     draw();
     // Blocks and palettes were drawn again: keep the keyboard where it was.
-    const again = focused.designBlock ? `[data-design-block="${CSS.escape(focused.designBlock)}"]` : focused.palette ? `[data-palette="${CSS.escape(focused.palette)}"]` : "";
+    const again = focused.designSwap ? `[data-design-swap="${CSS.escape(focused.designSwap)}"]` : focused.designBlock ? `[data-design-block="${CSS.escape(focused.designBlock)}"]` : focused.palette ? `[data-palette="${CSS.escape(focused.palette)}"]` : "";
     if (again) maybe(again)?.focus({ preventScroll: true });
   }
 
@@ -345,13 +350,20 @@ export function mountDesignPanel(places: DesignPlaces, { iconHtml, sliceHtml, on
     maybe('[data-design-block].picked')?.scrollIntoView({ block: "nearest" });
   }
 
+  function swap(own = item()): void {
+    if (!own) return;
+    choose(own.id);
+    onSwap(own.id, own.shown.id);
+  }
+
   listen("click", (event) => {
     const button = (event.target as HTMLElement).closest<HTMLElement>("button, li");
     const own = item();
     if (!button || !own) return;
-    const { designBlock, palette, pattern, drop, add, forget, group } = button.dataset;
+    const { designBlock, designSwap, palette, pattern, drop, add, forget, group } = button.dataset;
     const texture = own.texture ?? newTexture();
-    if (designBlock) choose(designBlock);
+    if (designSwap) swap(info?.items.find((other) => other.id === designSwap));
+    else if (designBlock) choose(designBlock);
     else if (palette) {
       const offer = offersFor(own).find((other) => other.id === palette)!;
       // A gradient shows best from top to bottom, or along a flat build in clean steps, until another pattern is chosen.
@@ -389,7 +401,7 @@ export function mountDesignPanel(places: DesignPlaces, { iconHtml, sliceHtml, on
   });
   $("#hud-design-blocks").addEventListener("keydown", (event) => {
     const row = (event.target as HTMLElement).closest<HTMLElement>("li");
-    if (!row || (event.key !== " " && event.key !== "Enter")) return;
+    if (!row || (event.target as HTMLElement).closest("button") || (event.key !== " " && event.key !== "Enter")) return;
     event.preventDefault();
     choose(row.dataset.designBlock!);
   });
@@ -451,5 +463,6 @@ export function mountDesignPanel(places: DesignPlaces, { iconHtml, sliceHtml, on
       if (mixBefore !== item()?.texture?.mix.map(({ id }) => id).join()) renderFind();
     },
     choose,
+    swap: () => swap(),
   };
 }
