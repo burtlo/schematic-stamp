@@ -62,7 +62,7 @@ export function mountSaveAs({ row, undo: undoButton, save: saveButton }: SaveAsP
   root.id = "hud-save";
   root.setAttribute("aria-label", "Save as");
   root.innerHTML = `
-    <button type="button" class="save-title" aria-label="Close Save as"><h3></h3>${icon("save", 20)}<span class="caret" aria-hidden="true">▴</span></button>
+    <button type="button" class="save-title" aria-label="Close Save as"><h3></h3>${icon("save", 20)}</button>
     <div class="save-card saved" role="status" hidden>
       <p class="save-name"></p>
       <p class="saved-where"></p>
@@ -102,15 +102,15 @@ export function mountSaveAs({ row, undo: undoButton, save: saveButton }: SaveAsP
   let suggested = "";
   let busy = false;
 
-  /** Over the head of the stamp's panel, as wide as that is, with the picture on the button staying where it was. */
+  /** The button is the panel's upper right corner, so its picture stays where it was; the panel reaches left and down from it. */
   function place(rect: DOMRect): void {
-    const beside = saveButton.closest("aside")!.getBoundingClientRect();
-    const inset = 8;
-    root.style.left = `${beside.left + inset}px`;
-    root.style.width = `${beside.width - 2 * inset}px`;
+    const width = Math.min(360, window.innerWidth - 16);
+    root.style.width = `${width}px`;
+    root.style.left = `${Math.max(8, rect.right - width)}px`;
     root.style.top = `${rect.top}px`;
-    title.style.height = `${rect.height}px`;
-    title.style.setProperty("--picture-right", `${beside.right - inset - rect.right}px`);
+    // Less the panel's border above it, and with its own line below, so the picture stays level.
+    title.style.height = `${rect.height - 1}px`;
+    title.style.setProperty("--button", `${rect.width}px`);
   }
   const panel = popOut({ button: saveButton, pop: root, place, mayClose: () => !busy });
 

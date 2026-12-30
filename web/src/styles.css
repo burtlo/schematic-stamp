@@ -2208,12 +2208,10 @@ kbd {
 .collapsed :is(.about-row, #hud-save-undo, #hud-save-new) { display: none; }
 .hud-save { border-color: var(--gold); }
 .hud-save [hidden], .hud-save p:empty { display: none; }
-/* Its picture lies where the button's was. */
-.hud-save .save-title { position: relative; display: flex; align-items: center; box-sizing: content-box; width: 100%; min-height: 32px; padding: 0; border: none; border-bottom: 1px solid var(--line); border-radius: 0; background: rgba(var(--accent-rgb), 0.18); color: var(--gold); text-align: left; }
-.save-title svg { position: absolute; right: calc(var(--picture-right) + 5px); }
-.save-title h3 { flex: 1; margin: 0; padding: 0.35rem calc(var(--picture-right) + 40px) 0.35rem 0.75rem; font-size: 0.95rem; overflow-wrap: anywhere; opacity: 0; transition: opacity 140ms 60ms; }
-.save-title .caret { position: absolute; right: 0.75rem; font-size: 0.85rem; opacity: 0.8; }
-.save-title:disabled .caret { visibility: hidden; }
+/* Its picture lies in the corner, where the button's was. */
+.hud-save .save-title { position: relative; display: flex; align-items: center; box-sizing: border-box; width: 100%; padding: 0; border: none; border-bottom: 1px solid var(--line); border-radius: 0; background: rgba(var(--accent-rgb), 0.18); color: var(--gold); text-align: left; }
+.save-title svg { position: absolute; right: calc((var(--button) - 20px) / 2 - 1px); }
+.save-title h3 { flex: 1; margin: 0; padding: 0 0.75rem; font-size: 0.95rem; overflow-wrap: anywhere; opacity: 0; transition: opacity 140ms 60ms; }
 .hud-save .save-name { font-size: 0.95rem; font-weight: 600; overflow-wrap: anywhere; }
 .pop-out.open .save-title h3 { opacity: 1; }
 @media (prefers-reduced-motion: reduce) { .save-title h3 { transition: none; } }

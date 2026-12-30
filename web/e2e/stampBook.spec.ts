@@ -1252,6 +1252,14 @@ test("import and save as grow out of their button, and close back into it", asyn
     await expect(page.locator(pop)).toBeHidden();
     await expect(page.locator(button)).toBeVisible();
   }
+  // The disk stays where it is, in the panel's upper right corner.
+  const spot = (selector: string) => page.locator(selector).evaluate((element) => (({ x, y }) => ({ x: Math.round(x * 10), y: Math.round(y * 10) }))(element.getBoundingClientRect()));
+  const disk = await spot("#hud-save-new svg");
+  await page.locator("#hud-save-new").click();
+  expect(await spot(".save-title svg")).toEqual(disk);
+  const corner = (selector: string) => page.locator(selector).evaluate((element) => { const { right, top } = element.getBoundingClientRect(); return [Math.round(right), Math.round(top)]; });
+  expect(await corner("#hud-save")).toEqual(await corner("#hud-save-new"));
+  await page.keyboard.press("Escape");
   // A press outside keeps the name typed; Cancel lets it go.
   await page.locator("#hud-save-new").click();
   const suggested = await name.inputValue();
