@@ -400,16 +400,16 @@ input, textarea, .stamp-about {
   font-size: 0.85rem;
 }
 .block-filter:hover { border-color: rgba(var(--fg-rgb), 0.35); }
-:is(#hud-visible-list, #hud-design-blocks) li[hidden] { display: none; }
+:is(#hud-visible-list, #hud-design-blocks, #hud-materials-list) li[hidden] { display: none; }
 /* Gallery: only the blocks, in as many even columns as the panel fits; hidden ones carry a crossed-out eye. */
-:is(#hud-visible-list, #hud-design-blocks).gallery {
+:is(#hud-visible-list, #hud-design-blocks, #hud-materials-list).gallery {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(3.4rem, 1fr));
   align-content: start;
   gap: 0.35rem;
   padding: 2px;
 }
-:is(#hud-visible-list, #hud-design-blocks).gallery li {
+:is(#hud-visible-list, #hud-design-blocks, #hud-materials-list).gallery li {
   position: relative;
   margin: 0;
   padding: 0.2rem;
@@ -418,12 +418,60 @@ input, textarea, .stamp-about {
   border-radius: 8px;
   background: var(--icon-bg);
 }
-:is(#hud-visible-list, #hud-design-blocks).gallery li:hover, :is(#hud-visible-list, #hud-design-blocks).gallery li.hovered { border-color: var(--gold); }
+:is(#hud-visible-list, #hud-design-blocks, #hud-materials-list).gallery li:hover, :is(#hud-visible-list, #hud-design-blocks, #hud-materials-list).gallery li.hovered { border-color: var(--gold); }
 #hud-visible-list.gallery li.off { border-style: dashed; background: transparent; }
-:is(#hud-visible-list, #hud-design-blocks).gallery .item-icon { width: 100% !important; height: 100% !important; max-width: none; max-height: none; min-width: 0; min-height: 0; flex: 1; background-color: transparent; }
+:is(#hud-visible-list, #hud-design-blocks, #hud-materials-list).gallery .item-icon { width: 100% !important; height: 100% !important; max-width: none; max-height: none; min-width: 0; min-height: 0; flex: 1; background-color: transparent; }
 #hud-visible-list.gallery li.off .item-icon { opacity: 0.25; }
 :is(#hud-visible-list, #hud-design-blocks).gallery :is(.count, .item-name), #hud-visible-list.gallery li:not(.off) .eye { display: none; }
 #hud-visible-list.gallery li.off .eye { position: absolute; inset: 0; align-items: center; justify-content: center; margin: 0; color: var(--text); }
+/* The List's pictures carry counts, so they are a little larger; a tick covers what is gathered. */
+.hud-list { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; }
+.hud-list[hidden] { display: none; }
+#hud-materials-list.gallery { grid-template-columns: repeat(auto-fill, minmax(4.4rem, 1fr)); }
+#hud-materials-list.gallery li { flex-direction: column; padding: 0.2rem 0.2rem 1.15rem; }
+#hud-materials-list.gallery .item-icon { width: auto !important; aspect-ratio: 1; }
+#hud-materials-list.gallery :is(.count, .item-name, .swap-undo), #hud-materials-list:not(.gallery) .stack-pill { display: none; }
+#hud-materials-list.gallery li .tick { position: absolute; top: 3px; right: 3px; width: 1.1rem; }
+#hud-materials-list.gallery li:not(.done) .tick { opacity: 0; }
+#hud-materials-list.gallery li:not(.done):hover .tick { opacity: 1; }
+#hud-materials-list.gallery li.done { background: transparent; border-style: dashed; }
+#hud-materials-list.gallery li.done .tick { background: var(--panel); }
+#hud-materials-list.gallery li.done .stack-pill { opacity: 0.55; }
+/* The count in stacks and what is left: dark in both themes, so it reads the same on any tile. */
+.stack-pill {
+  position: absolute;
+  bottom: 3px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+  padding: 0 0.35rem;
+  border-radius: 999px;
+  background: rgba(12, 16, 30, 0.9);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 17px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.stack-pill b { display: inline-flex; align-items: center; gap: 0.1rem; color: #ffd36b; font-weight: 700; }
+.stack-pill i { font-style: normal; opacity: 0.6; }
+#hud-list-sort {
+  flex: 0 0 auto;
+  max-width: 6.5rem;
+  height: var(--hud-btn);
+  padding: 0 0.3rem;
+  border: 1px solid rgba(var(--fg-rgb), 0.15);
+  border-radius: 8px;
+  background: var(--input-bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.85rem;
+}
+#hud-list-sort:hover { border-color: rgba(var(--fg-rgb), 0.35); }
+#hud-list-sort option { color: var(--text); }
 .hud-slices-title { margin-right: auto; }
 /* Y / X / Z: a small segmented switch beside the heading. */
 .hud-slice-axis {
@@ -2067,8 +2115,8 @@ kbd {
 .was { display: block; color: var(--muted); font-size: 12px; line-height: 1.2; }
 .swap-undo { flex: 0 0 auto; margin-left: auto; padding: 0.1rem 0.5rem; }
 #hud-visible-list.gallery .swap-undo { display: none; }
-#hud-visible-list.gallery .swap-icon { position: absolute; right: 2px; bottom: 2px; width: 20px; height: 20px; border-radius: 6px; background: var(--panel); }
-#hud-visible-list.gallery .swap-icon svg { width: 13px; height: 13px; }
+:is(#hud-visible-list, #hud-materials-list).gallery .swap-icon { position: absolute; top: 2px; right: 2px; width: 20px; height: 20px; border-radius: 6px; background: var(--panel); }
+:is(#hud-visible-list, #hud-materials-list).gallery .swap-icon svg { width: 13px; height: 13px; }
 .swap-mode, .swap-undo, .swap-screen button, .hud-save button {
   font: inherit;
   color: var(--text);
@@ -2229,12 +2277,12 @@ kbd {
 #hud-design-blocks li.picked { background: rgba(var(--accent-rgb), 0.18); box-shadow: inset 0 0 0 1px var(--gold); }
 #hud-design-blocks li:focus-visible { outline: 2px solid var(--gold); outline-offset: -2px; }
 .design-mark { margin-left: auto; font-size: 0.75rem; color: var(--gold); }
-#hud-design-blocks.gallery .design-mark { position: absolute; top: 4px; right: 4px; width: 8px; height: 8px; border-radius: 50%; background: var(--gold); overflow: hidden; text-indent: 1rem; }
+#hud-design-blocks.gallery .design-mark { position: absolute; top: 4px; left: 4px; width: 8px; height: 8px; border-radius: 50%; background: var(--gold); overflow: hidden; text-indent: 1rem; }
 .design-swap { flex: 0 0 30px; display: grid; place-items: center; height: 30px; margin-left: auto; padding: 0; }
 .design-ui .design-swap { color: var(--gold); }
 .design-mark + .design-swap { margin-left: 0; }
 /* On a picture the button waits for the mouse, the keyboard or the block being chosen. */
-#hud-design-blocks.gallery .design-swap { position: absolute; right: 2px; bottom: 2px; width: 22px; height: 22px; border-radius: 6px; background: var(--panel); opacity: 0; }
+#hud-design-blocks.gallery .design-swap { position: absolute; top: 2px; right: 2px; width: 22px; height: 22px; border-radius: 6px; background: var(--panel); opacity: 0; }
 #hud-design-blocks.gallery li:is(:hover, .picked, :focus-within) .design-swap { opacity: 1; }
 #hud-design-blocks.gallery .design-swap svg { width: 14px; height: 14px; }
 .design-icons .item-icon, .design-row .item-icon { width: 24px !important; height: 24px !important; min-width: 24px; min-height: 24px; flex: 0 0 24px; }

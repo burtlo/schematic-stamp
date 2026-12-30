@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { blockList, factsHtml, filterStamps, hydrateCatalog, label, LIBRARY_SIZES, librarySize, nextLibraryIndex, stackSize, stackText } from "./stampBook";
+import { blockList, factsHtml, filterStamps, hydrateCatalog, label, LIBRARY_SIZES, librarySize, nextLibraryIndex, sortRows, stackPillHtml, stackSize, stackText } from "./stampBook";
 import { rowWindow } from "./virtualGrid";
 
 describe("stampHud", () => {
@@ -84,6 +84,25 @@ describe("stampHud", () => {
     assert.equal(stackText(133, 64), "2 stacks + 5");
     assert.equal(stackText(20, 16), "1 stack + 4");
     assert.equal(stackText(3, 1), "");
+  });
+
+  it("shows a count on a picture as full stacks and what is left", () => {
+    const pill = (count: number, size: number) => stackPillHtml(count, size).replace(/<svg.*?<\/svg>/g, "#").replace(/<[^>]+>/g, "");
+    assert.equal(pill(486, 64), "#7+38");
+    assert.equal(pill(128, 64), "#2");
+    assert.equal(pill(63, 64), "63");
+    assert.equal(pill(20, 16), "#1+4");
+    assert.equal(pill(70, 1), "70");
+  });
+
+  it("sorts the List by count, by name, or with what is still to gather first", () => {
+    const rows = [{ name: "Oak", count: 5 }, { name: "Ash", count: 5 }, { name: "Sand", count: 90 }];
+    const names = (sort: Parameters<typeof sortRows>[1]) => sortRows(rows, sort, (row) => row.name === "Sand").map((row) => row.name).join(" ");
+    assert.equal(names("most"), "Sand Ash Oak");
+    assert.equal(names("fewest"), "Ash Oak Sand");
+    assert.equal(names("name"), "Ash Oak Sand");
+    assert.equal(names("left"), "Ash Oak Sand");
+    assert.equal(rows[0].name, "Oak");
   });
 
   it("labels favorites first and title-cases categories", () => {

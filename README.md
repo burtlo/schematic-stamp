@@ -77,6 +77,8 @@ The top toolbar and the pictures/list switch show just icons; `M`, or the box in
 
 In Redstone, a solid block chosen for the build's main solid block carries over to every stamp you open until you undo it; every other swap changes only the open build. Solid blocks touching a piston stay as built unless you tick the box in the picker, or every copy of that block touches one. If only solid blocks are on offer after an update, run `npm run export-web-assets --prefix web` once.
 
+The List can be filtered by name, sorted (most, fewest, name, or what is not ticked yet first) and shown as a list or as pictures. On a picture the count is in stacks, as you carry it: the layers symbol with 7, then +38, is 7 full stacks and 38 more. Its tooltip has the name and the whole count. Raw resources are also found by what they are for: `fence` shows the logs for the fences.
+
 **Raw resources**, at the top of the List, shows what to collect for the build instead of its blocks: logs for the stairs and fences, sand for the glass, iron ingots for the bars. It follows the game's own recipes for the whole build at once, so planks left over from the stairs go into the fences, and for the number of copies you set. Stone is counted as cut with a stonecutter. Where any wood will do, as for sticks and chests, it uses the wood the build has most of. Each row says what it is for and has its own tick. The recipes come with `npm run export-web-assets --prefix web`; until then only the blocks are listed.
 
 **Visibility** and **Design** list the build's blocks as pictures or as a list, and the box beside that switch filters them as you type: "cop sta" finds every copper stair.

@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { filterStamps, type Stamp } from "../src/book/stampBook";
 import { onePerShape } from "../src/book/shapes";
 
@@ -645,7 +645,7 @@ test("block filter: narrows both block lists as you type, says when nothing matc
   await page.locator('[data-list="design"]').click();
   await expect(page.locator("#hud-design .block-filter")).toHaveValue(name.slice(0, 5));
   await page.locator("#hud-design .block-filter").fill("zzz");
-  await expect(page.locator("#hud-design .block-none")).toHaveText("No block here matches “zzz”.");
+  await expect(page.locator("#hud-design .block-none")).toHaveText("Nothing here matches “zzz”.");
   await expect(page.locator("#hud-design-blocks li:visible")).toHaveCount(0);
   await expect(page.locator("#hud-design")).not.toContainText("click one in the 3D view");
   await page.locator("#hud-design .block-filter").press("Escape");
@@ -1596,6 +1596,94 @@ test("list: raw resources to gather instead of the blocks, with ticks of their o
   await page.keyboard.press("x");
   await expect(page.locator('[data-gather="blocks"]')).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator("#hud-list-head [data-swap-mode]")).toHaveAttribute("aria-pressed", "true");
+  expect(errors).toEqual([]);
+});
+
+test("list: filter, sort and pictures with stack counts, for blocks and raw resources", async ({ page }) => {
+  const errors = watchErrors(page);
+  await openLoaded(page, `/#/redstone/${andGate.id}`);
+  await page.locator('[data-list="shopping"]').click();
+  const list = page.locator("#hud-materials-list");
+  const rows = list.locator("li:visible");
+  const box = page.locator("#hud-list .block-filter");
+  const sort = page.locator("#hud-list-sort");
+  const counts = async () => (await rows.locator(".count").allTextContents()).map(Number);
+  await expect(page.locator('[data-gather="raw"]')).toBeVisible();
+
+  for (const gather of ["blocks", "raw"]) {
+    await page.locator(`[data-gather="${gather}"]`).click();
+    const all = await rows.count();
+    await sort.selectOption("fewest");
+    expect(await counts()).toEqual((await counts()).sort((a, b) => a - b));
+    await sort.selectOption("most");
+    expect(await counts()).toEqual((await counts()).sort((a, b) => b - a));
+    // What is ticked goes last when sorting by what is left.
+    await sort.selectOption("left");
+    await rows.first().click();
+    await expect(rows.last()).toHaveClass(/done/);
+    await page.locator("[data-clear]").click();
+    await sort.selectOption("most");
+    await box.fill("redstone");
+    await expect.poll(() => rows.count()).toBeLessThan(all);
+    expect(await rows.count()).toBeGreaterThan(0);
+    await box.fill("zzz");
+    await expect(page.locator("#hud-list .block-none")).toHaveText("Nothing here matches “zzz”.");
+    await box.fill("");
+    await expect(rows).toHaveCount(all);
+  }
+
+  // A resource is found by what it is for.
+  const forWhat = (await rows.filter({ hasText: "For " }).first().getAttribute("title"))!.match(/For ([^,\n]+)/)![1];
+  await box.fill(forWhat);
+  await expect(rows.first()).toBeVisible();
+  await box.fill("");
+
+  // Pictures: the count is in stacks and what is left, the name in the tooltip. Visibility keeps its own choice.
+  await page.locator('#hud-list [data-blocks-layout="gallery"]').click();
+  await expect(list).toHaveClass(/gallery/);
+  await expect(page.locator("#hud-visible-list")).not.toHaveClass(/gallery/);
+  const first = rows.first();
+  await expect(first.locator(".item-name")).toBeHidden();
+  const inOneStack = Number(await first.locator(".count").textContent());
+  for (let i = 0; i < 19; i++) await page.locator('[data-builds="1"]').click();
+  const count = inOneStack * 20;
+  const [stacks, rest] = [Math.floor(count / 64), count % 64];
+  await expect(first.locator(".stack-pill")).toHaveText(`${stacks || ""}${stacks && rest ? "+" : ""}${rest || ""}`);
+  expect(await first.getAttribute("title")).toContain(`, ${count}`);
+  const tile = (await first.boundingBox())!;
+  const pill = (await first.locator(".stack-pill").boundingBox())!;
+  expect(pill.x).toBeGreaterThanOrEqual(tile.x);
+  expect(pill.x + pill.width).toBeLessThanOrEqual(tile.x + tile.width);
+  await first.click();
+  await expect(first).toHaveClass(/done/);
+  await page.locator("[data-clear]").click();
+
+  await sort.selectOption("name");
+  await reload(page);
+  await page.locator('[data-list="shopping"]').click();
+  await expect(list).toHaveClass(/gallery/);
+  await expect(sort).toHaveValue("name");
+  // Swapping works from the pictures too.
+  await page.locator('[data-gather="blocks"]').click();
+  await page.locator("#hud-list [data-swap-mode]").click();
+  // The button is in the same corner on every tab's pictures.
+  const corner = async (tile: Locator, button: string) => {
+    await tile.hover();
+    const [t, b] = [(await tile.boundingBox())!, (await tile.locator(button).boundingBox())!];
+    return [b.y - t.y < 6, t.x + t.width - b.x - b.width < 6];
+  };
+  expect(await corner(list.locator("li:not(.fixed)").first(), ".swap-icon")).toEqual([true, true]);
+  await page.locator('[data-list="visibility"]').click();
+  await page.locator('#hud-visibility [data-blocks-layout="gallery"]').click();
+  expect(await corner(page.locator("#hud-visible-list li:not(.fixed)").first(), ".swap-icon")).toEqual([true, true]);
+  await page.locator('[data-list="design"]').click();
+  expect(await corner(page.locator("#hud-design-blocks li:has(.design-swap)").first(), ".design-swap")).toEqual([true, true]);
+  await page.locator('[data-list="shopping"]').click();
+  await page.locator("#hud-list [data-swap-mode]").click();
+  const swappable = list.locator("li:not(.fixed)").first();
+  await expect(swappable.locator(".swap-icon")).toBeVisible();
+  const swapBox = (await swappable.locator(".swap-icon").boundingBox())!;
+  expect(swapBox.y + swapBox.height).toBeLessThanOrEqual((await swappable.locator(".stack-pill").boundingBox())!.y);
   expect(errors).toEqual([]);
 });
 
