@@ -310,6 +310,8 @@ test("block panel: each setting has a row, with what is set by hand first and ho
   await page.locator('[data-list="settings"]').click();
   const rows = page.locator("#hud-info-body .info-rows > div");
   const height = () => page.locator("#hud-info").evaluate((panel) => panel.getBoundingClientRect().height);
+  // Once the panel has grown in.
+  await page.locator("#hud-info").evaluate((panel) => Promise.all(panel.getAnimations().map((animation) => animation.finished)));
   const before = await height();
   await page.locator("#hud-settings-list li", { hasText: "Redstone Repeater" }).first().hover();
   await expect(rows.first()).toHaveClass("by-hand");
@@ -1455,22 +1457,106 @@ test("block search: suggestions under the search box filter by block; chips come
   expect(errors).toEqual([]);
 });
 
+test("add to: one button puts a stamp in Favorites, and lists where else it can be", async ({ page }) => {
+  const errors = watchErrors(page);
+  const others = redstone.filter((s) => s.id !== andGate.id).map((s) => s.id);
+  await page.addInitScript((ids) => {
+    if (localStorage.getItem("stamp-book:collections")) return;
+    const names = ["Clocks", "Doors", "Farms", "Lights", "Lifts", "Rails", "Towers", "Walls"];
+    localStorage.setItem("stamp-book:collections", JSON.stringify(names.map((name) => ({ id: name.toLowerCase(), name, ids }))));
+  }, others.slice(0, 2));
+  await openLoaded(page, `/#/redstone/${andGate.id}`);
+  const button = page.locator("#hud-keep");
+  const list = page.locator("#hud-keep-in");
+  const row = (tab: string) => list.locator(`[data-keep="${tab}"]`);
+  const tick = (name: string) => list.locator(".keep-list label", { hasText: name }).click();
+  const heading = list.locator(".pop-head");
+  await expect(button).toHaveAttribute("aria-label", "Add to Favorites or a collection");
+
+  // The first press is all it takes for Favorites, and shows it ticked.
+  await button.click();
+  await expect(row("favorites")).toBeChecked();
+  await expect(row("favorites")).toBeFocused();
+  await expect(heading).toHaveText("Added to Favorites");
+  await expect(button).toHaveClass(/active/);
+  // The mark on the first row is as large as the checks under it, and lies where the button's was.
+  const round = (selector: string) => page.locator(selector).first().evaluate((element) => { const { x, y, width } = element.getBoundingClientRect(); return { x: Math.round(x), y: Math.round(y), width: Math.round(width) }; });
+  // Once both marks have popped in.
+  await page.evaluate(() => Promise.all([...document.querySelectorAll("#hud-keep svg, #hud-keep-in .pop-head svg")].flatMap((mark) => mark.getAnimations().map((animation) => animation.finished))));
+  expect((await round("#hud-keep-in .pop-head circle")).width + 2).toBe((await round(".keep-check")).width);
+  expect(await round("#hud-keep-in .pop-head circle")).toEqual(await round("#hud-keep circle"));
+  await tick("Lights");
+  await expect(heading).toHaveText("Add to");
+  await expect(list.locator("li", { hasText: "Lights" })).toContainText("3 stamps");
+  await tick("Favorites");
+  await expect(row("favorites")).not.toBeChecked();
+  await expect(page.locator("#hud-in-collections")).toHaveText("In Lights");
+  await page.keyboard.press("ArrowDown");
+  await expect(row("c:clocks")).toBeFocused();
+  // Many collections can be searched.
+  await list.locator(".keep-find").fill("li");
+  await expect(list.locator(".keep-list li")).toHaveText([/Lights/, /Lifts/]);
+  await page.keyboard.press("Escape");
+  await expect(list).toBeHidden();
+  await expect(button).toBeFocused();
+
+  // Kept somewhere already: the button only opens the list, with that on top.
+  await button.click();
+  await expect(row("favorites")).not.toBeChecked();
+  await expect(list.locator(".keep-list li").nth(1)).toContainText("Lights");
+  await tick("Lights");
+  await page.mouse.click(640, 120);
+  await expect(list).toBeHidden();
+  await expect(button).not.toHaveClass(/active/);
+
+  // F goes on working by itself, and the book has the same button.
+  await page.keyboard.press("f");
+  await expect(button).toHaveAttribute("title", "In Favorites. Change it (C)");
+  await expect(list).toBeHidden();
+  await page.locator("#hud-book-open").click();
+  const inBook = page.locator(".book-actions [data-keep-open]");
+  await expect(inBook).toHaveClass(/active/);
+  await inBook.click();
+  // Near the foot of the window it moves up to fit, and still does when it grows; its mark is in the middle of the first row.
+  const fit = () => list.evaluate((panel) => {
+    const [box, row, mark] = [panel, panel.querySelector(".pop-head")!, panel.querySelector(".pop-head svg")!].map((each) => each.getBoundingClientRect());
+    return { inside: box.top >= 0 && box.bottom <= innerHeight, middle: Math.abs(mark.top + mark.height / 2 - row.top - row.height / 2) < 1 };
+  });
+  expect(await fit()).toEqual({ inside: true, middle: true });
+  await list.locator(".keep-new").click();
+  await list.locator(".keep-form input").fill("Gardens");
+  await list.locator(".keep-form input").press("Enter");
+  await expect(list.locator(".keep-list li").nth(1)).toContainText("Gardens");
+  await expect.poll(fit).toEqual({ inside: true, middle: true });
+  await tick("Doors");
+  await expect(page.locator(".book-in")).toContainText("Doors");
+  await expect(list).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(list).toBeHidden();
+  await expect(inBook).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
 test("collections: C puts the open stamp in a new one; it opens from the list; rename and delete", async ({ page }) => {
   const errors = watchErrors(page);
   await openLoaded(page, `/#/redstone/${andGate.id}`);
   await page.locator("#world").click({ position: { x: 700, y: 450 } });
   await page.keyboard.press("c");
-  const menu = page.locator(".collect-menu");
+  const menu = page.locator("#hud-keep-in");
   await expect(menu).toBeVisible();
-  await menu.locator(".collect-new input").fill("Gates to try");
-  await menu.locator(".collect-new input").press("Enter");
-  await expect(menu.locator('[data-col="gates-to-try"]')).toBeChecked();
-  await menu.locator(".collect-new input").fill("gates TO try");
-  await menu.locator(".collect-new input").press("Enter");
-  await expect(menu.locator(".collect-error")).toHaveText("You already have one called that");
+  const make = async (name: string) => {
+    await menu.locator(".keep-new").click();
+    await menu.locator(".keep-form input").fill(name);
+    await menu.locator(".keep-form input").press("Enter");
+  };
+  await make("Gates to try");
+  await expect(menu.locator('[data-keep="c:gates-to-try"]')).toBeChecked();
+  await expect(menu.locator(".pop-head")).toHaveText("Added to Gates to try");
+  await make("gates TO try");
+  await expect(menu.locator(".keep-error")).toHaveText("You already have one called that");
   await page.keyboard.press("Escape");
-  await expect(menu).toHaveCount(0);
-  await expect(page.locator("#hud-collect")).toHaveClass(/active/);
+  await expect(menu).toBeHidden();
+  await expect(page.locator("#hud-keep")).toHaveClass(/active/);
   await expect(page.locator("#hud-in-collections")).toContainText("Gates to try");
 
   await page.locator("#hud-home").click();
