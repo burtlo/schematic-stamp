@@ -37,12 +37,15 @@ export function keptText(names: string[]): string {
   return `In ${names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`}`;
 }
 
+/** As large as the round checks in the list, and once kept as solid (styles.css). */
+const keepMark = (kept: boolean) => icon(kept ? "checkCircle" : "plusCircle", 24);
+
 /** Plus while a stamp is kept nowhere, a check once it is. */
-export function paintKeepButton(button: HTMLElement, names: string[], size = 20): void {
+export function paintKeepButton(button: HTMLElement, names: string[]): void {
   const kept = names.length > 0;
   if (button.dataset.kept !== String(kept)) {
     button.dataset.kept = String(kept);
-    button.innerHTML = icon(kept ? "checkCircle" : "plusCircle", size);
+    button.innerHTML = keepMark(kept);
   }
   button.classList.toggle("active", kept);
   button.title = kept ? `${keptText(names)}. Change it (C)` : "Add to Favorites or a collection (C)";
@@ -87,9 +90,13 @@ export function mountKeepIn({ button, openStamp, places, setKept, make }: KeepIn
     const width = Math.min(300, window.innerWidth - 16);
     pop.style.width = `${width}px`;
     pop.style.left = `${Math.max(8, rect.right - width)}px`;
-    pop.style.top = `${Math.max(8, Math.min(rect.top, window.innerHeight - 8 - pop.offsetHeight))}px`;
     head.style.height = `${rect.height - 1}px`;
     head.style.setProperty("--button", `${rect.width}px`);
+    // Its height counts the first row, so that comes before this. Growing later, it scrolls instead of leaving the window.
+    pop.style.maxHeight = "";
+    const top = Math.max(8, Math.min(rect.top, window.innerHeight - 8 - pop.offsetHeight));
+    pop.style.top = `${top}px`;
+    pop.style.maxHeight = `min(80vh, 30rem, ${window.innerHeight - 8 - top}px)`;
   }
   const panel = popOut({ button, pop, place, mayClose: () => true });
 
@@ -122,7 +129,7 @@ export function mountKeepIn({ button, openStamp, places, setKept, make }: KeepIn
     const kept = all.some(({ holds }) => holds);
     if (mark.dataset.kept === String(kept)) return;
     mark.dataset.kept = String(kept);
-    mark.innerHTML = icon(kept ? "checkCircle" : "plusCircle", 20);
+    mark.innerHTML = keepMark(kept);
   }
 
   /** Checks and counts, leaving the rows themselves alone. */

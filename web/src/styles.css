@@ -1858,6 +1858,9 @@ kbd {
 .keep-form input { flex: 1; }
 .keep-form button { font: inherit; font-weight: 600; color: var(--gold); background: rgba(var(--accent-rgb), 0.14); border: 1px solid var(--gold); border-radius: 8px; padding: 0.3rem 0.8rem; cursor: pointer; }
 .keep-mark { display: contents; }
+.keep-in .pop-head svg { right: calc((var(--button) - 24px) / 2 - 1px); }
+:is(.keep, .keep-mark)[data-kept="true"] circle { fill: currentColor; }
+:is(.keep, .keep-mark)[data-kept="true"] path { stroke: rgb(var(--panel-rgb)); }
 .keep-new:focus-visible { outline: 2px solid var(--gold); outline-offset: -3px; border-radius: 0 0 11px 11px; }
 .keep-error { flex-basis: 100%; margin: 0; color: #f4b3ac; }
 :root[data-theme="bright"] .keep-error { color: #a3260c; }
@@ -2210,7 +2213,7 @@ kbd {
 .hud-save { border-color: var(--gold); }
 .hud-save [hidden], .hud-save p:empty { display: none; }
 /* Its picture lies in the corner, where the button's was. */
-.pop-head, .hud-save .save-title { position: relative; display: flex; align-items: center; box-sizing: border-box; width: 100%; padding: 0; border: none; border-bottom: 1px solid var(--line); border-radius: 0; background: rgba(var(--accent-rgb), 0.18); color: var(--gold); text-align: left; }
+.pop-head, .hud-save .save-title { font-family: inherit; position: relative; display: flex; align-items: center; box-sizing: border-box; width: 100%; padding: 0; border: none; border-bottom: 1px solid var(--line); border-radius: 0; background: rgba(var(--accent-rgb), 0.18); color: var(--gold); text-align: left; }
 .pop-head svg, .save-title svg { position: absolute; right: calc((var(--button) - 20px) / 2 - 1px); }
 .pop-head h3, .save-title h3 { flex: 1; min-width: 0; margin: 0; padding: 0 calc(var(--button) + 0.3rem) 0 0.75rem; font-size: 0.95rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: 0; transition: opacity 140ms 60ms; }
 .hud-save .save-name { font-size: 0.95rem; font-weight: 600; overflow-wrap: anywhere; }

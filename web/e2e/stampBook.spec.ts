@@ -1479,6 +1479,12 @@ test("add to: one button puts a stamp in Favorites, and lists where else it can 
   await expect(row("favorites")).toBeFocused();
   await expect(heading).toHaveText("Added to Favorites");
   await expect(button).toHaveClass(/active/);
+  // The mark on the first row is as large as the checks under it, and lies where the button's was.
+  const round = (selector: string) => page.locator(selector).first().evaluate((element) => { const { x, y, width } = element.getBoundingClientRect(); return { x: Math.round(x), y: Math.round(y), width: Math.round(width) }; });
+  // Once both marks have popped in.
+  await page.evaluate(() => Promise.all([...document.querySelectorAll("#hud-keep svg, #hud-keep-in .pop-head svg")].flatMap((mark) => mark.getAnimations().map((animation) => animation.finished))));
+  expect((await round("#hud-keep-in .pop-head circle")).width + 2).toBe((await round(".keep-check")).width);
+  expect(await round("#hud-keep-in .pop-head circle")).toEqual(await round("#hud-keep circle"));
   await tick("Lights");
   await expect(heading).toHaveText("Add to");
   await expect(list.locator("li", { hasText: "Lights" })).toContainText("3 stamps");
@@ -1511,6 +1517,17 @@ test("add to: one button puts a stamp in Favorites, and lists where else it can 
   const inBook = page.locator(".book-actions [data-keep-open]");
   await expect(inBook).toHaveClass(/active/);
   await inBook.click();
+  // Near the foot of the window it moves up to fit, and still does when it grows; its mark is in the middle of the first row.
+  const fit = () => list.evaluate((panel) => {
+    const [box, row, mark] = [panel, panel.querySelector(".pop-head")!, panel.querySelector(".pop-head svg")!].map((each) => each.getBoundingClientRect());
+    return { inside: box.top >= 0 && box.bottom <= innerHeight, middle: Math.abs(mark.top + mark.height / 2 - row.top - row.height / 2) < 1 };
+  });
+  expect(await fit()).toEqual({ inside: true, middle: true });
+  await list.locator(".keep-new").click();
+  await list.locator(".keep-form input").fill("Gardens");
+  await list.locator(".keep-form input").press("Enter");
+  await expect(list.locator(".keep-list li").nth(1)).toContainText("Gardens");
+  await expect.poll(fit).toEqual({ inside: true, middle: true });
   await tick("Doors");
   await expect(page.locator(".book-in")).toContainText("Doors");
   await expect(list).toBeVisible();
