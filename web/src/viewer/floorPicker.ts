@@ -84,7 +84,7 @@ export function mountFloorPicker(after: HTMLElement, look: (floors: Floor[], at:
           <button type="button" data-role="remove" ${floors.length > 1 ? "" : "disabled"}>Remove</button>
           <button type="button" data-role="reset" ${readFixed()[house!.key] ? "" : "disabled"}>As found</button>
         </div>` : ""}
-        ${plan ? `<p class="floor-key"><i class="key-window"></i>Window<i class="key-door"></i>Door<i class="key-space"></i>Clear floor, in blocks</p>` : ""}
+        ${plan ? `<p class="floor-key"><i class="key-window"></i>Window<i class="key-door"></i>Door<i class="key-space"></i>Open floor, in blocks. Point at a spot to see what fits there</p>` : ""}
         <div class="floor-row">
           <button type="button" data-role="leave" title="See the whole house again (U)">${icon("house", 18)}<span>Whole house</span></button>
           <span class="floor-list" role="group" aria-label="Floor">${floors.map(({ name }, i) => `<button type="button" data-role="floor-${i}" data-floor="${i}" aria-pressed="${i === at}" title="${/^\d+$/.test(name) ? `Floor ${esc(name)}` : esc(name)} (Page Up and Page Down)">${esc(name)}</button>`).join("")}</span>
