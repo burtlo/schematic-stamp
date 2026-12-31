@@ -1243,6 +1243,28 @@ test("save as: tells what it will do, how it goes and what came of it, until ano
   expect(errors.filter((text) => !text.startsWith("Failed to load resource"))).toEqual([]);
 });
 
+test("import shows its folder and copies it at any address, or says the book is only for looking", async ({ page }) => {
+  // As at http://192.168.…, where the browser gives no clipboard.
+  await page.addInitScript(() => Object.defineProperty(navigator, "clipboard", { value: undefined }));
+  let status = 200;
+  await page.route("**/import/info?*", (route) => route.fulfill(status === 200 ? { json: { folder: "C:/stamps/inbox", watching: true } } : { status, body: "Look only" }));
+  await page.goto("/#/redstone");
+  const pop = page.locator(".stamp-import-pop");
+  await page.locator(".stamp-import-button").click();
+  await expect(pop.locator(".path")).toHaveValue("C:/stamps/inbox");
+  await expect(pop.locator(".look-only")).toBeHidden();
+  await page.evaluate(() => document.addEventListener("copy", () => (document.title = getSelection()!.toString() || (document.activeElement as HTMLInputElement).value)));
+  const before = await pop.locator(".copy").innerHTML();
+  await pop.locator(".copy").click();
+  await expect(page).toHaveTitle("C:/stamps/inbox");
+  await expect.poll(() => pop.locator(".copy").innerHTML()).not.toBe(before);
+  await pop.locator(".pop-title").click();
+  status = 403;
+  await page.locator(".stamp-import-button").click();
+  await expect(pop.locator(".look-only")).toBeVisible();
+  for (const part of [".inbox", ".upload", "footer"]) await expect(pop.locator(part)).toBeHidden();
+});
+
 test("import and save as grow out of their button, and close back into it", async ({ page }) => {
   const errors = watchErrors(page);
   await openLoaded(page, `/#/redstone/${andGate.id}`);
@@ -2904,6 +2926,14 @@ test("on a phone no two buttons lie on each other, and icons sit in the middle o
     });
     expect(Math.max(...off)).toBeLessThan(0.6);
   }
+  // Nothing folds the panel and leaves its half empty; its tab puts it away.
+  await page.locator("#hud-library-title").dblclick();
+  await page.locator(".hud-library .panel-fold").evaluate((fold: HTMLButtonElement) => fold.click());
+  await expect(page.locator(".hud-library-scroll")).toBeVisible();
+  await expect(page.locator(".hud-library")).not.toHaveClass(/collapsed/);
+  await page.locator('[data-pane-tab="stamps"]').click();
+  await expect(page.locator(".hud-library")).toBeHidden();
+  await page.locator('[data-pane-tab="stamps"]').click();
   await page.locator("#hud-book-open").click();
   await expect(page.locator(".book-view")).toBeVisible();
 });
