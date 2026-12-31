@@ -53,7 +53,7 @@ export type FloorPlan = {
   level: Uint16Array;
   /** The last layer to keep of a wall that makes way: a little above the floor beside it, however high that is. */
   stump: Uint16Array;
-  /** Beside the rooms, the first layer of eaves and the like that hang over open ground, or 0. */
+  /** Beside the rooms, the first layer of eaves and the like, with nothing right under them, or 0. */
   eaves: Uint16Array;
   openings: Opening[];
   rooms: Room[];
@@ -336,9 +336,9 @@ export function readHouse(volume: Pick<SchematicVolume, "width" | "height" | "le
     for (let cell = 0; cell < area; cell++) {
       if (room[cell] || wall[cell]) continue;
       const [x, z] = [cell % width, Math.floor(cell / width)];
-      let y = 0;
-      while (y < height && !solid(x, y, z)) y++;
-      if (y > base + 1 && y < height) eaves[cell] = y;
+      let y = base + 1;
+      while (y < height && (!solid(x, y, z) || solid(x, y - 1, z))) y++;
+      if (y < height) eaves[cell] = y;
     }
     return { base, top, room, wall, outside, ceiling, hides, level, stump, eaves, rooms, spaces: spacesIn(level), openings: openingsIn(base, top, room, air.map((open, cell) => (open && !room[cell] ? 1 : 0))) };
   }

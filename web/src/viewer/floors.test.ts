@@ -104,6 +104,8 @@ test("cuts all of the open floor into spaces, and finds the roomiest at a spot",
 test("eaves over open ground go with the roof", () => {
   const eaves = house();
   for (let z = 2; z <= 8; z++) eaves.blocks[(4 * 11 + z) * 13 + 11] = 1;
+  // Also over rocks on the ground.
+  eaves.blocks[(0 * 11 + 5) * 13 + 11] = 1;
   const reader = readHouse(eaves);
   assert.equal(reader.plan(reader.floors(), 0).eaves[at(11, 5)], 4);
 });
