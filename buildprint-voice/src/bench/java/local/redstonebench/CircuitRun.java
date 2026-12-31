@@ -53,6 +53,8 @@ public final class CircuitRun {
 	private final int[] size;
 	private final Map<String, BlockPos> ports = new LinkedHashMap<>();
 	private final Map<String, String> kinds = new LinkedHashMap<>();
+	/** Ports with {@code "reads": "block"}: they read 1 while any block (a door block) fills the spot. */
+	private final java.util.Set<String> blockReads = new java.util.HashSet<>();
 	private final Deque<Step> steps = new ArrayDeque<>();
 	private final List<Map<String, Object>> failures = new ArrayList<>();
 	private final Map<String, List<String>> timeline = new LinkedHashMap<>();
@@ -77,6 +79,7 @@ public final class CircuitRun {
 			String name = port.get("name").getAsString();
 			ports.put(name, origin.offset(port.get("x").getAsInt(), port.get("y").getAsInt(), port.get("z").getAsInt()));
 			kinds.put(name, port.get("kind").getAsString());
+			if (port.has("reads") && "block".equals(port.get("reads").getAsString())) blockReads.add(name);
 		}
 		for (JsonElement test : circuit.getAsJsonArray("tests")) compile(test.getAsJsonObject());
 		stepCount = steps.size();
@@ -554,9 +557,14 @@ public final class CircuitRun {
 		server.getCommands().performPrefixedCommand(server.createCommandSourceStack().withSuppressedOutput(), text);
 	}
 
-	/** Reads a port as a number: 1/0 for lamps, pistons, hoppers and switches, dust and others by signal. */
+	/** Reads a port as a number: 1/0 for block-presence ports, lamps, pistons, hoppers and switches, dust and others by signal. */
 	public int read(String name) {
-		return readAt(port(name));
+		BlockPos pos = port(name);
+		if (blockReads.contains(name)) {
+			BlockState state = level.getBlockState(pos);
+			return state.isAir() || state.is(Blocks.MOVING_PISTON) ? 0 : 1;
+		}
+		return readAt(pos);
 	}
 
 	private int readAt(BlockPos pos) {

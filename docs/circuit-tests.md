@@ -66,6 +66,9 @@ How the bench drives and reads them:
 | dust, repeater, comparator, torch | | 1 while powered |
 | hopper | | 1 while unlocked |
 
+An output port with `"reads": "block"` reads 1 while any block is in that spot, whatever block it is, and 0 while it
+is empty or a piston is still moving the block. Use it for the blocks of a piston door.
+
 **Tests** run one after another on the same build, each after the one before. A test has a `name`, an optional
 `description`, and a `truth` table or a list of `steps`.
 
