@@ -1975,7 +1975,8 @@ test("book: scrolls through a whole category, and both the pictures and the deta
   await page.mouse.wheel(0, -100_000);
   await expect(book.locator('[data-index="0"]')).toBeInViewport({ ratio: 0.95 });
 
-  const tile = async () => (await book.locator('[data-index="0"]').boundingBox())!.width;
+  // The grid draws its tiles again as it scrolls or changes size, and for that moment there is none.
+  const tile = async () => (await book.locator('[data-index="0"]').boundingBox())?.width ?? 0;
   const usual = await tile();
   await book.locator('[data-book-size="1"]').click();
   await expect.poll(tile).toBeGreaterThan(usual);
@@ -1997,11 +1998,11 @@ test("book: scrolls through a whole category, and both the pictures and the deta
   await page.keyboard.press("o");
   await page.keyboard.press("Home");
   await expect.poll(async () => Math.round((await details()) - wide)).toBe(200);
-  expect(Math.round(await tile())).toBe(Math.round(sized));
+  await expect.poll(async () => Math.round(await tile())).toBe(Math.round(sized));
 
   await book.locator(".book-divider").dblclick();
   await expect.poll(async () => Math.round(await details())).toBe(Math.round(wide));
-  expect(Math.round(await tile())).toBe(Math.round(larger));
+  await expect.poll(async () => Math.round(await tile())).toBe(Math.round(larger));
   // An imported circuit may have no file of its own ports yet, which the browser logs.
   expect(errors.filter((text) => !text.startsWith("Failed to load resource"))).toEqual([]);
 });
