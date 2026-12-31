@@ -42,6 +42,11 @@ export type BookSource = PageSource & {
   isStarred: (id: string) => boolean;
   toggleStar: (id: string) => void;
   closeKeep: () => void;
+  /** On a phone, where the panel and its buttons are out of sight: the categories and the order. */
+  toCategories: () => void;
+  sorts: () => { value: string; label: string }[];
+  sort: () => string;
+  setSort: (value: string) => void;
   /** The book is on its way out. */
   onClose: () => void;
   /** One line under the name in the list layout. */
@@ -51,6 +56,8 @@ export type BookSource = PageSource & {
 export type BookView = {
   open: () => void;
   close: () => void;
+  /** Close for another place than the 3D view: no picture flies there. */
+  leave: () => void;
   isOpen: () => boolean;
   /** Draw the page beside the gallery again, leaving the gallery alone. */
   refreshPage: () => void;
@@ -168,6 +175,7 @@ export function mountBookView(source: BookSource): BookView {
     node.innerHTML = `
       <header class="book-head">
         <button type="button" class="book-close" data-close title="Back to the 3D view (Esc)" aria-label="Back to the 3D view">${icon("bookOpen", 18)}<span>3D view</span></button>
+        <button type="button" class="book-only-phone" data-to-categories title="All categories" aria-label="All categories">${icon("bookOpen", 18)}</button>
         <select class="book-place" aria-label="Browse"></select>
         <input class="book-search" type="search" placeholder="Search names or blocks" autocomplete="off" aria-label="Search">
         <span class="book-layout" role="group" aria-label="Show as">
@@ -176,6 +184,7 @@ export function mountBookView(source: BookSource): BookView {
         </span>
         <span class="book-count" aria-live="polite"></span>
         <button type="button" class="book-photos" hidden></button>
+        <select class="book-sort book-only-phone" aria-label="Sort stamps">${source.sorts().map(({ value, label }) => `<option value="${value}">${esc(label)}</option>`).join("")}</select>
         <span class="hud-size book-size" role="group" aria-label="Size of the stamps">
           <button type="button" data-book-size="-1" title="Smaller" aria-label="Smaller">${icon("grid", 12)}</button>
           <input type="range" min="0" max="${BOOK_SIZES.pictures.length - 1}" step="1" title="Size of the stamps" aria-label="Size">
@@ -206,6 +215,15 @@ export function mountBookView(source: BookSource): BookView {
       other = null;
       refresh();
     });
+    const sort = node.querySelector<HTMLSelectElement>(".book-sort")!;
+    sort.value = source.sort();
+    sort.addEventListener("change", () => {
+      source.setSort(sort.value);
+      focus = 0;
+      other = null;
+      refresh();
+      node.querySelector(".book-pages")!.scrollTop = 0;
+    });
     const slider = node.querySelector<HTMLInputElement>(".book-size input")!;
     slider.addEventListener("input", () => setSize(Number(slider.value)));
     // After dragging, the arrow keys go back to browsing the stamps.
@@ -221,6 +239,7 @@ export function mountBookView(source: BookSource): BookView {
     // Its own clicks may have redrawn what was clicked, so ask where the click went, not what holds it now.
     if (event.composedPath().includes(page.el)) return;
     if (target.closest("[data-close]")) return close();
+    if (target.closest("[data-to-categories]")) return source.toCategories();
     const layoutBtn = target.closest<HTMLElement>("[data-book-layout]");
     if (layoutBtn) return setLayout(layoutBtn.dataset.bookLayout as BookLayout);
     const step = target.closest<HTMLElement>("[data-book-size]");
@@ -569,5 +588,5 @@ export function mountBookView(source: BookSource): BookView {
     fadePage(node, false, () => node.remove());
   }
 
-  return { open, close: () => close(), isOpen: () => !!el, refresh, refreshPage: () => void (el && renderFacing()), photos: () => photos };
+  return { open, close: () => close(), leave: () => close(false), isOpen: () => !!el, refresh, refreshPage: () => void (el && renderFacing()), photos: () => photos };
 }

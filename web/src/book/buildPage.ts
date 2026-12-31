@@ -105,6 +105,7 @@ export function mountBuildPage(source: PageSource, actions: PageActions): BuildP
       </span>
     </div>
     <p class="page-credit"></p>
+    <button type="button" class="page-go" data-open>${icon("cube", 18)}<span>Open in 3D</span></button>
     <div class="page-description"></div>
     <button type="button" class="page-describe" hidden>Add a description</button>
     <p class="book-in" hidden></p>

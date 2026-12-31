@@ -2636,8 +2636,8 @@ button.page-over:hover { background: rgba(12, 20, 38, 0.85); }
   --pane: 0px;
   --hud-btn: 2.4rem;
 }
-:root[data-phone]:is([data-pane="stamps"], [data-pane="build"]) { --pane: calc((100dvh - var(--tabs)) * 0.56); }
-:root[data-phone]:is([data-start][data-pane="stamps"], [data-tall]:is([data-pane="stamps"], [data-pane="build"])) { --pane: calc(100dvh - var(--tabs)); }
+:root[data-phone][data-pane="build"] { --pane: calc((100dvh - var(--tabs)) * 0.56); }
+:root[data-phone]:is([data-pane="stamps"], [data-tall]) { --pane: calc(100dvh - var(--tabs)); }
 :root[data-phone] #world { inset: 0 0 auto; height: calc(100dvh - var(--tabs) - var(--pane)); }
 :root[data-phone] #world canvas { touch-action: none; }
 :root[data-phone] #phone-tabs {
@@ -2655,8 +2655,11 @@ button.page-over:hover { background: rgba(12, 20, 38, 0.85); }
 #phone-tabs button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.1rem; min-width: 0; padding: 0; border: 0; border-radius: 9px; background: none; color: var(--muted); font: inherit; font-size: 0.75rem; cursor: pointer; }
 #phone-tabs button.active { background: rgba(var(--accent-rgb), 0.16); color: var(--gold); font-weight: 600; }
 #phone-tabs button:disabled { opacity: 0.35; cursor: default; }
-.phone-tall svg { transition: transform 0.2s ease; }
-.phone-tall.down svg { transform: rotate(180deg); }
+/* The panel under the build is pulled up and down by a handle on its edge, as sheets are in a phone's own apps. */
+#phone-handle { display: none; }
+:root[data-phone][data-pane="build"] #phone-handle { position: fixed; z-index: 5; bottom: calc(var(--tabs) + var(--pane) - 1.75rem); left: 0; right: 0; display: grid; place-items: center; height: 1.75rem; padding: 0; border: 0; background: rgb(var(--panel-rgb)); touch-action: none; cursor: grab; }
+#phone-handle::before { content: ""; width: 2.8rem; height: 5px; border-radius: 3px; background: rgba(var(--fg-rgb), 0.32); }
+:root[data-phone][data-pane="build"] #hud-root { box-sizing: border-box; border-top: 1.75rem solid rgb(var(--panel-rgb)); }
 /* The two columns are gone: their panels stand in the one at the bottom. */
 :root[data-phone] #hud-root {
   position: fixed;
@@ -2676,8 +2679,10 @@ button.page-over:hover { background: rgba(12, 20, 38, 0.85); }
 :root[data-phone]:not([data-pane="stamps"]) .hud-library,
 :root[data-phone]:not([data-pane="build"]) :is(.hud-materials, .hud-mix, .hud-palettes, .hud-info) { display: none; }
 :root[data-phone] :is(.hud-library, .hud-materials) .panel-fold { display: none; }
-:root[data-phone] .hud-library .hud-nav { padding-right: calc(var(--hud-btn) + 0.4rem); }
-:root[data-phone] .hud-library .hud-book-open { right: 0.45rem; }
+/* The Stamps tab leads to the full-screen book; the panel behind it holds the categories. */
+:root[data-phone] .hud-library .hud-book-open { display: none; }
+:root[data-phone] .hud-library .hud-nav { padding-right: 0; }
+:root[data-phone] .hud-home:disabled { display: none; }
 :root[data-phone] .hud-materials-head .head-actions { margin-right: 0; }
 :root[data-phone] .hud-library-foot { padding-left: 0; }
 :root[data-phone] .hud-library .hud-share-bar { margin-bottom: 0; }
@@ -2690,11 +2695,11 @@ button.page-over:hover { background: rgba(12, 20, 38, 0.85); }
 :root[data-phone] .camera-toolbar button { min-width: 2.35rem; min-height: 2.35rem; justify-content: center; }
 :root[data-phone] .camera-toolbar button > span,
 :root[data-phone] .camera-toolbar :is([data-cam]:not([data-cam="recenter"]), .toolbar-divider) { display: none; }
-:root[data-phone]:is([data-tall]:not([data-pane="view"])) #camera-root { display: none; }
+:root[data-phone]:is([data-tall], [data-pane="stamps"]) #camera-root { display: none; }
 :root[data-phone] .hud-corner { position: fixed; z-index: 5; inset: calc(0.5rem + env(safe-area-inset-top, 0px)) 0.5rem auto auto; flex-direction: column; }
 :root[data-phone] .hud-corner button { width: 2.5rem; height: 2.5rem; }
 :root[data-phone] .hud-corner [data-extra="help"],
-:root[data-phone]:is([data-start], [data-tall]):not([data-pane="view"]) .hud-corner { display: none; }
+:root[data-phone]:is([data-tall], [data-pane="stamps"]) .hud-corner { display: none; }
 :root[data-phone] #status { bottom: calc(var(--tabs) + var(--pane) + 0.75rem); max-width: calc(100vw - 1rem); }
 :root[data-phone] #steps-bar { left: 0.5rem; right: 0.5rem; bottom: calc(var(--tabs) + 0.5rem); }
 :root[data-phone]:not([data-pane="view"]) #steps-bar { display: none; }
@@ -2708,8 +2713,11 @@ button.page-over:hover { background: rgba(12, 20, 38, 0.85); }
 /* On its side there is no height to share: the panel stands beside the build. */
 @media (max-height: 480px) {
   :root[data-phone] { --tabs: calc(2.9rem + env(safe-area-inset-bottom, 0px)); --side: 0px; }
-  :root[data-phone]:is([data-pane="stamps"], [data-pane="build"]) { --pane: calc(100dvh - var(--tabs)); --side: 55vw; }
-  :root[data-phone]:is([data-start][data-pane="stamps"], [data-tall]:is([data-pane="stamps"], [data-pane="build"])) { --side: 100vw; }
+  :root[data-phone][data-pane="build"] { --pane: calc(100dvh - var(--tabs)); --side: 55vw; }
+  :root[data-phone][data-pane="stamps"] { --side: 100vw; }
+  :root[data-phone][data-tall] #camera-root { display: flex; }
+  :root[data-phone][data-pane="build"] #phone-handle { display: none; }
+  :root[data-phone][data-pane="build"] #hud-root { border-top: 0; }
   :root[data-phone] #world { right: var(--side); width: auto; height: calc(100dvh - var(--tabs)); }
   :root[data-phone] #hud-root { left: auto; width: var(--side); }
   :root[data-phone] #camera-root { right: calc(var(--side) + 0.5rem); flex-wrap: wrap; }
@@ -2812,9 +2820,7 @@ button.page-over:hover { background: rgba(12, 20, 38, 0.85); }
 }
 /* Picking what to share needs the stamps more than the search over them. */
 @media (max-height: 640px) { :root[data-phone] .hud-library:has(.hud-share-bar:not([hidden])) :is(.stamp-import-row, .hud-library-tools) { display: none; } }
-/* No room for the buttons of the view beside those in the corner: they take two lines. */
 @media (max-width: 350px) {
-  :root[data-phone] #camera-root { flex-wrap: wrap; }
   :root[data-phone] .start-head { flex-wrap: wrap; gap: 0.6rem; }
 }
 
@@ -2851,4 +2857,45 @@ button.page-over:hover { background: rgba(12, 20, 38, 0.85); }
 @media (hover: none) and (pointer: coarse) {
   :where(*) { touch-action: manipulation; }
   input:not([type="range"], #_), select:not(#_), textarea:not(#_), [contenteditable]:not([contenteditable="false"], #_) { font-size: 16px; }
+}
+
+.book-only-phone, .page-go { display: none; }
+:root[data-phone] {
+  /* Home is a tab, and the way back is the Stamps tab. */
+  .stamp-nav { display: none; }
+  .book-photos { display: none; }
+  /* The book stands over the tabs, which lead out of it. */
+  .book-view { bottom: var(--tabs); padding-bottom: 0.6rem; padding-top: max(0.6rem, env(safe-area-inset-top, 0px)); }
+  .book-only-phone { display: inline-flex; align-items: center; justify-content: center; min-height: 2.35rem; }
+  button.book-only-phone { flex: none; width: 2.6rem; padding: 0; }
+  .book-sort { flex: 1 1 7rem; min-width: 0; }
+  .book-close { display: none; }
+  /* What to do with the build in focus, said in full. */
+  .page-open { display: none; }
+  .page-go { display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; width: 100%; max-width: 20rem; min-height: 2.6rem; margin: 0.6rem 0 0.35rem; padding: 0 1rem; border: 0; border-radius: 9px; background: var(--gold); color: rgb(var(--panel-rgb)); font: inherit; font-size: 1rem; font-weight: 700; cursor: pointer; transition: transform 0.12s ease; }
+  .page-go:active { transform: scale(0.97); }
+  .add-step button { min-height: 2.2rem; }
+  #status { bottom: calc(var(--tabs) + 0.75rem); }
+}
+:root[data-phone][data-pane="build"]:not([data-tall]) #status { bottom: calc(var(--tabs) + var(--pane) + 0.75rem); }
+@media (max-width: 600px) and (min-height: 481px) {
+  :root[data-phone] .page-go { width: calc(100% - 8.25rem); }
+}
+@media (max-width: 350px) and (min-height: 481px) {
+  :root[data-phone] .page-go { width: calc(100% - 6.25rem); padding: 0 0.4rem; }
+  :root[data-phone] .book-facing { max-height: 28vh; }
+}
+/* On its side the card is as low as the screen: the small picture there too. */
+@media (max-height: 480px) {
+  :root[data-phone] {
+    .book-view { gap: 0.4rem; padding-top: 0.5rem; }
+    .book-facing { padding: 0.7rem; }
+    .page-picture { float: left; width: 5.5rem; margin-right: 0.75rem; }
+    .page-shot { height: 5.5rem; }
+    .page-pager { display: none; }
+    .page-head { margin-top: 0; }
+    .page-head h2 { font-size: 0.95rem; }
+    .page-go { width: 100%; }
+    .book-facing section { clear: left; padding-top: 0.6rem; margin-top: 0; }
+  }
 }

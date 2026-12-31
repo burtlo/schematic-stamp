@@ -1061,7 +1061,7 @@ async function main(): Promise<void> {
   startButton.innerHTML = `${icon("house")}<span>Start</span>`;
   startButton.addEventListener("click", () => hud?.start());
   cameraRoot.querySelector(".stamp-nav")!.prepend(startButton);
-  mountPhoneLayout(hudRoot);
+  mountPhoneLayout(hudRoot, hud.gallery);
   const infoBody = hudRoot.querySelector<HTMLElement>("#hud-info-body")!;
   infoBody.addEventListener("click", (event) => {
     const button = (event.target as HTMLElement).closest<HTMLButtonElement>("button");
