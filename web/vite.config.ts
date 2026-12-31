@@ -14,7 +14,7 @@ const built = path.resolve(repo, "build", "library");
 function libraryFile(rel: string): string | null {
   for (const base of [built, library]) {
     const file = path.resolve(base, rel);
-    if (file.startsWith(base) && fs.existsSync(file) && !fs.statSync(file).isDirectory()) return file;
+    if (file.startsWith(base + path.sep) && fs.existsSync(file) && !fs.statSync(file).isDirectory()) return file;
   }
   return null;
 }
@@ -42,9 +42,9 @@ function serveLibrary(): Plugin {
           ".json": "application/json",
           ".schem": "application/octet-stream",
         };
-        // Revalidate cheaply so tab switches don't re-download thousands of images.
+        // Revalidate cheaply so tab switches don't re-download thousands of images. Texts can be edited, so those are always checked.
         const etag = `"${fs.statSync(file).mtimeMs.toString(36)}"`;
-        res.setHeader("Cache-Control", "max-age=300");
+        res.setHeader("Cache-Control", ext === ".json" ? "no-cache" : "max-age=300");
         res.setHeader("ETag", etag);
         if (req.headers["if-none-match"] === etag) {
           res.statusCode = 304;

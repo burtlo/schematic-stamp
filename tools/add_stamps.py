@@ -24,11 +24,13 @@ import zipfile
 from pathlib import Path
 from typing import Callable
 
+import nbtlib
+
 from extract_library import write_stamp_files
 from game_copy import copy_to_games, put_in_games
 from make_thumbs import write_thumb
 from litematic_to_schem import DEFAULT_JAR, convert, save_stamp
-from schem_io import load_schem
+from schem_io import as_v2, load_schem
 from shopping_list import add_saved_stamp, replace_json, stamp_summary
 from stamp_config import voice_profiles
 from stamp_lock import exclusive
@@ -82,7 +84,7 @@ def new_category(title: str) -> str:
 
 
 def files(path: Path):
-    """The schematics in a file: itself, or each one inside a ZIP."""
+    """The schematics in a file, itself or each one inside a ZIP: the name, and what reads it."""
     if path.suffix.lower() == ".zip":
         with zipfile.ZipFile(path) as z:
             if sum(i.file_size for i in z.infolist()) > MAX_ZIP_BYTES:
@@ -90,9 +92,9 @@ def files(path: Path):
             for entry in z.infolist():
                 name = Path(entry.filename).name
                 if Path(name).suffix.lower() in FORMATS and not name.startswith("._"):
-                    yield Path(name), z.read(entry)
+                    yield Path(name), lambda entry=entry: z.read(entry)
     elif path.suffix.lower() in FORMATS:
-        yield path, path.read_bytes()
+        yield path, path.read_bytes
 
 
 def add(name: Path, data: bytes, prefix: str, temp: Path, category: str) -> tuple[Path, bool]:
@@ -105,15 +107,50 @@ def add(name: Path, data: bytes, prefix: str, temp: Path, category: str) -> tupl
     src = temp / ("input" + name.suffix.lower())
     src.write_bytes(data)
     title = prefix + name.stem
-    if src.suffix == ".litematic":
-        root, meta = convert(src)
-        save_stamp(root, dest, key, category, DEFAULT_JAR, name=title, author=str(meta.get("Author", "")))
-    else:
-        load_schem(src)
-        dest.mkdir(parents=True)
-        shutil.copyfile(src, dest / "schematic.schem")
-        write_stamp_files(dest, key, category, DEFAULT_JAR, name=title)
+    was_there = dest.exists()
+    try:
+        if src.suffix == ".litematic":
+            root, meta = convert(src)
+            save_stamp(root, dest, key, category, DEFAULT_JAR, name=title, author=str(meta.get("Author", "")))
+        else:
+            load_schem(src)
+            dest.mkdir(parents=True, exist_ok=True)
+            copy_schem(src, dest / "schematic.schem")
+            write_stamp_files(dest, key, category, DEFAULT_JAR, name=title)
+    except BaseException:
+        if not was_there:
+            shutil.rmtree(dest, ignore_errors=True)
+        raise
     return dest, True
+
+
+def copy_schem(src: Path, dest: Path) -> None:
+    """Copy a Sponge schematic into the library, as version 2 whatever it was."""
+    file = nbtlib.load(src)
+    root = as_v2(file)
+    if root is file:
+        shutil.copyfile(src, dest)
+    else:
+        nbtlib.File(root, root_name="Schematic").save(dest, gzipped=True)
+
+
+def why(error: Exception) -> str:
+    """What was wrong with a file, for the person who picked it."""
+    if isinstance(error, ValueError) and str(error):
+        return str(error)
+    return "It could not be read; it may be damaged or another kind of file."
+
+
+def unlisted(stamps: list[Path]) -> list[Path]:
+    """The ones the viewer does not show: written just before something went wrong, they are in the library only."""
+    if not stamps:
+        return []
+    try:
+        rows = json.loads((ROOT / "web/public/catalog.json").read_text(encoding="utf-8"))["stamps"]
+    except (OSError, ValueError, KeyError):
+        return stamps
+    listed = {(row["category"], row["id"]) for row in rows}
+    return [stamp for stamp in stamps if (stamp.parent.name, stamp.name) not in listed]
 
 
 def build(category: str, added: list[Path], saved_from: Path | None = None) -> None:
@@ -141,28 +178,41 @@ def build(category: str, added: list[Path], saved_from: Path | None = None) -> N
 
 
 def import_paths(paths: list[str], category: str) -> dict:
-    """Add every schematic in these files to one category and rebuild; returns what happened."""
+    """Add every schematic in these files to one category and rebuild; returns what happened. A file that cannot be
+    read is named in "failed" and does not keep the others out."""
     category = check_category(category)
     prefix = os.environ.get("STAMP_IMPORT_PREFIX", "")
     selected: Path | None = None
     added: list[Path] = []
-    found = 0
+    present: list[Path] = []
+    failed: list[dict] = []
     with tempfile.TemporaryDirectory() as tmp:
         for path in map(Path, paths):
-            for name, data in files(path):
-                found += 1
-                dest, new = add(name, data, prefix, Path(tmp), category)
-                if new:
-                    added.append(dest)
-                if selected is None or (new and len(added) == 1):
-                    selected = dest
-    if not found or selected is None:
-        raise ValueError("No .litematic or Sponge v2 .schem files found.")
-    print(f"Added {len(added)}, already present {found - len(added)}.", flush=True)
-    if added:
+            try:
+                for name, read in files(path):
+                    try:
+                        dest, new = add(name, read(), prefix, Path(tmp), category)
+                    except Exception as error:
+                        failed.append(dict(name=name.name, error=why(error)))
+                        continue
+                    (added if new else present).append(dest)
+                    if selected is None or (new and len(added) == 1):
+                        selected = dest
+            except (OSError, ValueError, zipfile.BadZipFile) as error:
+                failed.append(dict(name=path.name, error=why(error)))
+    for problem in failed:
+        print(f"Could not add {problem['name']}: {problem['error']}", file=sys.stderr, flush=True)
+    if selected is None:
+        if failed:
+            raise ValueError("; ".join(f"{problem['name']}: {problem['error']}" for problem in failed[:3]))
+        raise ValueError("No .litematic or .schem files found.")
+    print(f"Added {len(added)}, already present {len(present)}.", flush=True)
+    unbuilt = [*added, *unlisted(present)]
+    if unbuilt:
         print("Building the new stamps...", flush=True)
-        build(category, added)
-    return dict(added=len(added), skipped=found - len(added), category=selected.parent.name, id=selected.name)
+        for changed in sorted({stamp.parent.name for stamp in unbuilt}):
+            build(changed, added)
+    return dict(added=len(added), skipped=len(present), failed=failed, category=selected.parent.name, id=selected.name)
 
 
 def asked_stamp(request: dict) -> Path:
@@ -302,7 +352,7 @@ def import_batch(data: bytes, category: str) -> dict:
             path = Path(folder) / str(index) / name
             if ":" in name or getattr(os.path, "isreserved", lambda _: False)(name) \
                     or path.suffix.lower() not in {".zip", *FORMATS}:
-                raise ValueError("Choose .litematic, Sponge v2 .schem or ZIP files.")
+                raise ValueError("Choose .litematic, .schem or ZIP files.")
             path.parent.mkdir()
             path.write_bytes(batch.read(entry))
             paths.append(str(path))
@@ -317,7 +367,7 @@ def pick_files() -> list[str]:
     window = tk.Tk()
     window.withdraw()
     paths = filedialog.askopenfilenames(title="Add to Schematic Stamp", filetypes=[
-        ("Litematica, Sponge v2 or ZIP", "*.litematic *.schem *.zip")])
+        ("Litematica, Sponge or ZIP", "*.litematic *.schem *.zip")])
     window.destroy()
     return list(paths)
 
@@ -375,6 +425,8 @@ def main() -> int:
         result = import_paths(paths, args.category)
     if result_file := os.environ.get("STAMP_RESULT"):
         Path(result_file).write_text(json.dumps(result), encoding="utf8")
+    if result["failed"]:
+        return 1
     print("Ready. Search the viewer by file name.")
     return 0
 

@@ -146,6 +146,11 @@ def gradle() -> list[str]:
     return [str(BENCH / ("gradlew.bat" if os.name == "nt" else "gradlew"))]
 
 
+def online_first() -> list[str]:
+    """Nothing is downloaded once the bench has been built here, so it also runs without a connection."""
+    return ["--offline"] if (BENCH / "build" / "classes").is_dir() else []
+
+
 def run_bench(entries: list[tuple[str, Path, dict]], *, wires: bool = False, offline: bool = True) -> dict:
     """Run the entries in the bench and return its report."""
     WORK.mkdir(parents=True, exist_ok=True)
@@ -156,7 +161,7 @@ def run_bench(entries: list[tuple[str, Path, dict]], *, wires: bool = False, off
                                     for name, path, circuit in entries], indent=1), encoding="utf-8")
     command = [*gradle(), "runBench", f"-PbenchManifest={manifest.resolve()}", f"-PbenchReport={report.resolve()}"]
     if offline:
-        command.append("--offline")
+        command += online_first()
     if wires:
         command.append("-PbenchWires=all")
     print(f"$ {' '.join(command[1:2])} ({len(entries)} circuits)", flush=True)

@@ -183,11 +183,12 @@ def stamp_materials(stamp_dir: Path, jar: Path) -> list[dict[str, object]]:
 
 
 def write_missing_materials(stamp_dir: Path, category: str, jar: Path) -> bool:
-    """Write materials.json for a stamp that came without one (pulled, copied in or from the examples).
+    """Write materials.json for a stamp that came without one (pulled, copied in or from the examples), or whose
+    schematic has changed since.
 
-    The viewer's shopping list reads the file. An existing one is kept: importers and generators write their own."""
+    The viewer's shopping list reads the file. Any other is kept: importers and generators write their own."""
     path = generated(stamp_dir, "materials.json")
-    if path.is_file():
+    if path.is_file() and path.stat().st_mtime >= (stamp_dir / "schematic.schem").stat().st_mtime:
         return False
     rows = materials_for_schem(stamp_dir / "schematic.schem", jar, roles=category in ROLE_CATALOGS)
     generated(stamp_dir, "materials.json", create=True).write_text(

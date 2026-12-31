@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -62,12 +63,18 @@ class ShoppingListTests(unittest.TestCase):
                 mock.patch("shopping_list.materials_for_schem", return_value=rows) as count:
             stamp = Path(raw)
             jar = Path("missing.jar")
+            (stamp / "schematic.schem").touch()
             self.assertTrue(write_missing_materials(stamp, "redstone", jar))
             self.assertEqual(json.loads((stamp / "materials.json").read_text(encoding="utf-8")), {"items": rows})
             count.assert_called_once_with(stamp / "schematic.schem", jar, roles=True)
             (stamp / "materials.json").write_text('{"items": []}', encoding="utf-8")
             self.assertFalse(write_missing_materials(stamp, "redstone", jar))
             self.assertEqual((stamp / "materials.json").read_text(encoding="utf-8"), '{"items": []}')
+            # The build was changed after its list was written.
+            later = (stamp / "materials.json").stat().st_mtime + 5
+            os.utime(stamp / "schematic.schem", (later, later))
+            self.assertTrue(write_missing_materials(stamp, "redstone", jar))
+            self.assertEqual(json.loads((stamp / "materials.json").read_text(encoding="utf-8")), {"items": rows})
 
     def test_lists_html_lists_categories(self) -> None:
         with tempfile.TemporaryDirectory() as raw:

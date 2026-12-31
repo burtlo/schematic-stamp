@@ -146,7 +146,8 @@ class Inbox:
             attempt = self.retry.get(path, (0, 0.0))[0] + 1
             self.retry[path] = (attempt, time.monotonic() + (30 if attempt == 1 else 300 if attempt == 2 else 3600))
             logging.error("Could not import %s. %s", path.name, result.stderr[-700:])
-            return False
+            # A ZIP with one bad file in it still adds the others.
+            return any(line.startswith("Added ") and not line.startswith("Added 0,") for line in result.stdout.splitlines())
         with self.lock:
             for path in paths:
                 if sigs[path]:

@@ -22,7 +22,7 @@ const MAX_FILES = 100;
 const MAX_BYTES = 128 * 1024 ** 2;
 const FORMATS = [
   [".litematic", "Litematica"],
-  [".schem", "Sponge v2 (WorldEdit)"],
+  [".schem", "Sponge (WorldEdit)"],
   [".zip", "A ZIP of either"],
 ];
 
@@ -256,8 +256,20 @@ export function mountImport(options: ImportOptions): void {
       const batch: Record<string, Uint8Array> = {};
       for (const [i, file] of files.entries()) batch[i + "/" + file.name] = new Uint8Array(await file.arrayBuffer());
       const result = await post("/import/" + category, new Blob([zipSync(batch, { level: 0 }) as Uint8Array<ArrayBuffer>]));
-      status.textContent = `Added ${result.added} · already in the library ${result.skipped}. Opening…`;
-      setTimeout(() => reopenAt(store, String(result.category), String(result.id)), 850);
+      const failed = (result.failed ?? []) as { name: string; error: string }[];
+      const open = () => reopenAt(store, String(result.category), String(result.id));
+      status.textContent = `Added ${result.added} · already in the library ${result.skipped}.${failed.length ? "" : " Opening…"}`;
+      if (!failed.length) {
+        setTimeout(open, 850);
+        return;
+      }
+      const list = document.createElement("ul");
+      list.className = "failed";
+      list.append(...failed.map(({ name, error }) => Object.assign(document.createElement("li"), { textContent: `${name}: ${error}` })));
+      const go = Object.assign(document.createElement("button"), { type: "button", textContent: "Open what was added", onclick: open });
+      status.append(` ${failed.length === 1 ? "One file" : `${failed.length} files`} could not be added:`, list, go);
+      busy = false;
+      pop.classList.remove("busy");
     } catch (error) {
       status.textContent = error instanceof Error ? error.message : String(error);
       busy = false;

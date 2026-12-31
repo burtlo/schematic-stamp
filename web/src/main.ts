@@ -134,6 +134,8 @@ const ndc = new THREE.Vector2();
 let loaded: LoadedSchematic | null = null;
 let viewingId = "";
 let loadGen = 0;
+/** The stamp on its way to the view, if any. */
+let loadingId = "";
 const blockAssets = loadMcAssets();
 /** Only the first stamp is framed; after that the camera holds still and only the model changes. */
 let framed = false;
@@ -436,6 +438,13 @@ async function openSteps(stamp: Stamp, gen: number): Promise<void> {
   const extras = stepExtras(steps, volumes, emptyStates());
   hud?.setExtras(stamp.id, extras);
   stepsBar.open(steps, extras);
+}
+
+function readSteps(stamp: Stamp, gen: number): void {
+  void openSteps(stamp, gen).catch((error) => {
+    console.error(error);
+    if (gen === loadGen) setStatus("This build's steps could not be read, so only the finished build shows.");
+  });
 }
 
 /** Move the camera back, the first time a step is opened, when parts used on the way stand outside the finished build. */
@@ -833,8 +842,17 @@ function letGo(): void {
 }
 
 async function viewStamp(stamp: Stamp): Promise<void> {
-  if (viewingId === stamp.id && loaded) return;
+  if (viewingId === stamp.id && loaded) {
+    if (!loadingId) return;
+    // Back on the one still in the view: whatever was on its way must not take its place.
+    loadingId = "";
+    const back = ++loadGen;
+    setStatus("");
+    if (!building) readSteps(stamp, back);
+    return;
+  }
   const gen = ++loadGen;
+  loadingId = stamp.id;
   const started = performance.now();
   setStatus(`Loading ${stamp.name}…`, SLOW_LOAD_MS);
   try {
@@ -857,6 +875,7 @@ async function viewStamp(stamp: Stamp): Promise<void> {
     hiddenPalette = hiddenStates(next.volume.palette, blockFilter);
     if (initial !== assetsReady) void refreshAppearance().catch(console.warn);
     viewingId = stamp.id;
+    loadingId = "";
     markOutline.set([], null, null, null);
     settingsOutline.set([], null, null, null);
     waterOutline.set([], null, null, null);
@@ -879,10 +898,7 @@ async function viewStamp(stamp: Stamp): Promise<void> {
     else camera.setFit(focus.center, focus.extent);
     framed = true;
     setStatus("");
-    void openSteps(stamp, gen).catch((error) => {
-      console.error(error);
-      if (gen === loadGen) setStatus("This build's steps could not be read, so only the finished build shows.");
-    });
+    readSteps(stamp, gen);
     if (import.meta.env.DEV) {
       loadTimings.push({ id: stamp.id, ms: Math.round(performance.now() - started), ...lastLoadPhases });
       if (loadTimings.length > 2000) loadTimings.shift();

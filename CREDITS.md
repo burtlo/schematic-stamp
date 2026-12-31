@@ -15,6 +15,7 @@ The designs below belong to their makers. They are credited here with where each
 | Reliable dropper elevator | zipsi | [link](https://www.planetminecraft.com/project/reliable-dropper-elevator/) | none stated; Planet Minecraft project page | no, download it yourself |
 | Klausmond's 3 Item Elevators, drawn from the video | Klausmond | [link](https://www.youtube.com/watch?v=92T7TlKTTwA) | our own drawings of Klausmond's designs from his public video, included with credit | yes, our drawings |
 | Simple auto potion brewer | Carnage808OG | [link](https://abfielder.com/Products/ProductDetails.php?id=2475) | purchased | no, paid |
+| Flight rings | us, with Claude |  | CC0: free to use, no attribution needed | no |
 | Computational redstone component library | Rektoooooo | [link](https://github.com/Rektoooooo/computational-redstone) | none stated (no licence file in the repository) | downloaded by `stamp fetch` |
 
 Circuits drawn in code (`tools/build_circuits.py`, `tools/sculk_range.py`) follow examples from the [Minecraft Wiki](https://minecraft.wiki/w/Redstone_circuits) and [Redstone Studio](https://redstonestudio.org/examples); they are our own layouts.

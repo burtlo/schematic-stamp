@@ -29,6 +29,7 @@ import {
   removeCollection,
   renameCollection,
   setMember,
+  COLLECTIONS_KEY,
   writeCollections,
   type Collection,
 } from "./collections";
@@ -361,6 +362,12 @@ function writeMap(key: string, value: Record<string, unknown>): void {
   }
 }
 
+/** Make a map that is in use the same as the one kept in the browser. */
+function refill<T>(map: Record<string, T>, key: string): void {
+  for (const old of Object.keys(map)) delete map[old];
+  Object.assign(map, readMap<T>(key));
+}
+
 export type StampHudHandle = {
   select: (stampId?: string) => void;
   selected: () => Stamp | null;
@@ -685,14 +692,21 @@ export function mountStampHud(
   if (state.selectedId && !catalog.stamps.some((stamp) => stamp.id === state.selectedId)) state.selectedId = "";
   if (!LIBRARY_SORTS.some((option) => option.value === state.sort)) state.sort = "catalog";
 
-  function save(): void {
+  /** Favorites as the browser keeps them, which another tab may have changed. */
+  function keptFavorites(): string[] {
+    const kept = readMap<unknown>(STORE).favorites;
+    return Array.isArray(kept) ? kept.filter((id): id is string => typeof id === "string") : state.favorites;
+  }
+
+  /** What is on view. Favorites are left as the browser has them, unless they are what changed. */
+  function save(favorites = keptFavorites()): void {
     localStorage.setItem(
       STORE,
       JSON.stringify({
         tab: state.tab,
         search: state.search,
         selectedId: state.selectedId,
-        favorites: state.favorites,
+        favorites,
         layout: state.layout,
         sizes: state.sizes,
         sort: state.sort,
@@ -975,7 +989,8 @@ export function mountStampHud(
     }
     if (!materialRequests.has(stamp.id)) {
       void loadMaterials(stamp).then(() => {
-        if (state.selectedId === stamp.id) renderMaterials();
+        // One that could not be read is asked for again the next time something is drawn, not over and over.
+        if (state.selectedId === stamp.id && materialsLoaded.has(stamp.id)) renderMaterials();
       });
     }
     // Keep the last stamp's lists up until this one has its materials and settings (read from the
@@ -1679,11 +1694,27 @@ export function mountStampHud(
   /** Put a stamp in Favorites or a collection, or take it out. */
   function setKept(tab: string, stampId: string, on: boolean): void {
     if (tab === "favorites") {
-      const others = state.favorites.filter((id) => id !== stampId);
+      const others = keptFavorites().filter((id) => id !== stampId);
       state.favorites = on ? [...others, stampId] : others;
-    } else saveCollections(setMember(collections, collectionIdOf(tab)!, stampId, on));
+      save(state.favorites);
+    } else saveCollections(setMember(readCollections(), collectionIdOf(tab)!, stampId, on));
     render();
   }
+
+  // Another tab changed what both show.
+  window.addEventListener("storage", ({ key }) => {
+    if (key === STORE) {
+      const kept = keptFavorites();
+      if (kept.join() === state.favorites.join()) return;
+      state.favorites = kept;
+    } else if (key === COLLECTIONS_KEY) {
+      collections = readCollections();
+      gridKey = "";
+    } else if (key === GATHERED_KEY) refill(gathered, GATHERED_KEY);
+    else if (key === BUILDS_KEY) refill(builds, BUILDS_KEY);
+    else return;
+    render();
+  });
 
   /** Names of Favorites and the collections a stamp is in. */
   const keptIn = (id: string) => [...(state.favorites.includes(id) ? ["Favorites"] : []), ...collectionsHolding(collections, id).map((item) => item.name)];

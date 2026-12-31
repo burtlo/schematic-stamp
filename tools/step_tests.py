@@ -14,7 +14,7 @@ import json
 import subprocess
 from pathlib import Path
 
-from circuit_tests import BENCH, WORK, gradle, read_json
+from circuit_tests import BENCH, WORK, gradle, online_first, read_json
 from layout_to_stamp import parse_layout, schem_of, step_stands, step_states
 from schem_io import load_schem
 from stamp_config import REPO
@@ -85,7 +85,7 @@ def cmd_steps(paths: list[str], wait: int = 0) -> int:
     manifest, report = WORK / "steps.json", WORK / "steps-report.json"
     report.unlink(missing_ok=True)
     manifest.write_text(json.dumps(entries, indent=1), encoding="utf-8")
-    command = [*gradle(), "runBench", f"-PbenchSteps={manifest.resolve()}", f"-PbenchReport={report.resolve()}", f"-PbenchAnimalSeconds={wait}", "--offline"]
+    command = [*gradle(), "runBench", f"-PbenchSteps={manifest.resolve()}", f"-PbenchReport={report.resolve()}", f"-PbenchAnimalSeconds={wait}", *online_first()]
     print(f"$ runBench ({len(entries)} builds with steps)", flush=True)
     result = subprocess.run(command, cwd=BENCH, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if not report.is_file():

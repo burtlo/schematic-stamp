@@ -41,6 +41,11 @@ LOOKS_ONLY = frozenset({
     "sign", "wall_sign", "hanging_sign", "wall_hanging_sign", "banner", "wall_banner", "candle", "lantern", "chain", "torch", "wall_torch",
     "coral", "coral_fan", "wall_fan", "froglight", "head", "skull", "wall_head", "wall_skull", "bed", "shelf",
 })
+# Shapes that can stand in water, as HOLDS_WATER in web/src/viewer/blockSwap.ts.
+HOLDS_WATER = frozenset({
+    "stairs", "slab", "fence", "wall", "glass_pane", "bars", "trapdoor", "leaves", "chain", "lantern", "chest", "grate", "lightning_rod",
+    "sign", "wall_sign", "hanging_sign", "wall_hanging_sign",
+})
 # Placed by an item with another name.
 PLACED_BY = {"redstone_wire": "redstone", "tripwire": "string"}
 # Operator blocks, and ones that look like another block or cannot be placed as they are.
@@ -116,7 +121,8 @@ class SwapBlocks:
         same = self.same_family(old, base)
         for key, value in props.items():
             water = key == "waterlogged" and key in had and value in ("true", "false")  # not drawn, so no family lists it
-            if value not in family.props.get(key, []) and not (same and (water or had.get(key) == value)):
+            kept = water and had[key] == value and self.shape(base) in HOLDS_WATER
+            if value not in family.props.get(key, []) and not kept and not (same and (water or had.get(key) == value)):
                 raise ValueError(f"{to} is not a state of that block.")
         if not swappable(source):
             raise ValueError(f"{source} cannot be swapped.")
