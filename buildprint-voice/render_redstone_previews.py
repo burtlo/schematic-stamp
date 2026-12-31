@@ -78,7 +78,7 @@ def main():
                         for quad in assets.bake_quads(state)]
             atlas, uv_map = render.pack_atlas(textures, assets)
             positions, uv, colors = render.build_ingame_mesh(width, height, length, blocks, states, assets, uv_map)
-            views = viewer.render(positions, uv, colors, atlas, render.camera_preset())
+            views = viewer.render(positions, uv, colors, atlas, render.cameras((width, height, length), 0))
             image = views[0].convert("RGB")
             background = Image.new("RGB", image.size, image.getpixel((0, 0)))
             box = ImageChops.difference(image, background).getbbox()

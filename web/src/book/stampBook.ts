@@ -41,6 +41,7 @@ import { mountSwapPicker, rowSources, type SwapInfo } from "./swapPicker";
 import { blockToolsHtml, mountBlockFilter } from "./blockTools";
 import { mountDesignPanel, type DesignInfo } from "./designPanel";
 import { mountBuildPalettes } from "./buildPalettes";
+import { arriving, takeOff } from "../viewer/flight";
 import { mountPictureOutlines, outlineOf } from "./pictureOutline";
 import { addRecent, readRecent, writeRecent } from "./recent";
 import { mountStartPage } from "./startPage";
@@ -105,7 +106,7 @@ export type Stamp = {
   tags?: string[];
   size?: string;
   previews: string[];
-  /** Which drawn picture shows the front, for stamps with a cover. */
+  /** The side that is the front, in quarter turns from the south, for stamps with a cover. */
   front?: number;
   /** A larger picture cut close around the build (cover_<front>.webp, 384px), or its first photo. */
   cover?: string;
@@ -745,6 +746,8 @@ export function mountStampHud(
   }
 
   function pickStamp(stamp: Stamp): void {
+    // From the start page, with the stamp picked in the panel beside it.
+    if (!state.selectedId && arriving(stamp.id) === null) takeOff(stamp.id, root.querySelector<HTMLImageElement>(`#hud-library-grid [data-id="${CSS.escape(stamp.id)}"] img`));
     state.selectedId = stamp.id;
     render();
     show(stamp);
@@ -759,6 +762,8 @@ export function mountStampHud(
     const remember = () => {
       recent = addRecent(readRecent(), stamp.id, (id) => shapes.palettesOf(stamp).some((palette) => palette.id === id));
       writeRecent(recent);
+      // For the way back to the book or the start page, where its picture has to be there at once.
+      for (const src of [stamp.previews[0], stamp.cover]) if (src) Object.assign(new Image(), { src }).decode().catch(() => {});
     };
     // The arrow keys walk past stamps on the way to another.
     if (passing) recentTimer = window.setTimeout(remember, 1500);
@@ -781,7 +786,8 @@ export function mountStampHud(
     recent: () => recent.map((id) => byId.get(id)).filter((stamp): stamp is Stamp => !!stamp),
     favorites: () => state.favorites.map((id) => byId.get(id)).filter((stamp): stamp is Stamp => !!stamp),
     label,
-    open(stamp) {
+    open(stamp, picture) {
+      takeOff(stamp.id, picture);
       // The library opens at it too, unless it shows it already.
       if (state.tab !== stamp.category && !gridStamps.includes(stamp)) {
         openCategory(stamp.category);
@@ -2079,7 +2085,8 @@ export function mountStampHud(
     onFilterClick: onBlockFilterClick,
     selectedId: () => state.selectedId,
     palettes: (stamp) => (grouped() ? shapes.palettesOf(stamp).length : 1),
-    open: (stamp) => {
+    open: (stamp, picture) => {
+      takeOff(stamp.id, picture);
       const here = grouped() ? shapeIndex(gridStamps, stamp) >= 0 : gridStamps.some((item) => item.id === stamp.id);
       // One stop on the way back, not one for the category and one for the stamp.
       if (!here) Object.assign(state, { tab: stamp.category, search: (searchBox().value = ""), blocks: [] });

@@ -11,6 +11,25 @@ export const PANEL_MS = 300;
 
 export const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+const PAGE_IN_MS = 260;
+const PAGE_OUT_MS = 200;
+const fades = new WeakMap<HTMLElement, Animation>();
+
+/** Fade a whole page over the 3D view in or out. `done` runs once it is there or gone, unless it turned around on the way. */
+export function fadePage(page: HTMLElement, on: boolean, done: () => void = () => {}): void {
+  const from = fades.has(page) ? getComputedStyle(page).opacity : on ? "0" : "1";
+  fades.get(page)?.cancel();
+  page.style.pointerEvents = on ? "" : "none";
+  if (reducedMotion()) return done();
+  const fade = page.animate([{ opacity: from }, { opacity: on ? 1 : 0 }], { duration: on ? PAGE_IN_MS : PAGE_OUT_MS, easing: "ease-out", fill: "forwards" });
+  fades.set(page, fade);
+  fade.finished.then(() => {
+    done();
+    fades.delete(page);
+    fade.cancel();
+  }, () => {});
+}
+
 type Size = { height: number; opacity?: number; squash?: boolean };
 
 function keyframe(size: Size): Keyframe {

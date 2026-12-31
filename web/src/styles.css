@@ -2718,3 +2718,19 @@ button.page-over:hover { background: rgba(12, 20, 38, 0.85); }
   :root[data-phone] #status { bottom: calc(var(--tabs) + 0.75rem); }
   #phone-tabs button { flex-direction: row; gap: 0.4rem; }
 }
+
+/* The picture of a build on its way between its tile and the 3D view (viewer/flight.ts). */
+.flight { position: fixed; z-index: 200; top: 0; left: 0; transform-origin: 0 0; pointer-events: none; will-change: transform, opacity; }
+.flight img { display: block; width: 100%; height: 100%; object-fit: cover; filter: url(#picture-cutout); clip-path: inset(3px); }
+.flight.photo img { filter: none; clip-path: none; border-radius: 12px; }
+.in-flight { visibility: hidden; }
+/* The build shows itself once its picture is there. */
+#world canvas { transition: opacity 0.24s ease; }
+:root[data-flying] #world canvas { opacity: 0; transition-duration: 0.12s; }
+/* The panels that go with an open stamp come with it. */
+@keyframes come-in { from { opacity: 0; } }
+:is(.hud-col-right, #camera-root) { animation: come-in 0.3s ease-out; }
+@media (prefers-reduced-motion: reduce) {
+  :is(.hud-col-right, #camera-root) { animation: none; }
+  #world canvas { transition: none; }
+}

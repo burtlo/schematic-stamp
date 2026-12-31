@@ -5,6 +5,8 @@
  *
  * Arrows move, Page Up / Page Down go a screen at a time, Enter opens the stamp in 3D, Esc goes back.
  */
+import { returnTo, takeOff } from "../viewer/flight";
+import { fadePage } from "../viewer/panelMotion";
 import { mountBuildPage, type PageSource } from "./buildPage";
 import { icon } from "../icons/icons";
 import { mountPhotoButton, type PhotoButton } from "./photos";
@@ -34,7 +36,8 @@ export type BookSource = PageSource & {
   selectedId: () => string;
   /** How many palettes the stamp stands for here (1 when each is shown on its own). */
   palettes: (stamp: Stamp) => number;
-  open: (stamp: Stamp) => void;
+  /** `picture` shows the stamp in the book, if it is on screen. */
+  open: (stamp: Stamp, picture?: HTMLImageElement | null) => void;
   isStarred: (id: string) => boolean;
   toggleStar: (id: string) => void;
   closeKeep: () => void;
@@ -149,7 +152,7 @@ export function mountBookView(source: BookSource): BookView {
   let gallery: VirtualGrid | null = null;
   let photos: PhotoButton | null = null;
   const page = mountBuildPage(source, {
-    open: openIn3d,
+    open: (stamp) => openIn3d(stamp, page.el.querySelector<HTMLImageElement>(".page-shot img")),
     onPalette: choosePalette,
     onVisit: visit,
     onBlock: (target) => source.onFilterClick(target),
@@ -431,9 +434,15 @@ export function mountBookView(source: BookSource): BookView {
     if (stamps[index]) openIn3d(stamps[index]);
   }
 
-  function openIn3d(stamp: Stamp): void {
-    close();
-    source.open(stamp);
+  /** The picture of a stamp on screen: its tile in the gallery, or the large one of a palette or build chosen beside it. */
+  function pictureOf(stamp: Stamp): HTMLImageElement | null {
+    const at = stamps.indexOf(stamp);
+    return (at >= 0 ? el?.querySelector<HTMLImageElement>(`.book-grid [data-index="${at}"] .card img`) : null) ?? (current() === stamp ? el!.querySelector<HTMLImageElement>(".page-shot img") : null);
+  }
+
+  function openIn3d(stamp: Stamp, picture = pictureOf(stamp)): void {
+    source.open(stamp, picture);
+    close(false);
   }
 
   function onKey(event: KeyboardEvent): void {
@@ -535,14 +544,16 @@ export function mountBookView(source: BookSource): BookView {
     if (stamps.length) showFocus();
     window.addEventListener("keydown", onKey, true);
     window.addEventListener("resize", onResize);
-    if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      el.animate([{ opacity: 0, transform: "scale(0.985)" }, { opacity: 1, transform: "none" }], { duration: 220, easing: "cubic-bezier(0.16, 1, 0.3, 1)" });
-    }
+    fadePage(el, true);
+    if (at >= 0) returnTo(source.selectedId(), pictureOf(stamps[at]));
     el.querySelector<HTMLElement>(`[data-index="${focus}"]`)?.focus({ preventScroll: true });
   }
 
-  function close(): void {
+  /** `back` to the stamp in the 3D view, whose picture goes there if it is on screen. */
+  function close(back = true): void {
     if (!el) return;
+    const open = back && stamps.find((stamp) => stamp.id === source.selectedId());
+    if (open) takeOff(open.id, pictureOf(open));
     const node = el;
     el = null;
     gallery = null;
@@ -553,13 +564,8 @@ export function mountBookView(source: BookSource): BookView {
     window.removeEventListener("resize", onResize);
     source.closeKeep();
     source.onClose();
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return node.remove();
-    node.style.pointerEvents = "none";
-    node.animate([{ opacity: 1 }, { opacity: 0, transform: "scale(0.985)" }], { duration: 160, easing: "ease-in" }).finished.then(
-      () => node.remove(),
-      () => node.remove(),
-    );
+    fadePage(node, false, () => node.remove());
   }
 
-  return { open, close, isOpen: () => !!el, refresh, refreshPage: () => void (el && renderFacing()), photos: () => photos };
+  return { open, close: () => close(), isOpen: () => !!el, refresh, refreshPage: () => void (el && renderFacing()), photos: () => photos };
 }

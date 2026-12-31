@@ -14,8 +14,10 @@ from __future__ import annotations
 
 import argparse
 import math
+import os
 import time
 from array import array
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import glm
@@ -25,9 +27,15 @@ from PIL import Image
 
 import stamp_config
 from mc_block_models import DEFAULT_JAR, MinecraftAssets, load_assets, missing_texture
+from picture_angle import LENS, VERSION, front_side, looks_from
+from picture_shade import LIFT, shade
 from schem_io import EMPTY_BLOCKS, library_categories, generated_dir, idx_xyz, load_schem, load_stands
 from armor_stand import Stand
 
+# Drawing several stamps at once pays for starting the workers from about this many on.
+WORTH_WORKERS = 60
+MOST_WORKERS = 6
+SMOOTH = 2
 SKY = (0.47, 0.65, 1.0, 1.0)
 
 CULL_DELTA = {
@@ -40,14 +48,8 @@ CULL_DELTA = {
 }
 
 
-def camera_preset() -> list[tuple[glm.vec3, glm.vec3, float]]:
-    up_y = glm.vec3(0.0, 1.0, 0.0)
-    return [
-        (glm.vec3(1.15, 0.78, 1.05), up_y, 42.0),
-        (glm.vec3(-1.0, 0.92, 0.55), up_y, 40.0),
-        (glm.vec3(0.35, 0.55, -1.12), up_y, 41.0),
-        (glm.vec3(1.05, 1.02, -0.62), up_y, 39.0),
-    ]
+def cameras(size: tuple[int, int, int], side: int) -> list[tuple[glm.vec3, glm.vec3, float]]:
+    return [(glm.vec3(*eye), glm.vec3(0.0, 1.0, 0.0), LENS) for eye in looks_from(size, side)]
 
 
 def base_name(state: str) -> str:
@@ -203,18 +205,26 @@ def build_ingame_mesh(
 
     if not verts:
         raise ValueError("No geometry (empty schematic?)")
-    return (
-        np.array(verts, dtype="f4"),
-        np.array(uvs, dtype="f4"),
-        np.array(cols, dtype="f4"),
-    )
+    at = np.array(verts, dtype="f4")
+    corners = at.reshape(-1, 3, 3)
+    normals = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
+    normals /= np.maximum(np.linalg.norm(normals, axis=1, keepdims=True), 1e-6)
+    opaque = np.zeros(max(idx_to_name) + 1, dtype=bool)
+    for number, state in idx_to_name.items():
+        opaque[number] = base_name(state) not in EMPTY_BLOCKS and assets.is_opaque(state)
+    # Blocks are stored by height, then length, then width.
+    solid = opaque[np.asarray(arr)].reshape(height, length, width).transpose(2, 0, 1)
+    light = shade(solid, at, np.repeat(normals, 3, axis=0)) * LIFT
+    return at, np.array(uvs, dtype="f4"), np.array(cols, dtype="f4") * light[:, None]
 
 
 class ViewRenderer:
     """Reuse one standalone GL context across a batch of schematics."""
 
     def __init__(self, size: int) -> None:
-        self.size = size
+        self.shown = size
+        # Drawn larger and scaled down, which smooths the edges and keeps far off textures from turning into speckle.
+        self.size = size = size * SMOOTH
         self.ctx = moderngl.create_context(standalone=True)
         depth = self.ctx.depth_texture((size, size))
         color = self.ctx.texture((size, size), 4)
@@ -280,7 +290,7 @@ class ViewRenderer:
             view = glm.lookAt(glm.normalize(eye) * scale, glm.vec3(0.0, 0.0, 0.0), up)
             # Long, thin builds reach out of the picture at their near end: step back until all of it is in.
             away, corners = scale, [glm.vec3(x, y, z) * 0.5 for x in (-span[0], span[0]) for y in (-span[1], span[1]) for z in (-span[2], span[2])]
-            lens = 0.97 * math.tan(math.radians(fovy) / 2)
+            lens = 0.92 * math.tan(math.radians(fovy) / 2)
             while not all(max(abs(p.x), abs(p.y)) <= -p.z * lens for p in (glm.vec3(view * glm.vec4(c, 1.0)) for c in corners)):
                 away *= 1.03
                 view = glm.lookAt(glm.normalize(eye) * away, glm.vec3(0.0, 0.0, 0.0), up)
@@ -298,7 +308,7 @@ class ViewRenderer:
             ctx.clear(*SKY, depth=1.0)
             vao.render()
             img = Image.frombytes("RGBA", (self.size, self.size), self.fbo.read(components=4))
-            images.append(img.transpose(Image.FLIP_TOP_BOTTOM))
+            images.append(img.transpose(Image.FLIP_TOP_BOTTOM).resize((self.shown, self.shown), Image.BOX))
         vao.release()
         vbo.release()
         tex.release()
@@ -325,14 +335,15 @@ def render_schematic_ingame(
     used += [quad["tex"] for stand in stands for quad in assets.bake_quads(stand.state)]
     atlas, uv_map = pack_atlas(used, assets)
     pos, uv, col = build_ingame_mesh(width, height, length, arr, idx_to_name, assets, uv_map, stands)
-    eyes = camera_preset()
+    side = front_side(width, length, arr, idx_to_name)
+    eyes = cameras((width, height, length), side)
     imgs = viewer.render(pos, uv, col, atlas, eyes)
     out_dir = generated_dir(out_dir, create=True)
     for i, img in enumerate(imgs):
         img.save(out_dir / f"preview_{i}.png", "PNG")
     from make_thumbs import write_thumb  # grid thumbnail alongside the previews
 
-    write_thumb(out_dir, force=True)
+    write_thumb(out_dir, force=True, side=side)
 
 
 def iter_library_schems(library: Path, category: str | None) -> list[Path]:
@@ -351,20 +362,19 @@ def iter_library_schems(library: Path, category: str | None) -> list[Path]:
     return paths
 
 
-def pack_switched_at(folder: Path) -> float:
-    """When this category's previews last changed resource pack; previews older than that are stale.
+def look_changed_at(folder: Path) -> float:
+    """When this category's previews last changed resource pack or angle; previews older than that are stale.
 
     The time is kept in folder/.render-pack, so an interrupted re-render picks up where it stopped.
     """
     marker = folder / ".render-pack"
-    signature = stamp_config.pack_signature()
+    signature = f"{stamp_config.pack_signature()} angle {VERSION}"
     try:
         saved, since = marker.read_text(encoding="utf-8").split("\n")[:2]
         if saved == signature:
             return float(since)
     except (OSError, ValueError):
-        if signature == "vanilla":
-            return 0.0
+        pass
     folder.mkdir(parents=True, exist_ok=True)
     now = time.time()
     marker.write_text(f"{signature}\n{now}\n", encoding="utf-8")
@@ -382,6 +392,37 @@ def resolve_schem_arg(schem: Path, library: Path) -> tuple[Path, Path]:
     if candidate.is_file():
         return candidate, candidate.parent
     raise FileNotFoundError(f"Missing schematic: {schem}")
+
+
+def try_render(path: Path, assets: MinecraftAssets, viewer: ViewRenderer) -> tuple[Path, str | None]:
+    """Draw one stamp; returns what went wrong, or None."""
+    try:
+        render_schematic_ingame(path, path.parent, assets, viewer)
+        return path, None
+    except Exception as exc:
+        return path, str(exc) or type(exc).__name__
+
+
+_worker: tuple[MinecraftAssets, ViewRenderer] | None = None
+
+
+def _start_worker(jar: Path, size: int) -> None:
+    global _worker
+    _worker = load_assets(jar), ViewRenderer(size)
+
+
+def _render_in_worker(path: Path) -> tuple[Path, str | None]:
+    return try_render(path, *_worker)
+
+
+def render_all(paths: list[Path], args: argparse.Namespace, assets: MinecraftAssets, viewer: ViewRenderer):
+    """Draw the stamps as they come, several at once when there are many."""
+    workers = min(MOST_WORKERS, (os.cpu_count() or 1) // 2)
+    if len(paths) < WORTH_WORKERS or workers < 2:
+        yield from (try_render(path, assets, viewer) for path in paths)
+        return
+    with ProcessPoolExecutor(workers, initializer=_start_worker, initargs=(args.jar, args.size)) as pool:
+        yield from pool.map(_render_in_worker, paths, chunksize=8)
 
 
 def main() -> None:
@@ -415,7 +456,7 @@ def main() -> None:
                 last = generated_dir(path.parent) / "preview_3.png"
                 folder = last.parent.parent
                 if folder not in switched:
-                    switched[folder] = pack_switched_at(folder)
+                    switched[folder] = look_changed_at(folder)
                 return not last.is_file() or last.stat().st_mtime < max(path.stat().st_mtime, switched[folder])
             total = len(paths)
             paths = [path for path in paths if stale(path)]
@@ -427,15 +468,13 @@ def main() -> None:
             raise SystemExit("No library schematics found")
         ok = 0
         failed: list[str] = []
-        for i, path in enumerate(paths):
-            out_dir = path.parent
-            try:
-                render_schematic_ingame(path, out_dir, assets, viewer)
+        for i, (path, problem) in enumerate(render_all(paths, args, assets, viewer)):
+            if problem is None:
                 print(f"[{i + 1}/{len(paths)}] {path.parent.name} -> preview_0..3.png")
                 ok += 1
-            except Exception as exc:
-                failed.append(f"{path}: {exc}")
-                print(f"[{i + 1}/{len(paths)}] FAIL {path.parent.name}: {exc}")
+            else:
+                failed.append(f"{path}: {problem}")
+                print(f"[{i + 1}/{len(paths)}] FAIL {path.parent.name}: {problem}")
         print(f"\nDone: {ok}/{len(paths)}")
         if failed:
             print("Failed:", *failed[:15], sep="\n  ")

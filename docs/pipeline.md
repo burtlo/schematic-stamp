@@ -47,14 +47,14 @@ These rewrite their stamps. Run them after changing a generator, not routinely.
 
 | Step | Script | Writes | Redoes |
 |---|---|---|---|
-| previews | `render_ingame_preview.py --library --only-stale` | `build/library/.../preview_0..3.png` (four views, in-game look) | stamps whose schematic is newer than its previews |
-| thumbnails | `make_thumbs.py` | `build/library/.../thumb.webp` (128 px) and `cover_<n>.webp` (384 px): preview `<n>`, the one that shows the front door, cut close around the build | pictures older than their preview |
+| previews | `render_ingame_preview.py --library --only-stale` | `build/library/.../preview_0..3.png` (in-game look with soft shade; the front first, then a quarter turn on for each: `picture_angle.py`, `picture_shade.py`) | stamps whose schematic is newer than its previews, and all of them after a change of resource pack or of `VERSION` in `picture_angle.py` |
+| thumbnails | `make_thumbs.py` | `build/library/.../thumb.webp` (128 px) and `cover_<n>.webp` (384 px): the first preview, cut close around the build; `<n>` is the side that is the front, in quarter turns from the south | pictures older than their preview |
 | catalog | `shopping_list.py --all` | `web/public/catalog.json`, `guides/`, and `materials.json` for stamps that have none | stamps whose files changed (`stamp_cache.py`) |
 | web assets | `export_web_assets.py` | `web/public/mc-assets/` (block atlas with smaller copies for distance, one file of models and light per block, item icons) | everything (fast) |
 
 How much light each block gives off, dims and stops is in the game's code, not in its data files, so it is kept in `tools/block_light.json`. After a Minecraft update, run `tools/block_light.py` to ask the new game for it again (needs Java 25).
 
-`--category redstone` limits previews and thumbnails to one category; `--only catalog` runs one step; `--force` redraws everything. Rendering the whole library from scratch takes hours; after that, builds only touch what changed.
+`--category redstone` limits previews and thumbnails to one category; `--only catalog` runs one step; `--force` redraws everything. Rendering the whole library from scratch takes a while (six at a time; very roughly 1,000 small to middling builds a minute); after that, builds only touch what changed.
 
 ## 6. View: `npm run dev`
 
