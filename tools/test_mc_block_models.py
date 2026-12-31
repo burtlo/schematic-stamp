@@ -230,6 +230,14 @@ class McBlockModelTests(unittest.TestCase):
         self.assertFalse(any(q["tex"].startswith("item/") for q in empty))
         self.assertGreater(min(v[2] for q in empty for v in q["verts"]), 15 / 16 - 1e-6)
 
+    def test_beds_are_the_games_own_models(self) -> None:
+        for bed in ("red", "light_blue", "straw"):
+            for part in ("head", "foot"):
+                quads = self.assets.bake_quads(f"minecraft:{bed}_bed[facing=east,occupied=false,part={part}]")
+                texes = {quad["tex"] for quad in quads}
+                self.assertTrue(any(f"{bed}_bed" in tex for tex in texes), texes)
+                self.assertFalse(any("wool" in tex or "missing" in tex for tex in texes), texes)
+
     def test_wall_lever_sits_on_the_block_it_hangs_from(self) -> None:
         east = self.assets.bake_quads("minecraft:lever[face=wall,facing=east,powered=false]")
         self.assertLess(min(v[0] for q in east for v in q["verts"]), 1e-6)

@@ -124,6 +124,29 @@ describe("buildSchematicMesh", () => {
     assert.deepEqual(faces(build((_x, y) => y === 1)), [[0, -1], [1, 1]]);
     assert.deepEqual(faces(build((_x, y) => y === 0)), [[2, 1], [1, -1]]);
   });
+
+  it("closes half a bed where the other half is hidden, unless the model does", () => {
+    const wall = (cull: string, z: number, x1 = 1, low = 0.2, high = 0.6) => {
+      const verts = [[0, low, z], [x1, low, z], [x1, high, z], [0, high, z]];
+      return { verts: cull === "south" ? verts : verts.reverse(), uvs: [[0, 0], [1, 0], [1, 1], [0, 1]], shade: 0.8, tint: [1, 1, 1], cull };
+    };
+    const foot = "minecraft:red_bed[facing=north,part=foot]";
+    const head = "minecraft:red_bed[facing=north,part=head]";
+    const build = (headQuads: McAssets["states"][string]["quads"], hiddenZ: number) => {
+      // A leg comes first: the end of the mattress is what closes the bed.
+      const states = { [foot]: { opaque: false, quads: [wall("south", 1, 0.2, 0, 0.2), wall("south", 1)] }, [head]: { opaque: false, quads: headQuads } };
+      return buildSchematicMesh(1, 1, 2, Uint16Array.from([0, 1]), [head, foot], { ...cube, states }, (_x, _y, z) => z === hiddenZ);
+    };
+    /** Where each face is along the bed, how wide it is, and which way it looks. */
+    const faces = ({ positions: p }: ReturnType<typeof build>) => Array.from({ length: p.length / 18 }, (_, i) => {
+      const [ax, ay, z, bx, by, , cx, cy] = p.slice(i * 18, i * 18 + 9);
+      const xs = [...p.slice(i * 18, i * 18 + 18)].filter((_n, k) => k % 3 === 0);
+      return [Math.round(z), Number((Math.max(...xs) - Math.min(...xs)).toFixed(1)), Math.sign((bx - ax) * (cy - ay) - (by - ay) * (cx - ax))];
+    });
+    assert.deepEqual(faces(build([wall("north", 0)], 0)), [[2, 0.2, 1], [2, 1, 1], [1, 1, -1]]);
+    assert.deepEqual(faces(build([wall("north", 0)], 1)), [[0, 1, -1], [1, 1, 1]]);
+    assert.deepEqual(faces(build([wall("north", 0), wall("south", 1)], 1)), [[0, 1, -1], [1, 1, 1]]);
+  });
 });
 
 describe("faces a hair from the next block", () => {
