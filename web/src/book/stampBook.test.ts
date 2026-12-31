@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { blockList, effortText, factsHtml, filterStamps, hydrateCatalog, label, LIBRARY_SIZES, librarySize, nextLibraryIndex, sortRows, stackPillHtml, stackSize, stackText } from "./stampBook";
+import { blockList, effortText, factsHtml, filterStamps, hydrateCatalog, label, LIBRARY_SIZES, librarySize, nextLibraryIndex, shownMaterials, sortRows, stackPillHtml, stackSize, stackText, type Stamp } from "./stampBook";
 import { rowWindow } from "./virtualGrid";
 
 describe("stampHud", () => {
@@ -192,4 +192,10 @@ describe("library sizes", () => {
     assert.equal(librarySize(-1), 0);
     assert.equal(librarySize(99), LIBRARY_SIZES.grid.length - 1);
   });
+});
+
+it("takes away what furniture replaced from what there is to gather", () => {
+  const row = (id: string, count: number) => ({ id, name: id, count });
+  const stamp = { materials: [row("stone", 9), row("red_carpet", 2), row("blue_carpet", 1)], extras: [row("barrel", 2), row("red_carpet", -1), row("blue_carpet", -1)] } as unknown as Stamp;
+  assert.deepEqual(shownMaterials(stamp).map(({ id, count }) => [id, count]), [["stone", 9], ["red_carpet", 1], ["barrel", 2]]);
 });

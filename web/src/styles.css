@@ -2990,3 +2990,30 @@ button.page-over:hover { background: rgba(12, 20, 38, 0.85); }
 .room-holds li b { min-width: 1.6rem; color: var(--gold); text-align: right; }
 .hud-rooms h3 { margin: 0.2rem 0 0.5rem; color: var(--gold); font-size: 0.85rem; letter-spacing: 0.04em; text-transform: uppercase; }
 .room-holds li > :first-child { flex: none; width: 1.9rem; height: 1.9rem; }
+
+/* The Furnish tab: tiles to drag onto the plan. */
+.furnish-for { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; margin-bottom: 0.8rem; }
+.furnish-for[hidden], .furnish-placed[hidden], .furnish-back[hidden], .furnish-more[hidden], .furnish-none[hidden] { display: none; }
+.furnish-for label { display: grid; gap: 0.2rem; min-width: 0; color: var(--muted); font-size: 0.8rem; }
+.furnish-for select { min-width: 0; padding: 0.4rem 0.5rem; border: 1px solid rgba(var(--fg-rgb), 0.2); border-radius: 6px; background: var(--input-bg); color: var(--text); font: inherit; font-size: 0.9rem; }
+.furnish-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(6.2rem, 1fr)); gap: 0.45rem; margin-bottom: 0.9rem; }
+.furnish-grid button { display: grid; justify-items: center; align-content: start; gap: 0.15rem; min-width: 0; padding: 0.35rem; border: 1px solid transparent; border-radius: 8px; background: rgba(var(--fg-rgb), 0.05); color: var(--text); font: inherit; cursor: grab; user-select: none; }
+.furnish-grid button:hover:not(:disabled) { background: rgba(var(--fg-rgb), 0.12); }
+.furnish-grid button[aria-pressed="true"] { border-color: var(--gold); background: rgba(var(--accent-rgb), 0.18); }
+.furnish-grid button:disabled { opacity: 0.45; cursor: default; }
+.furnish-grid img { width: 100%; aspect-ratio: 1; object-fit: contain; pointer-events: none; }
+.furnish-grid span { display: -webkit-box; overflow: hidden; font-size: 0.8rem; line-height: 1.2; text-align: center; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.furnish-grid small { color: var(--muted); font-size: 0.75rem; }
+.furnish-placed { margin-bottom: 0.9rem; }
+.furnish-placed li { border: 1px solid transparent; border-radius: 6px; background: rgba(var(--fg-rgb), 0.04); }
+.furnish-placed li + li { margin-top: 0.25rem; }
+.furnish-placed li.chosen { border-color: var(--gold); background: rgba(var(--accent-rgb), 0.18); }
+.furnish-placed button { border: 0; background: none; color: var(--text); font: inherit; font-size: 0.9rem; cursor: pointer; }
+.furnish-name { width: 100%; padding: 0.4rem 0.55rem; text-align: left; }
+.furnish-back { margin-bottom: 0.8rem; }
+#furnish-tip { position: absolute; left: 50%; top: 4.2rem; z-index: 5; display: flex; align-items: center; gap: 0.35rem; width: max-content; max-width: min(34rem, 92vw); padding: 0.4rem 0.6rem; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--text); font-size: 0.9rem; text-align: center; transform: translateX(-50%); pointer-events: none; }
+#furnish-tip span { padding: 0.1rem 0.4rem; }
+#furnish-tip button { padding: 0.3rem 0.7rem; border: 1px solid rgba(var(--fg-rgb), 0.25); border-radius: 6px; background: var(--input-bg); color: var(--text); font: inherit; cursor: pointer; pointer-events: auto; }
+#furnish-tip button:hover { border-color: var(--gold); color: var(--gold); }
+#furnish-tip button[hidden] { display: none; }
+#furnish-tip[hidden] { display: none; }

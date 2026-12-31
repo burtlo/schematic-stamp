@@ -1,3 +1,4 @@
+import type { PutPiece } from "../furnishing";
 import { zipSync } from "fflate";
 import { popOut } from "../viewer/popOut";
 import type { CatalogEntry } from "./stampBook";
@@ -83,13 +84,14 @@ export async function createCategory(title: string): Promise<string> {
 /** The layers to keep along one axis, numbered as in the stamp they come from. */
 export type KeptLayers = { axis: "x" | "y" | "z"; shown: number[] };
 
-/** Save a stamp as a new one with the given cells changed, only the given layers, or both; returns the new stamp's id
+/** Save a stamp as a new one with the given cells changed, furniture put in, only the given layers, or all of these; returns the new stamp's id
  *  and, when it goes in the game too, what to say there or why it could not be copied. */
 export async function saveSwapped(request: {
   category: string;
   id: string;
   name: string;
   swaps: { to: string; cells: number[] }[];
+  furniture?: PutPiece[];
   layers?: KeptLayers;
 }): Promise<{ id: string; say?: string; gameProblem?: string }> {
   const result = await post("/import/swap", JSON.stringify(request), true);

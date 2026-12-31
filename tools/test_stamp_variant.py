@@ -15,7 +15,7 @@ from mc_block_models import MinecraftAssets
 from redstone_lint import lint_stamp
 from schem_io import DEFAULT_JAR, idx_xyz, load_schem
 from solid_blocks import is_swap_target, solid_blocks
-from stamp_variant import Layers, make_variant, save_swapped
+from stamp_variant import Furniture, Layers, make_variant, save_swapped
 
 
 class MakeVariantTests(unittest.TestCase):
@@ -113,6 +113,59 @@ class SaveSwappedTests(unittest.TestCase):
         # Only circuits are ever tested.
         (self.source / "schematic.circuit.json").unlink()
         self.assertIn("Lights up. Checked", json.loads((save_swapped(self.source, on, "House", DEFAULT_JAR) / "stamp.json").read_text(encoding="utf-8"))["description"])
+
+    def piece(self) -> Path:
+        """Two wide and one deep: a chest to the south, a sign's worth of nothing, and a frame and a stand on it."""
+        source = self.source.parent / "corner"
+        source.mkdir()
+        names = ["minecraft:air", "minecraft:oak_planks", "minecraft:chest[facing=south,type=single,waterlogged=false]", "minecraft:oak_stairs[facing=east,half=bottom,shape=straight,waterlogged=false]"]
+        vol = np.array([[[1, 1]], [[2, 3]], [[0, 0]]], dtype=np.int64)
+        items = nbtlib.List[nbtlib.Compound]([nbtlib.Compound({"Slot": nbtlib.Byte(0), "id": nbtlib.String("minecraft:bread"), "count": nbtlib.Int(3)})])
+        root = build_schem(vol, names, nbtlib.List[nbtlib.Compound]([nbtlib.Compound({"Id": nbtlib.String("minecraft:chest"), "Pos": nbtlib.IntArray([0, 1, 0]), "Items": items})]),
+                           data_version=4556, name="Corner", author="", created_by="test")
+        spot = lambda *v: nbtlib.List[nbtlib.Double](v)
+        root["Entities"] = nbtlib.List[nbtlib.Compound]([
+            nbtlib.Compound({"Id": nbtlib.String("minecraft:armor_stand"), "Pos": spot(1.5, 2.0, 0.5), "Rotation": nbtlib.List[nbtlib.Float]([0.0, 0.0])}),
+            nbtlib.Compound({"Id": nbtlib.String("minecraft:item_frame"), "Pos": spot(0.5, 2.03, 0.5), "Facing": nbtlib.Byte(1), "block_pos": nbtlib.IntArray([0, 2, 0])}),
+            nbtlib.Compound({"Id": nbtlib.String("minecraft:item_frame"), "Pos": spot(1.5, 2.5, 0.03), "Facing": nbtlib.Byte(3), "block_pos": nbtlib.IntArray([1, 2, 0])}),
+        ])
+        root.save(source / "schematic.schem", gzipped=True)
+        return source
+
+    def room(self) -> Path:
+        source = self.source.parent / "room"
+        source.mkdir()
+        vol = np.zeros((4, 4, 3), dtype=np.int64)
+        vol[0] = 1
+        build_schem(vol, ["minecraft:air", "minecraft:stone"], nbtlib.List[nbtlib.Compound](), data_version=4556, name="Room", author="", created_by="test").save(source / "schematic.schem", gzipped=True)
+        (source / "stamp.json").write_text(json.dumps({"id": "room", "category": "redstone", "name": "Room"}), encoding="utf-8")
+        return source
+
+    def test_puts_furniture_in_turned_with_all_it_holds(self) -> None:
+        # West after one turn: the chest is at the north end, the stairs to its south.
+        blocks = [("minecraft:chest[facing=west,type=single,waterlogged=false]", [2]), ("minecraft:oak_stairs[facing=south,half=bottom,shape=straight,waterlogged=false]", [3])]
+        out = save_swapped(self.room(), [], "Furnished", DEFAULT_JAR, None, [Furniture(self.piece(), 1, (2, 0, 1), blocks)])
+        self.assertEqual(out.name, "room--furnished")
+        w, h, l, arr, names = load_schem(out / "schematic.schem")
+        at = lambda x, y, z: names[arr[idx_xyz(x, y, z, w, l)]].split("[")[0].removeprefix("minecraft:")
+        self.assertEqual([at(2, 1, 1), at(2, 1, 2), at(2, 0, 1), at(1, 1, 1)], ["chest", "oak_stairs", "stone", "air"])
+        root = nbtlib.load(out / "schematic.schem")
+        self.assertEqual([(list(map(int, e["Pos"])), str(e["Items"][0]["id"])) for e in root["BlockEntities"]], [([2, 1, 1], "minecraft:bread")])
+        stand, flat, hung = root["Entities"]
+        self.assertEqual(([float(v) for v in stand["Pos"]], float(stand["Rotation"][0])), ([2.5, 2.0, 2.5], 90.0))
+        self.assertEqual((int(flat["Facing"]), int(flat["ItemRotation"]), list(map(int, flat["block_pos"]))), (1, 2, [2, 2, 1]))
+        self.assertEqual((int(hung["Facing"]), list(map(int, hung["block_pos"]))), (4, [2, 2, 2]))
+        self.assertAlmostEqual(float(hung["Pos"][0]), 2.97)
+        rows = {r["id"]: r["count"] for r in json.loads((out / "materials.json").read_text(encoding="utf-8"))["items"]}
+        self.assertEqual((rows["minecraft:chest"], rows["minecraft:oak_stairs"], rows["minecraft:item_frame"]), (1, 1, 2))
+
+    def test_refuses_furniture_that_is_something_else_or_sticks_out(self) -> None:
+        room, corner = self.room(), self.piece()
+        chest = "minecraft:chest[facing=south,type=single,waterlogged=false]"
+        for offset, state in (((0, 0, 0), "minecraft:tnt[unstable=false]"), ((3, 0, 0), chest)):
+            with self.assertRaises(ValueError):
+                save_swapped(room, [], "No", DEFAULT_JAR, None, [Furniture(corner, 0, offset, [(state, [2])])])
+        self.assertEqual([p.name for p in room.parent.glob("room--*")], [])
 
     def test_a_block_set_differently_keeps_its_contents_but_not_the_tests(self) -> None:
         out = save_swapped(self.source, [("minecraft:lever[face=floor,facing=north,powered=true]", [3])], "On", DEFAULT_JAR)

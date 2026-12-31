@@ -34,7 +34,7 @@ from schem_io import as_v2, load_schem
 from shopping_list import add_saved_stamp, replace_json, stamp_summary
 from stamp_config import voice_profiles
 from stamp_lock import exclusive
-from stamp_variant import Layers, save_swapped
+from stamp_variant import Furniture, Layers, save_swapped
 
 ROOT = Path(__file__).resolve().parents[1]
 LIB = ROOT / "library"
@@ -314,7 +314,7 @@ def describe(request: dict) -> dict:
 
 
 def save_swap(request: dict) -> dict:
-    """Save a stamp as a new one with some of its blocks swapped, only some of its layers, or both (the viewer's
+    """Save a stamp as a new one with some of its blocks swapped, furniture put in, only some of its layers, or all of these (the viewer's
     "Save as" button)."""
     stamp = asked_stamp(request)
     category = stamp.parent.name
@@ -322,7 +322,10 @@ def save_swap(request: dict) -> dict:
     swaps = [(str(row["to"]), [int(cell) for cell in row["cells"]]) for row in request.get("swaps") or []]
     cut = request.get("layers")
     layers = Layers(str(cut["axis"]), [int(layer) for layer in cut["shown"]]) if cut else None
-    dest = save_swapped(stamp, swaps, name, DEFAULT_JAR, layers)
+    furniture = [Furniture(asked_stamp(piece), int(piece["turn"]), tuple(int(v) for v in piece["offset"]),
+                           [(str(row["state"]), [int(cell) for cell in row["cells"]]) for row in piece["blocks"]])
+                 for piece in request.get("furniture") or []]
+    dest = save_swapped(stamp, swaps, name, DEFAULT_JAR, layers, furniture)
     print("Building the new stamp...", flush=True)
     build(category, [dest], saved_from=stamp)
     return dict(added=1, skipped=0, category=category, id=dest.name, **send_to_games(dest, name))

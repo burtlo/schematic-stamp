@@ -68,6 +68,31 @@ function roominess(wide: number, long: number): number {
   return short * Math.min(other, 3 * short) * Math.min(short, 3) + (wide * long) / 1000;
 }
 
+/** The roomiest clear rectangles, each taken out of what is left by the ones before. */
+export function spacesIn(level: Uint16Array, width: number): Space[] {
+  const length = level.length / width;
+  const left = level.slice();
+  const spaces: Space[] = [];
+  for (;;) {
+    let best: Space | null = null;
+    for (let start = 0; start < left.length; start++) {
+      if (!left[start]) continue;
+      const [x, z] = [start % width, Math.floor(start / width)];
+      let wide = width - x;
+      for (let long = 1; z + long <= length && wide; long++) {
+        let run = 0;
+        while (run < wide && left[(z + long - 1) * width + x + run] === left[start]) run++;
+        wide = run;
+        if (wide && roominess(wide, long) > (best ? roominess(best.width, best.length) : 0)) best = { x, z, width: wide, length: long };
+      }
+    }
+    if (!best) break;
+    spaces.push(best);
+    for (let z = best.z; z < best.z + best.length; z++) left.fill(0, z * width + best.x, z * width + best.x + best.width);
+  }
+  return spaces;
+}
+
 /** The roomiest clear rectangle with this place in it, or null where something stands. */
 export function spaceAt(level: Uint16Array, width: number, x: number, z: number): Space | null {
   const length = level.length / width;
@@ -340,7 +365,7 @@ export function readHouse(volume: Pick<SchematicVolume, "width" | "height" | "le
       while (y < height && (!solid(x, y, z) || solid(x, y - 1, z))) y++;
       if (y < height) eaves[cell] = y;
     }
-    return { base, top, room, wall, outside, ceiling, hides, level, stump, eaves, rooms, spaces: spacesIn(level), openings: openingsIn(base, top, room, air.map((open, cell) => (open && !room[cell] ? 1 : 0))) };
+    return { base, top, room, wall, outside, ceiling, hides, level, stump, eaves, rooms, spaces: spacesIn(level, width), openings: openingsIn(base, top, room, air.map((open, cell) => (open && !room[cell] ? 1 : 0))) };
   }
 
   /** How high one stands in each place of a room. */
@@ -371,30 +396,6 @@ export function readHouse(volume: Pick<SchematicVolume, "width" | "height" | "le
       if (cells.length < LEAST_RAISED) for (const cell of cells) level[cell] = 0;
     }
     return level;
-  }
-
-  /** The roomiest clear rectangles, each taken out of what is left by the ones before. */
-  function spacesIn(level: Uint16Array): Space[] {
-    const left = level.slice();
-    const spaces: Space[] = [];
-    for (;;) {
-      let best: Space | null = null;
-      for (let start = 0; start < area; start++) {
-        if (!left[start]) continue;
-        const [x, z] = [start % width, Math.floor(start / width)];
-        let wide = width - x;
-        for (let long = 1; z + long <= length && wide; long++) {
-          let run = 0;
-          while (run < wide && left[(z + long - 1) * width + x + run] === left[start]) run++;
-          wide = run;
-          if (wide && roominess(wide, long) > (best ? roominess(best.width, best.length) : 0)) best = { x, z, width: wide, length: long };
-        }
-      }
-      if (!best) break;
-      spaces.push(best);
-      for (let z = best.z; z < best.z + best.length; z++) left.fill(0, z * width + best.x, z * width + best.x + best.width);
-    }
-    return spaces;
   }
 
   /** Rooms joined by what one can walk through, dropping tiny ones and strips under the eaves from `room` as well. */

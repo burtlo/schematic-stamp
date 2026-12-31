@@ -1,5 +1,6 @@
 import { baseName, type BakedState, type McAssets } from "../schem/meshBuild";
 import { parseState } from "../schem/itemId";
+import { turnModel, turnState } from "../schem/turnState";
 import type { SchematicVolume } from "../schem/parseSchem";
 
 /** Every state of one block, from mc-assets/blocks, with each face stored once and named by its place in `quads`. */
@@ -44,8 +45,12 @@ export async function loadModels(assets: McAssets, states: string[]): Promise<vo
   await Promise.all(
     missing.map(async (state) => {
       const file = await blockFile(baseName(state));
+      const drawing = (key: string): BakedState => ({ ...file.states[key], quads: file.states[key].quads.map((i) => file.quads[i]) });
+      // Furniture put in a house can face a way it has no drawing for.
+      const turns = file.states[state] ? 0 : [1, 2, 3].find((n) => file.states[turnState(state, n)]);
       const key = matchingState(Object.keys(file.states), state);
-      if (key) assets.states[state] = { ...file.states[key], quads: file.states[key].quads.map((i) => file.quads[i]) };
+      if (turns) assets.states[state] = turnModel(drawing(turnState(state, turns)), 4 - turns);
+      else if (key) assets.states[state] = drawing(key);
     }),
   );
 }

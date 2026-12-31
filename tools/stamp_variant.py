@@ -16,6 +16,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import copy
 import json
 import math
 import re
@@ -178,7 +179,110 @@ def write_cells(src: nbtlib.File, cells: np.ndarray, names: dict[int, str]) -> N
     src["BlockData"] = nbtlib.ByteArray(np.frombuffer(encode_varints(local.reshape(-1).astype(np.int64)), dtype=np.int8).copy())
 
 
+FRAME_TURNS = {2: 5, 5: 3, 3: 4, 4: 2}
+"""Facing of an item frame after a quarter turn: north, east, south, west."""
+
+
+class Furniture:
+    """A piece out of another stamp to put in a build: some of its blocks, and all that stands among them, in quarter
+    turns clockwise from above. `offset` is added to a place in the turned stamp. `blocks` has each state as turned
+    (the viewer works those out, web/src/schem/turnState.ts) with the stamp's cells it is in."""
+
+    def __init__(self, source: Path, turn: int, offset: tuple[int, int, int], blocks: list[tuple[str, list[int]]]):
+        self.source, self.turn, self.offset, self.blocks = source, turn % 4, offset, blocks
+
+    def place(self, x: float, z: float, width: float, length: float) -> tuple[float, float]:
+        """Where a point is once turned; for a cell, give its middle."""
+        for _ in range(self.turn):
+            x, z = length - z, x
+            width, length = length, width
+        return x + self.offset[0], z + self.offset[2]
+
+
+def put_in(src: nbtlib.File, pieces: list[Furniture]) -> None:
+    """Lay furniture into a schematic, with what its blocks hold."""
+    size = width, height, length = int(src["Width"]), int(src["Height"]), int(src["Length"])
+    cells = np.asarray(decode_blockdata(bytes(src["BlockData"]), width, height, length), dtype=np.int64).copy()
+    names = {int(v): str(k) for k, v in src["Palette"].items()}
+    index = {name: i for i, name in names.items()}
+    holding = {entity_cell(entity): entity for entity in src.get("BlockEntities", [])}
+    entities = list(src.get("Entities", []))
+    for piece in pieces:
+        root = nbtlib.load(piece.source / "schematic.schem")
+        wide, tall, long = int(root["Width"]), int(root["Height"]), int(root["Length"])
+        own = np.asarray(decode_blockdata(bytes(root["BlockData"]), wide, tall, long), dtype=np.int64)
+        own_names = {int(v): str(k) for k, v in root["Palette"].items()}
+        own_holding = {entity_cell(entity): entity for entity in root.get("BlockEntities", [])}
+
+        def place(x: int, y: int, z: int) -> Pos:
+            nx, nz = piece.place(x + 0.5, z + 0.5, wide, long)
+            return math.floor(nx), y + piece.offset[1], math.floor(nz)
+
+        for state, where in piece.blocks:
+            # What banners show and frames hold is kept beside the blocks, and only drawn as if it were one.
+            state = re.sub(r",?patterns=[^,\]]*", "", state).replace("[]", "")
+            if parse_state(state)[0] in FRAME_BLOCKS:
+                continue
+            base, props = parse_state(state)
+            for cell in where:
+                if not 0 <= cell < len(own):
+                    raise ValueError("Those blocks are not in that furniture.")
+                old_base, old_props = parse_state(own_names[int(own[cell])])
+                if base != old_base or set(props) != set(old_props):
+                    raise ValueError(f"{piece.source.name} has no {base} there.")
+                at = cell % wide, cell // (wide * long), cell // wide % long
+                to = place(*at)
+                if not all(0 <= v < n for v, n in zip(to, size)):
+                    raise ValueError("The furniture does not fit in this build.")
+                if state not in index:
+                    index[state] = max(names) + 1
+                    names[index[state]] = state
+                cells[to[0] + to[2] * width + to[1] * width * length] = index[state]
+                holding.pop(to, None)
+                if at in own_holding:
+                    entry = nbtlib.Compound(own_holding[at])
+                    entry["Pos"] = nbtlib.IntArray(to)
+                    holding[to] = entry
+        entities += [turned_entity(copy.deepcopy(entity), piece, wide, long, place) for entity in root.get("Entities", [])]
+    write_cells(src, cells, names)
+    src["BlockEntities"] = nbtlib.List[nbtlib.Compound](list(holding.values()))
+    if entities:
+        src["Entities"] = nbtlib.List[nbtlib.Compound](entities)
+
+
+def turned_entity(entity: nbtlib.Compound, piece: Furniture, wide: int, long: int, place: Callable[[int, int, int], Pos]) -> nbtlib.Compound:
+    x, y, z = (float(v) for v in entity["Pos"])
+    cell = entity_cell(entity)
+    nx, nz = piece.place(x, z, wide, long)
+    entity["Pos"] = nbtlib.List[nbtlib.Double]([nx, y + piece.offset[1], nz])
+    for data in (entity, entity.get("Data", {})):
+        # Two of the same piece are not the same entity.
+        data.pop("UUID", None)
+        if "Rotation" in data:
+            yaw, pitch = (float(v) for v in data["Rotation"])
+            data["Rotation"] = nbtlib.List[nbtlib.Float]([(yaw + 90 * piece.turn) % 360, pitch])
+        for key in ("block_pos", "leash"):
+            if isinstance(data.get(key), nbtlib.IntArray):
+                at = tuple(int(v) for v in data[key])
+                data[key] = nbtlib.IntArray(place(*at))
+        if "Facing" in data:
+            facing = int(data["Facing"])
+            for _ in range(piece.turn):
+                facing = FRAME_TURNS.get(facing, facing)
+            data["Facing"] = nbtlib.Byte(facing)
+            if facing < 2:
+                # An item lying flat turns with its frame; seen from below, the other way.
+                way = 2 if facing == 1 else -2
+                data["ItemRotation"] = nbtlib.Byte((int(data.get("ItemRotation", 0)) + way * piece.turn) % 8)
+    # A frame's own point is on the edge of its cell, which may round to the next one once turned.
+    if "Facing" in (entity.get("Data") or entity):
+        inside = [min(max(v, c + 0.001), c + 0.999) for v, c in zip(entity["Pos"], place(*cell))]
+        entity["Pos"] = nbtlib.List[nbtlib.Double](inside)
+    return entity
+
+
 Pos = tuple[int, int, int]
+FRAME_BLOCKS = frozenset(("minecraft:item_frame", "minecraft:glow_item_frame"))
 AXES = ("x", "y", "z")
 
 
@@ -359,9 +463,10 @@ def changed_description(text: str, name: str) -> str:
 VOICE_KEYS = ("nickname", "variant", "family_size")
 
 
-def save_swapped(source: Path, swaps: list[tuple[str, list[int]]], name: str, jar: Path, layers: Layers | None = None) -> Path:
-    """Save a stamp beside its source with some blocks swapped, some layers left out, or both; returns the new
-    folder. Cells and layers are numbered as in the source.
+def save_swapped(source: Path, swaps: list[tuple[str, list[int]]], name: str, jar: Path, layers: Layers | None = None,
+                 furniture: list[Furniture] | None = None) -> Path:
+    """Save a stamp beside its source with some blocks swapped, some layers left out, furniture put in, or all of these;
+    returns the new folder. Cells and layers are numbered as in the source.
 
     Item frames, contents, notes, setup and the credit all carry over for the blocks that remain. Circuit tests do too,
     unless layers with blocks in them were left out or a swap could change how the circuit works.
@@ -379,7 +484,7 @@ def save_swapped(source: Path, swaps: list[tuple[str, list[int]]], name: str, ja
         swaps = [(state, [cell for cell in cells
                           if layers.keeps((cell % width, cell // (width * length), cell // width % length))]) for state, cells in swaps]
         swaps = [(state, cells) for state, cells in swaps if cells]
-    if swaps or not layers:
+    if swaps or not (layers or furniture):
         works = swap_cells(root, swaps, known_blocks(jar))
         if not works:
             if isinstance(info.get("circuit"), dict):
@@ -391,6 +496,8 @@ def save_swapped(source: Path, swaps: list[tuple[str, list[int]]], name: str, ja
                 for data in (info, circuit):
                     if data is not None:
                         data["description"] = changed_description(str(data.get("description") or ""), old_name)
+    if furniture:
+        put_in(root, furniture)
     if layers:
         circuits = [c for c in (info.get("circuit"), circuit) if isinstance(c, dict)]
         notes = [*(info.get("blockNotes") or []), *(port for c in circuits for port in c.get("ports") or [])]
@@ -412,7 +519,7 @@ def save_swapped(source: Path, swaps: list[tuple[str, list[int]]], name: str, ja
         root["Metadata"]["Name"] = nbtlib.String(name)
     first = str(info.get("madeFrom") or info["id"])
     blocks = list(dict.fromkeys(parse_state(state)[0].removeprefix("minecraft:").replace("_", "-") for state, _ in swaps))
-    base = f"{first}--{'-'.join([*blocks[:2], *(['layers'] if layers else [])])}"
+    base = f"{first}--{'-'.join([*blocks[:2], *(['furnished'] if furniture else []), *(['layers'] if layers else [])])}"
     number, stamp_id = 1, base
     while (source.parent / stamp_id).exists():
         number += 1

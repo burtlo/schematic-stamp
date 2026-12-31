@@ -8,6 +8,8 @@ export type StampChanges = {
   textured: string[];
   /** How many blocks are set differently, like a gate closed, and what that comes to in words. */
   settings: { count: number; words: string[] };
+  /** How many pieces of furniture were put in. */
+  furniture: number;
   /** The layers shown while others are hidden, e.g. "Y 9–45"; null when every layer shows. */
   layers: string | null;
   /** Whether the layers shown hold any block. */
@@ -27,7 +29,7 @@ export function layerChoice(changes: StampChanges): LayerChoice {
   return blocksChanged(changes) ? "ask" : "cut";
 }
 
-const blocksChanged = (changes: StampChanges) => changes.swappedTo.length + changes.textured.length + changes.settings.count > 0;
+const blocksChanged = (changes: StampChanges) => changes.swappedTo.length + changes.textured.length + changes.settings.count + changes.furniture > 0;
 
 export function hasChanges(changes: StampChanges): boolean {
   return blocksChanged(changes) || changes.layers !== null;
@@ -39,15 +41,15 @@ export function saveProblem(changes: StampChanges): string {
 }
 
 /** For example "1 kind of block swapped · layers Y 9–45 shown". */
-export function changesText({ swappedTo, textured, settings, layers }: StampChanges): string {
+export function changesText({ swappedTo, textured, settings, furniture, layers }: StampChanges): string {
   const count = swappedTo.length;
-  const text = [count ? `${count} ${count === 1 ? "kind" : "kinds"} of block swapped` : "", textured.length ? `${textured.join(", ")} textured` : "", settings.count ? `${settings.count} ${settings.count === 1 ? "block" : "blocks"} set differently` : "", layers ? (/\d/.test(layers) ? `layers ${layers} shown` : "no layers shown") : ""].filter(Boolean).join(" · ");
+  const text = [count ? `${count} ${count === 1 ? "kind" : "kinds"} of block swapped` : "", textured.length ? `${textured.join(", ")} textured` : "", settings.count ? `${settings.count} ${settings.count === 1 ? "block" : "blocks"} set differently` : "", furniture ? `${furniture} ${furniture === 1 ? "piece" : "pieces"} of furniture` : "", layers ? (/\d/.test(layers) ? `layers ${layers} shown` : "no layers shown") : ""].filter(Boolean).join(" · ");
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 export function suggestedName(changes: StampChanges, cut: boolean): string {
   const { words } = changes.settings;
-  const parts = [...new Set(changes.swappedTo), ...changes.textured.map((name) => `textured ${name}`), ...(words.length > 2 ? ["other settings"] : words), ...(cut && changes.layers ? [`layers ${changes.layers}`] : [])];
+  const parts = [...new Set(changes.swappedTo), ...changes.textured.map((name) => `textured ${name}`), ...(words.length > 2 ? ["other settings"] : words), ...(changes.furniture ? ["furnished"] : []), ...(cut && changes.layers ? [`layers ${changes.layers}`] : [])];
   return parts.length ? `${changes.stampName} (${parts.join(", ")})` : changes.stampName;
 }
 

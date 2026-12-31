@@ -20,12 +20,14 @@ export type RoomFacts = {
   /** Doors and open ways, to outside or another room. */
   ways: number;
   windows: number;
+  /** Places in it right before a door or an open way. */
+  doorsteps: number[];
   /** What stands or hangs in it, by palette entry, in items. */
   holds: Map<number, number>;
 };
 
 /** Full blocks that are something to use, not part of the building. */
-const USED = /(crafting_table|furnace|smoker|barrel|bookshelf|loom|cartography_table|fletching_table|smithing_table|jukebox|note_block|shulker_box|beehive|bee_nest|dispenser|dropper|crafter|observer|target|tnt|lodestone|respawn_anchor|melon|pumpkin|hay_block)$/;
+export const USED = /(crafting_table|furnace|smoker|barrel|bookshelf|loom|cartography_table|fletching_table|smithing_table|jukebox|note_block|shulker_box|beehive|bee_nest|dispenser|dropper|crafter|observer|target|tnt|lodestone|respawn_anchor|melon|pumpkin|hay_block)$/;
 
 /** Places joined by walking from one to the next, the most first. */
 function joined(marks: ArrayLike<number>, width: number): number[][] {
@@ -111,8 +113,11 @@ function parted(cells: number[], width: number, area: number): number[][] {
   return parts;
 }
 
-/** Measure the rooms of a floor, the largest first. `isFull` says which palette entries are plain full blocks. */
-export function measureRooms(plan: FloorPlan, volume: Pick<SchematicVolume, "width" | "height" | "length" | "blocks" | "palette">, isFull: (state: string) => boolean): RoomFacts[] {
+/**
+ * Measure the rooms of a floor, the largest first. `isFull` says which palette entries are plain full blocks. `bare` is
+ * the floor before it was furnished: that decides what is a room.
+ */
+export function measureRooms(plan: FloorPlan, volume: Pick<SchematicVolume, "width" | "height" | "length" | "blocks" | "palette">, isFull: (state: string) => boolean, bare: Uint16Array = plan.level): RoomFacts[] {
   const { width, height, length, blocks, palette } = volume;
   const { base, top, room, level, ceiling, openings } = plan;
   const names = palette.map(baseName);
@@ -129,9 +134,9 @@ export function measureRooms(plan: FloorPlan, volume: Pick<SchematicVolume, "wid
     return false;
   };
   const air = names.map((name) => name.endsWith("air"));
-  const floored = (cell: number) => level[cell] || (base > 0 && !air[kind(cell, base - 1)]);
+  const floored = (cell: number) => bare[cell] || (base > 0 && !air[kind(cell, base - 1)]);
   // Where the floor below shows through, like over a hall or between two buildings, is no room.
-  const all = joined(room, width).flatMap((cells) => parted(cells, width, room.length)).filter((cells) => cells.filter(floored).length >= cells.length * LEAST_FLOOR || cells.filter((cell) => level[cell]).length >= LEAST_GALLERY).sort((a, b) => b.length - a.length);
+  const all = joined(room, width).flatMap((cells) => parted(cells, width, room.length)).filter((cells) => cells.filter(floored).length >= cells.length * LEAST_FLOOR || cells.filter((cell) => bare[cell]).length >= LEAST_GALLERY).sort((a, b) => b.length - a.length);
   return all.map((cells): RoomFacts => {
     const xs = cells.map((cell) => cell % width);
     const zs = cells.map((cell) => Math.floor(cell / width));
@@ -141,7 +146,11 @@ export function measureRooms(plan: FloorPlan, volume: Pick<SchematicVolume, "wid
     const over = new Map<number, number>();
     for (const cell of free) over.set(ceiling[cell] - level[cell], (over.get(ceiling[cell] - level[cell]) ?? 0) + 1);
     const ways = new Uint8Array(room.length);
-    for (const cell of cells) for (const next of beside(cell, width, room.length)) if (way(next) || (room[next] && !own.has(next))) ways[next] = 1;
+    const doorsteps = new Set<number>();
+    for (const cell of cells) for (const next of beside(cell, width, room.length)) if (way(next) || (room[next] && !own.has(next))) {
+      ways[next] = 1;
+      doorsteps.add(cell);
+    }
     const holds = new Map<number, number>();
     for (const cell of cells) for (let y = level[cell] || base; y < Math.min(ceiling[cell], height); y++) {
       const what = kind(cell, y);
@@ -157,6 +166,7 @@ export function measureRooms(plan: FloorPlan, volume: Pick<SchematicVolume, "wid
       headroom: [...over].sort((a, b) => b[1] - a[1] || b[0] - a[0])[0]?.[0] ?? 0,
       lowest: Math.min(...over.keys(), Infinity),
       ways: joined(ways, width).length,
+      doorsteps: [...doorsteps],
       windows: openings.filter(({ kind: what, along, across, out, from }) => what === "window" && own.has(along === "x" ? (across - out) * width + from : from * width + across - out)).length,
       holds,
     };

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { changesText, hasChanges, layerChoice, saveNote, saveProblem, suggestedName, type StampChanges } from "./saveOffer";
 
-const asBuilt: StampChanges = { stampId: "gate", stampName: "Gate", swappedTo: [], textured: [], settings: { count: 0, words: [] }, layers: null, layersHoldBlocks: true, kindsHidden: false, testsLost: false };
+const asBuilt: StampChanges = { stampId: "gate", stampName: "Gate", swappedTo: [], textured: [], settings: { count: 0, words: [] }, furniture: 0, layers: null, layersHoldBlocks: true, kindsHidden: false, testsLost: false };
 const swapped = { ...asBuilt, swappedTo: ["Cyan Concrete"] };
 const cut = { ...asBuilt, layers: "Y 1–3" };
 const mixed = { ...asBuilt, textured: ["Stone"] };
@@ -22,6 +22,9 @@ describe("saving changes as a new stamp", () => {
     assert.equal(changesText(mixed), "Stone textured");
     assert.equal(changesText(cut), "Layers Y 1–3 shown");
     assert.equal(changesText(set), "2 blocks set differently");
+    assert.equal(changesText({ ...asBuilt, furniture: 1 }), "1 piece of furniture");
+    assert.equal(suggestedName({ ...swapped, furniture: 3 }, false), "Gate (Cyan Concrete, furnished)");
+    assert.equal(hasChanges({ ...asBuilt, furniture: 1 }), true);
   });
 
   it("asks about hidden layers only when both answers make a different stamp", () => {
