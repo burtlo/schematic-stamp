@@ -3,6 +3,7 @@
  * Each row keeps to one line and shows as many as fit; on a phone it scrolls sideways.
  */
 import { icon } from "../icons/icons";
+import { outlineOf } from "./pictureOutline";
 import type { Stamp } from "./stampBook";
 
 /** More than fit the widest window. */
@@ -74,7 +75,7 @@ export function mountStartPage(options: StartPageOptions): StartPage {
   const today = Math.floor(Date.now() / 86_400_000);
 
   const card = (stamp: Stamp, more = "") =>
-    `<button type="button" class="start-card${more}" data-open="${esc(stamp.id)}" title="${esc(stamp.name)}"><img src="${esc(pictureOf(stamp))}" alt="" loading="lazy" decoding="async"><span class="start-name">${esc(stamp.name)}</span><span class="start-from">${esc(options.label(stamp.category))}</span></button>`;
+    `<button type="button" class="start-card${more}" data-open="${esc(stamp.id)}" title="${esc(stamp.name)}"><span class="start-pic"><img class="${outlineOf(stamp)}" src="${esc(pictureOf(stamp))}" alt="" loading="lazy" decoding="async"></span><span class="start-name">${esc(stamp.name)}</span><span class="start-from">${esc(options.label(stamp.category))}</span></button>`;
   const row = (title: string, stamps: Stamp[], extra = "") =>
     stamps.length ? `<section class="start-row" aria-label="${esc(title)}"><h2>${esc(title)}${extra}</h2><div class="start-cards">${stamps.slice(0, ROW).map((stamp) => card(stamp)).join("")}</div></section>` : "";
 

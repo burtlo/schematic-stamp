@@ -19,6 +19,9 @@ function filterSvg(width: number): string {
   </filter>`;
 }
 
+/** The class of a picture that gets the line: a drawn one. A photo has a real sky, which cannot be told from the build. */
+export const outlineOf = (stamp: { photos?: unknown }) => (stamp.photos ? "" : "traced");
+
 /** Put the filters in the page, once. */
 export function mountPictureOutlines(): void {
   if (document.getElementById("picture-outlines")) return;

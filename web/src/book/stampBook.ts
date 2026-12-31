@@ -41,7 +41,7 @@ import { mountSwapPicker, rowSources, type SwapInfo } from "./swapPicker";
 import { blockToolsHtml, mountBlockFilter } from "./blockTools";
 import { mountDesignPanel, type DesignInfo } from "./designPanel";
 import { mountBuildPalettes } from "./buildPalettes";
-import { mountPictureOutlines } from "./pictureOutline";
+import { mountPictureOutlines, outlineOf } from "./pictureOutline";
 import { addRecent, readRecent, writeRecent } from "./recent";
 import { mountStartPage } from "./startPage";
 import { cardTile, indexShapes, onePerShape, shapeIndex } from "./shapes";
@@ -843,7 +843,7 @@ export function mountStampHud(
         const first = members ? members.map((id) => byId.get(id)).find(Boolean) : stampsIn(tab)[0];
         const mine = !!collectionOf(tab);
         const thumb = first?.thumb
-          ? `<img class="hud-cat-thumb" src="${esc(pictureOf(first))}" alt="" loading="lazy" decoding="async">`
+          ? `<img class="hud-cat-thumb ${outlineOf(first)}" src="${esc(pictureOf(first))}" alt="" loading="lazy" decoding="async">`
           : `<span class="hud-cat-thumb hud-cat-thumb-empty">${tab === "favorites" ? "★" : mine ? icon("folderPlus", 14) : ""}</span>`;
         const holds = selectedStamp() && (members ? members.includes(state.selectedId) : selectedStamp()!.category === tab);
         const check = sharing ? categoryCheckHtml(tab) : "";
@@ -899,7 +899,7 @@ export function mountStampHud(
         const palettes = many ? shapes.palettesOf(stamp).length : 1;
         const detail = `${palettes > 1 ? `${palettes} palettes · ` : ""}${rowDetail(stamp)}`;
         const tail = where ? `<span class="hud-row-cat">${esc(label(stamp.category))}</span>` : "";
-        html += `<button type="button" class="hud-thumb hud-row${selected}" data-id="${esc(stamp.id)}" title="${esc(stamp.name + where)}"><img ${imgSrc(src)} alt="" decoding="async"><span class="hud-row-text"><span class="hud-row-name">${esc(stamp.name)}${tail}</span><span class="hud-row-detail">${esc(detail)}</span></span></button>`;
+        html += `<button type="button" class="hud-thumb hud-row${selected}" data-id="${esc(stamp.id)}" title="${esc(stamp.name + where)}"><img class="${outlineOf(stamp)}" ${imgSrc(src)} alt="" decoding="async"><span class="hud-row-text"><span class="hud-row-name">${esc(stamp.name)}${tail}</span><span class="hud-row-detail">${esc(detail)}</span></span></button>`;
         continue;
       }
       const palettes = many ? shapes.palettesOf(stamp).length : 1;
@@ -1501,7 +1501,7 @@ export function mountStampHud(
     const on = picked.has(stamp.id) ? " picked" : "";
     const badge = (text: string) => `<span class="lic lic-${lic.kind}" title="${esc(lic.title)}">${esc(text)}</span>`;
     const tip = esc(`${stamp.name}${where} · ${lic.short}`);
-    const pic = `<img ${imgSrc(src)} alt="" decoding="async" draggable="false">`;
+    const pic = `<img class="${outlineOf(stamp)}" ${imgSrc(src)} alt="" decoding="async" draggable="false">`;
     const pickBox = `<span class="pick-box" aria-hidden="true"></span>`;
     if (state.layout === "list") {
       const name = `<span class="hud-row-name">${esc(stamp.name)}</span>`;

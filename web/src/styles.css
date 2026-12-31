@@ -199,6 +199,9 @@ input, textarea, .stamp-about {
 @container (min-width: 50px) { .cards.outlined > .card img { filter: url(#picture-outline-1); } }
 @container (min-width: 105px) { .cards.outlined > .card img { filter: url(#picture-outline-2); } }
 @container (min-width: 260px) { .cards.outlined > .card img { filter: url(#picture-outline-3); } }
+/* The same line on pictures that are no card. A filter sees rounded corners, and an edge between two pixels, as part of the build, so both are cut after it. */
+.traced { filter: url(#picture-outline-1); border-radius: 0 !important; clip-path: inset(1.5px round 4px); }
+.hud-cat-thumb.traced { border: 0; }
 .hud-thumb.cards { overflow: visible; border-color: transparent; background: none; }
 .hud-thumb.cards:hover { --card-edge: #dbe6ff; }
 .hud-thumb.cards.selected { --card-edge: var(--gold); box-shadow: none; }
@@ -2611,15 +2614,19 @@ button.page-over:hover { background: rgba(12, 20, 38, 0.85); }
 /* One line of cards: those that do not fit fall on a second line, which has no height. */
 .start-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); grid-template-rows: auto; grid-auto-rows: 0; column-gap: 0.8rem; overflow: hidden; margin: -4px; padding: 4px; }
 .start-card { display: flex; flex-direction: column; min-width: 0; padding: 0; border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; overflow: hidden; }
-.start-card img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; border: 1px solid var(--line); border-radius: 10px; background: var(--thumb-bg); transition: border-color 0.15s ease; }
-.start-card:hover img { border-color: var(--gold); }
+.start-card .start-pic { flex: none; border: 1px solid var(--line); border-radius: 10px; background: var(--thumb-bg); transition: border-color 0.15s ease; }
+.start-pic img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; }
+.start-pic:has(.traced) { background: rgb(120, 166, 255); }
+.start-pic .traced { filter: url(#picture-outline-2); clip-path: inset(3px); }
+.start-big .traced { filter: url(#picture-outline-3); clip-path: inset(4px); }
+.start-card:hover .start-pic { border-color: var(--gold); }
 .start-card:focus-visible { outline: none; }
-.start-card:focus-visible img { border-color: var(--gold); box-shadow: 0 0 0 2px var(--gold); }
+.start-card:focus-visible .start-pic { border-color: var(--gold); box-shadow: 0 0 0 2px var(--gold); }
 .start-card span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .start-name { margin-top: 0.35rem; font-size: 0.85rem; font-weight: 600; }
 .start-from { color: var(--muted); font-size: 0.75rem; }
 .start-big { flex: none; width: clamp(9rem, 26vh, 17rem); }
-.start-big span { display: none; }
+.start-big span:not(.start-pic) { display: none; }
 
 /* Phone size: the build on top, one panel at a time below, picked with tabs (viewer/phoneLayout.ts). */
 #phone-tabs { display: none; }

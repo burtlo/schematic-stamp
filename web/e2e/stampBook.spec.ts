@@ -2777,3 +2777,25 @@ test("looking down from above never turns the view over, and Reset takes over fr
   await page.keyboard.press("r");
   await expect.poll(async () => (await camera()).every((n, i) => Math.abs(n - usual[i]) < 0.05)).toBe(true);
 });
+
+test("every drawn picture of a build has a line around it, and no photo does", async ({ page }) => {
+  const drawn = (catalog.stamps as Stamp[]).find((s) => s.category === "redstone" && !s.photos);
+  test.skip(!drawn, "needs a stamp without photos");
+  await openLoaded(page, `/#/redstone/${drawn!.id}`);
+  /** Pictures under `area` whose line does not match what they are, once there are any. */
+  const wrong = async (area: string) => {
+    await expect(page.locator(`${area} img`).first()).toBeAttached();
+    return page.locator(`${area} img`).evaluateAll((all) =>
+      (all as HTMLImageElement[])
+        .map((img) => [img.getAttribute("src") ?? img.dataset.src ?? "", getComputedStyle(img).filter] as const)
+        .filter(([src, filter]) => /\/photo_/.test(src) === /picture-outline/.test(filter)));
+  };
+  expect(await wrong("#hud-library-grid")).toEqual([]);
+  await page.locator('[data-layout="list"]').click();
+  expect(await wrong("#hud-library-grid")).toEqual([]);
+  await page.locator("#hud-home").click();
+  expect(await wrong("#hud-categories")).toEqual([]);
+  await page.keyboard.press("h");
+  await expect(page.locator(".start-big .traced")).toHaveCSS("filter", /picture-outline-3/);
+  expect(await wrong("#start-page")).toEqual([]);
+});
