@@ -47,6 +47,8 @@ export function setupDragToToggle(root: HTMLElement, options: DragToToggleOption
         const dx = moveEv.clientX - startX;
         const dy = moveEv.clientY - startY;
         if (dx * dx + dy * dy < DRAG_THRESHOLD_PX * DRAG_THRESHOLD_PX) return;
+        // Where a finger moving up or down scrolls the panel, it paints nothing on its way.
+        if (moveEv.pointerType === "touch" && Math.abs(dy) > Math.abs(dx) && getComputedStyle(root).touchAction !== "none") return handleUp();
         hasDragged = true;
         moveEv.preventDefault();
         setValue(startKey, dragValue);
@@ -63,6 +65,7 @@ export function setupDragToToggle(root: HTMLElement, options: DragToToggleOption
     const handleUp = () => {
       document.removeEventListener("pointermove", handleMove);
       document.removeEventListener("pointerup", handleUp, true);
+      document.removeEventListener("pointercancel", handleUp, true);
       if (suppressor) {
         const stop = suppressor;
         requestAnimationFrame(() => startEl.removeEventListener("click", stop, true));
@@ -71,6 +74,7 @@ export function setupDragToToggle(root: HTMLElement, options: DragToToggleOption
 
     document.addEventListener("pointermove", handleMove);
     document.addEventListener("pointerup", handleUp, true);
+    document.addEventListener("pointercancel", handleUp, true);
   };
 
   root.addEventListener("pointerdown", onPointerDown);

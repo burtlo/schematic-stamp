@@ -7,6 +7,8 @@ import { icon, type IconName } from "../icons/icons";
 /** Too narrow for both columns, or a phone on its side. */
 export const PHONE = "(max-width: 900px), (max-height: 480px) and (max-width: 1000px)";
 
+const DOUBLE_TAP_MS = 450;
+
 export type Pane = "view" | "stamps" | "build";
 
 const TABS: { pane: Pane; icon: IconName; label: string }[] = [
@@ -26,6 +28,7 @@ export function mountPhoneLayout(hudRoot: HTMLElement): void {
   const narrow = window.matchMedia(PHONE);
   let pane: Pane = "view";
   let tall = false;
+  let tapped = -Infinity;
   const starting = () => page.hasAttribute("data-start");
 
   const bar = document.createElement("nav");
@@ -62,6 +65,10 @@ export function mountPhoneLayout(hudRoot: HTMLElement): void {
   bar.addEventListener("click", (event) => {
     const button = (event.target as HTMLElement).closest<HTMLButtonElement>("button");
     if (!button) return;
+    // The second tap of a double tap would undo the first.
+    const again = event.timeStamp - tapped < DOUBLE_TAP_MS;
+    tapped = event.timeStamp;
+    if (again && button !== tallButton && button.dataset.paneTab === pane) return;
     if (button === tallButton) tall = !tall;
     // Its tab puts an open panel away again, for the whole build.
     else pane = button.dataset.paneTab === pane ? "view" : (button.dataset.paneTab as Pane);
