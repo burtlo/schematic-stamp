@@ -2858,3 +2858,44 @@ test("a build's picture flies into the 3D view and back to its tile, and leaves 
   expect(await flights()).toBe(flown);
   expect(errors).toEqual([]);
 });
+
+test("while the stamps are on their way, an opening view covers the page, on a phone too", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 760 });
+  let send = () => {};
+  const held = new Promise<void>((done) => (send = done));
+  await page.route("**/catalog.json", async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.goto("/", { waitUntil: "commit" });
+  await expect(page.locator("#opening")).toBeVisible();
+  await expect(page.locator(".camera-toolbar")).toBeAttached();
+  await expect(page.locator(".camera-toolbar")).toBeHidden();
+  await expect(page.locator("#opening")).toHaveCSS("opacity", "1");
+  send();
+  await expect(page.locator("#start-page")).toBeVisible();
+  await expect(page.locator("#opening")).toHaveCount(0);
+  await expect(page.locator("#phone-tabs")).toBeVisible();
+});
+
+test("a book that cannot open says so", async ({ page }) => {
+  await page.route("**/catalog.json", (route) => route.fulfill({ body: "not a list" }));
+  await page.goto("/");
+  await expect(page.locator("#status")).toHaveText(/could not open/);
+  await expect(page.locator("#opening")).toHaveCount(0);
+});
+
+test("start page: a missing picture gives way to another of the build, and on a phone nothing lies over what is scrolled", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 760 });
+  await page.route(/\/cover_\d\.webp/, (route) => route.fulfill({ status: 404, body: "" }));
+  await page.goto("/");
+  const drawn = page.locator("#start-page .traced").first();
+  test.skip(!(await drawn.count().then((n) => n || page.waitForSelector("#start-page .start-card").then(() => drawn.count()))), "needs a drawn picture on the page");
+  await drawn.scrollIntoViewIfNeeded();
+  await expect.poll(() => drawn.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+  await expect(drawn).toHaveAttribute("src", /preview_0\.png$/);
+  await page.locator("#start-page").evaluate((el) => el.scrollTo(0, 200));
+  await expect(page.locator(".hud-corner")).toHaveCSS("opacity", "0");
+  await page.locator("#start-page").evaluate((el) => el.scrollTo(0, 0));
+  await expect(page.locator(".hud-corner")).toHaveCSS("opacity", "1");
+});

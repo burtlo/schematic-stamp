@@ -1,12 +1,21 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-opening>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Stamp Book</title>
+  <script>
+    // Before anything is drawn, so the opening view has the right colors (viewer/theme.ts).
+    try { document.documentElement.dataset.theme = localStorage.getItem("stamp-book:theme") || "dark"; } catch {}
+  </script>
   <link rel="stylesheet" href="/src/styles.css">
 </head>
 <body>
+  <div id="opening" role="status">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>
+    <b>Stamp Book</b>
+    <span>Opening…</span>
+  </div>
   <div id="world"></div>
   <div id="hud-root"></div>
   <div id="camera-root"></div>

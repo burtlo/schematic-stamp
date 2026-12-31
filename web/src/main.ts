@@ -2,6 +2,7 @@
  * Category / library HUD over a Three.js world. Picking a stamp loads it in 3D.
  */
 import { abort, arriving, land, setFlightField } from "./viewer/flight";
+import { fadePage } from "./viewer/panelMotion";
 import { pictureLook } from "./viewer/pictureAngle";
 import * as THREE from "three";
 import { hydrateCatalog, loadMaterials, mountStampHud, shownMaterials, type ListRowHover, type ListView, type Stamp } from "./book/stampBook";
@@ -1024,9 +1025,17 @@ function mountShortcutsAndExtras(): void {
   });
 }
 
+/** Everything is in its place, or there is a message to read: the opening view of index.html makes way. */
+function doneOpening(): void {
+  document.documentElement.removeAttribute("data-opening");
+  const opening = document.getElementById("opening");
+  if (opening) fadePage(opening, false, () => opening.remove());
+}
+
 async function main(): Promise<void> {
   const catalogRes = await fetch("/catalog.json");
   if (!catalogRes.ok) {
+    doneOpening();
     setStatus("Missing catalog.json — run npm run generate-guides");
     return;
   }
@@ -1076,6 +1085,7 @@ async function main(): Promise<void> {
   const visibilityTab = hudRoot.querySelector<HTMLElement>("#hud-visibility")!;
   slices = mountSlicesPanel(visibilityTab, scheduleSliceRebuild);
   mountShortcutsAndExtras();
+  doneOpening();
   ctx.renderer.domElement.addEventListener("pointermove", onPointerMove);
   onStillClick(ctx.renderer.domElement, onViewClick);
   document.addEventListener("pointermove", (event) => {
@@ -1120,4 +1130,8 @@ async function reloadBlockModels(): Promise<void> {
 }
 import.meta.hot?.on("stamp:block-models", () => void reloadBlockModels().catch(console.warn));
 
-void main();
+main().catch((error) => {
+  console.error(error);
+  doneOpening();
+  setStatus("The Stamp Book could not open. Reload the page to try again.");
+});
