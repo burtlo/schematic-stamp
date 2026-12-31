@@ -11,6 +11,10 @@ import { icon, type IconName } from "../icons/icons";
 const TWEEN_MS = 350;
 /** How much faster than the zoom the focus closes in on the middle: at twice as close, 1/16 of the way is left. */
 const CENTERING = 4;
+/** The usual lens, and the one a plan is seen through: so long that walls hardly lean. */
+const USUAL_FOV = 45;
+const PLAN_FOV = 9;
+const lens = (fov: number) => Math.tan((USUAL_FOV * Math.PI) / 360) / Math.tan((fov * Math.PI) / 360);
 const ZOOM_SCALE: [number, number, number, number] = [0.55, 0.8, 1.15, 1.65];
 
 export type CameraAction = "left" | "right" | "up" | "down" | "in" | "out" | "recenter";
@@ -26,6 +30,8 @@ export type CameraHandle = {
    */
   setSubject: (center: THREE.Vector3, extent: number) => void;
   recenter: () => void;
+  /** Glide to another middle and size, as when looking at one floor; `plan` looks straight down from far off, as on a drawing. */
+  visit: (center: THREE.Vector3, extent: number, phi: number, plan: boolean) => void;
   /** The view has another shape: stand as far back as that needs, keeping the zoom. */
   refit: () => void;
   /** While set, zooming in also brings this point to the middle of the view. Null zooms on the middle as it is. */
@@ -80,7 +86,7 @@ export function mountCameraToolbar(
   let heading: SphericalState | null = null;
   let subjectRadius = 18;
   /** The usual distance to a build, farther back in a tall, narrow view so its sides fit. */
-  const fitRadius = () => subjectRadius * stepBack(camera.aspect, camera.fov);
+  const fitRadius = (fov = camera.fov) => subjectRadius * stepBack(camera.aspect, USUAL_FOV) * lens(fov);
   let home = USUAL_LOOK;
   let fitTarget = new THREE.Vector3(0, 2, 0);
   let focus: THREE.Vector3 | null = null;
@@ -106,8 +112,9 @@ export function mountCameraToolbar(
     controls.update();
   }
 
-  function tweenTo(end: SphericalState, target: THREE.Vector3 | null = null): void {
+  function tweenTo(end: SphericalState, target: THREE.Vector3 | null = null, fov = camera.fov): void {
     const start = currentSpherical();
+    const startFov = camera.fov;
     const from = controls.target.clone();
     const to = target?.clone() ?? null;
     const move = (tweening = ++moves);
@@ -118,8 +125,12 @@ export function mountCameraToolbar(
       const t = Math.min((performance.now() - started) / TWEEN_MS, 1);
       const eased = easeOutBack(t);
       if (to) controls.target.lerpVectors(from, to, THREE.MathUtils.smoothstep(t, 0, 1));
+      if (camera.fov !== fov) {
+        camera.fov = THREE.MathUtils.lerp(startFov, fov, THREE.MathUtils.smoothstep(t, 0, 1));
+        camera.updateProjectionMatrix();
+      }
       const s = new THREE.Spherical(
-        THREE.MathUtils.lerp(start.radius, end.radius, eased),
+        THREE.MathUtils.lerp(start.radius / lens(startFov), end.radius / lens(fov), eased) * lens(camera.fov),
         // The move goes a little past its end and settles back, which must not tip it over the top.
         tiltWithin(THREE.MathUtils.lerp(start.phi, end.phi, eased), controls.maxPolarAngle),
         THREE.MathUtils.lerp(start.theta, end.theta, eased),
@@ -219,9 +230,25 @@ export function mountCameraToolbar(
     if (action === "recenter") recenter();
   }
 
-  let stoodBack = stepBack(camera.aspect, camera.fov);
+  /** Which way one looked before a plan turned the view square. */
+  let beforePlan: number | null = null;
+  function visit(center: THREE.Vector3, extent: number, phi: number, plan: boolean): void {
+    fitTarget = center.clone();
+    subjectRadius = Math.max(4, extent * 1.35);
+    const fov = plan ? PLAN_FOV : USUAL_FOV;
+    controls.minDistance = Math.max(1, subjectRadius * 0.25);
+    controls.maxDistance = Math.max(fitRadius(fov), fitRadius()) * 6;
+    const quarter = Math.PI / 2;
+    const now = currentSpherical().theta;
+    if (plan) beforePlan ??= now;
+    const theta = plan ? now : (beforePlan ?? now);
+    if (!plan) beforePlan = null;
+    tweenTo({ radius: ZOOM_SCALE[2] * fitRadius(fov), phi: tiltWithin(phi, controls.maxPolarAngle), theta: plan ? Math.round(theta / quarter) * quarter : theta }, fitTarget, fov);
+  }
+
+  let stoodBack = stepBack(camera.aspect, USUAL_FOV);
   function refit(): void {
-    const needs = stepBack(camera.aspect, camera.fov);
+    const needs = stepBack(camera.aspect, USUAL_FOV);
     if (needs === stoodBack) return;
     const s = currentSpherical();
     s.radius *= needs / stoodBack;
@@ -250,6 +277,9 @@ export function mountCameraToolbar(
     setFit(center, extent, look = home) {
       setSubject(center, extent);
       stopMove();
+      beforePlan = null;
+      camera.fov = USUAL_FOV;
+      camera.updateProjectionMatrix();
       controls.minDistance = Math.max(1, subjectRadius * 0.25);
       controls.maxDistance = fitRadius() * 6;
       controls.target.copy(fitTarget);
@@ -258,6 +288,7 @@ export function mountCameraToolbar(
     },
     setSubject,
     recenter,
+    visit,
     refit,
     setFocus: (point) => (focus = point),
     act,

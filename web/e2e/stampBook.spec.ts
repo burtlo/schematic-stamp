@@ -3175,3 +3175,39 @@ for (const [device, width, height] of [["a very small phone", 320, 568], ["a pho
     await context.close();
   });
 }
+
+test("looks into a house, floor by floor, and puts it back together", async ({ page }) => {
+  const house = catalog.stamps.find((s) => s.category === "medieval_houses");
+  test.skip(!house, "No houses in this library");
+  const errors = watchErrors(page);
+  await page.goto(`/#/${house!.category}/${house!.id}`);
+  const picker = page.locator("#floor-picker");
+  await expect(picker.getByRole("button", { name: "Look inside" })).toBeVisible({ timeout: 30_000 });
+  const probe = () => page.evaluate(() => (window as unknown as { __stampDebug: { snapshot(): { vertices: number; floor: number | null } } }).__stampDebug.snapshot());
+  const whole = (await probe()).vertices;
+
+  await page.keyboard.press("u");
+  await expect.poll(async () => (await probe()).floor).toBe(0);
+  await expect.poll(async () => (await probe()).vertices).toBeLessThan(whole);
+  const floors = await picker.locator("[data-floor]").count();
+  if (floors > 1) {
+    await page.keyboard.press("PageUp");
+    await expect(picker.locator('[data-floor="1"]')).toHaveAttribute("aria-pressed", "true");
+    await page.keyboard.press("PageDown");
+  }
+  await page.keyboard.press("y");
+  await expect(picker.getByRole("button", { name: "Plan" })).toHaveAttribute("aria-pressed", "true");
+
+  // A name given by hand is there again on the next visit.
+  await picker.getByRole("button", { name: "Change the floors" }).click();
+  await picker.getByLabel("Name of this floor").fill("Cellar");
+  await page.keyboard.press("Enter");
+  await expect(picker.locator('[data-floor="0"]')).toHaveText("Cellar");
+
+  await picker.getByRole("button", { name: "Whole house" }).click();
+  await expect.poll(async () => (await probe()).vertices, { timeout: 15_000 }).toBe(whole);
+  await page.reload();
+  await picker.getByRole("button", { name: "Look inside" }).click({ timeout: 30_000 });
+  await expect(picker.locator('[data-floor="0"]')).toHaveText("Cellar");
+  expect(errors).toEqual([]);
+});
