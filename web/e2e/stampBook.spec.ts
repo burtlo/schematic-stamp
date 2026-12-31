@@ -3266,12 +3266,78 @@ test("the tabs follow what is looked at, and a swap can be for one floor", async
 
   // Each mode comes back to its own tab, in its own order.
   await page.keyboard.press("y");
-  await expect.poll(order).toEqual(["design", "shopping", "visibility", "settings"]);
+  await expect.poll(order).toEqual(["rooms", "design", "shopping", "visibility", "settings"]);
+  await expect(page.locator('[data-list="rooms"]')).toHaveClass(/active/);
   await page.keyboard.press("u");
   await expect.poll(order).toEqual(["visibility", "design", "settings", "shopping"]);
   await expect(page.locator('[data-list="visibility"]')).toHaveClass(/active/);
   await expect(page.locator("#hud-changes")).toContainText("1 kind of block swapped");
   await page.locator("#hud-save-undo").click();
   await expect.poll(async () => (await probe()).changed).toBe(0);
+  expect(errors).toEqual([]);
+});
+
+test("lists the rooms on a plan, by name, and picks one there or in the list", async ({ page }) => {
+  const houses = catalog.stamps.filter((s) => s.category === "medieval_houses");
+  const house = houses.find((s) => s.id === "medieval-houses-0969-x-2150-z-2377") ?? houses[0];
+  test.skip(!house, "No houses in this library");
+  const errors = watchErrors(page);
+  await page.goto(`/#/${house!.category}/${house!.id}`);
+  await expect(page.locator("#floor-picker .floor-enter")).toBeVisible({ timeout: 30_000 });
+  const tab = page.locator('[data-list="rooms"]');
+  await expect(tab).toHaveCount(0);
+  await page.keyboard.press("u");
+  await expect(tab).toHaveCount(0);
+  await page.keyboard.press("y");
+  await expect(tab).toHaveClass(/active/);
+  const rows = page.locator(".room-list li");
+  await expect(rows.first()).toHaveAttribute("aria-checked", "true");
+  await expect(rows.first()).toContainText("Room 1");
+  await expect(page.locator(".room-facts")).toContainText("Headroom");
+
+  // Letters that are shortcuts elsewhere are letters in a name.
+  const name = page.getByLabel("Name of this room");
+  await name.click();
+  await page.keyboard.type("Oops");
+  await page.keyboard.press("Escape");
+  await expect(rows.first()).toContainText("Room 1");
+  await expect(name).toHaveValue("");
+  await name.click();
+  await page.keyboard.type("Study");
+  await page.keyboard.press("Enter");
+  await expect(rows.first()).toContainText("Study");
+  await expect(page.getByRole("button", { name: "Plan" })).toHaveAttribute("aria-pressed", "true");
+
+  if ((await rows.count()) > 1) {
+    await rows.nth(1).click();
+    await expect(rows.nth(1)).toHaveAttribute("aria-checked", "true");
+    await expect(name).toHaveValue("");
+    // Another room lights up under the pointer, and a click there chooses it.
+    const canvas = page.locator("#viewer-root canvas, canvas").first();
+    const cursor = () => canvas.evaluate((el) => (el as HTMLElement).style.cursor);
+    const box = (await canvas.boundingBox())!;
+    let found = false;
+    for (let i = 0; i < 100 && !found; i++) {
+      await page.mouse.move(box.x + box.width * (0.28 + 0.045 * (i % 10)), box.y + box.height * (0.2 + 0.06 * Math.floor(i / 10)));
+      await page.waitForTimeout(40);
+      found = (await cursor()) === "pointer";
+    }
+    expect(found).toBe(true);
+    await page.mouse.down();
+    await page.mouse.up();
+    await expect(rows.nth(1)).toHaveAttribute("aria-checked", "false");
+  }
+
+  await page.reload();
+  await expect(page.locator("#floor-picker .floor-enter")).toBeVisible({ timeout: 30_000 });
+  await page.keyboard.press("u");
+  await page.keyboard.press("y");
+  await expect(rows.first()).toContainText("Study");
+  await rows.first().click();
+  await name.fill("");
+  await page.keyboard.press("Enter");
+  await expect(rows.first()).toContainText("Room 1");
+  await page.keyboard.press("u");
+  await expect(tab).toHaveCount(0);
   expect(errors).toEqual([]);
 });
