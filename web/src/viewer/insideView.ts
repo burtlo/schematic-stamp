@@ -1,14 +1,14 @@
 /**
- * Looking into a house: everything above one floor is lifted off, and the walls between the viewer and its rooms sink to
- * the height of a table, others rising again as the view turns. What was lifted off stays as a faint outline.
- * Windows and doors have a frame of light. floors.ts finds out what is where.
+ * Looking into a house: everything above one floor is lifted off, block by block, and the walls between the viewer and
+ * its rooms go down to the height of a table, others dropping into place again as the view turns. Floors higher up have
+ * their name in the air, and an outline while that is pointed at. Windows and doors have a frame of light. floors.ts finds out what is where.
  */
 import * as THREE from "three";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
 import { spreadLight, type LightGrid } from "../schem/light";
-import { buildSchematicMesh, idxXyz, type McAssets, type VoxelHidden } from "../schem/meshBuild";
+import { buildSchematicMesh, idxXyz, type McAssets, type MeshArrays, type VoxelHidden } from "../schem/meshBuild";
 import { gameLit } from "./daylight";
 import { CORNERS, SIDES, type FloorPlan, type Opening } from "./floors";
 import { reducedMotion } from "./panelMotion";
@@ -20,21 +20,35 @@ const LIFTED = 0xffff;
 /** Sinks only on a plan. */
 const PLAN_ONLY = 0x100;
 
-const WALL_MS = 260;
-const LIFT_MS = 520;
-/** How high the lifted part rises before it is gone, in blocks. */
-const LIFT = 5;
+/** How long blocks take to drop into place, and to go, and how high they come from. */
+const WALL = { drops: 420, goes: 260, height: 2.5 };
+const UPPER = { drops: 760, goes: 560, height: 7 };
+/** The longest step in time between two pictures, so that a slow one holds a move up instead of jumping ahead. */
+const LONGEST_STEP = 34;
 /** How squarely the viewer faces a side for its walls to sink; a little less to keep them down. */
 const FACING = { sinks: 0.38, rises: 0.28 };
 const FRAME: Record<Opening["kind"], number> = { window: 0x9fdcff, door: 0xffc861 };
 const CAP = 0x20263f;
+/** Clear stretches of floor on a plan, told apart by these. */
+const SPACE_COLORS = [0x7fc8ff, 0xffc27a, 0x9be39b, 0xe5a5ff];
+/** On a plan these would hide the floor. */
+const CLUTTER = /_trapdoor(\[|$)/;
+/** What hangs on a wall and goes with it. */
+const HUNG = /_trapdoor\[.*open=true|wall_(torch|sign|banner|hanging_sign|fan)|_wall_(sign|banner|fan)/;
+
+/** Another floor, to be shown by its outline: `at` is its number among all floors. */
+export type UpperFloor = { plan: FloorPlan; name: string; at: number };
 
 export type InsideView = {
   active: () => boolean;
   /** Look at a floor, or with null at the whole house again. Call `draw` after. */
-  set: (plan: FloorPlan | null, flat: boolean) => void;
-  /** Draw the build with the floor set; `hidden` are blocks out of sight for other reasons. */
-  draw: (loaded: LoadedSchematic, assets: McAssets, hidden: VoxelHidden) => void;
+  set: (plan: FloorPlan | null, flat: boolean, upper?: UpperFloor[]) => void;
+  /** Draw the build with the floor set; `hidden` are blocks out of sight for other reasons. `landed` is called once all is in place, if that takes time. */
+  draw: (loaded: LoadedSchematic, assets: McAssets, hidden: VoxelHidden, landed: () => void) => void;
+  /** Show the outline of an upper floor, or with null of none. */
+  point: (floor: number | null) => void;
+  /** The upper floor whose name is under the pointer, or null. */
+  floorAt: (ray: THREE.Raycaster) => number | null;
   /** Whether a block is lifted off or in a wall that is down. */
   hidden: VoxelHidden;
   /** Change without motion the next time. */
@@ -42,9 +56,6 @@ export type InsideView = {
   /** Forget the build: another one opens. */
   clear: () => void;
 };
-
-/** The most lines the outline of the lifted part is drawn with, one above the other. */
-const GHOST_LINES = 4;
 
 /** Line ends round the marked columns, at one height. */
 function outlineOf(marks: Uint8Array, width: number, length: number, y: number): number[] {
@@ -76,7 +87,15 @@ function withoutHoles(marks: Uint8Array, width: number, length: number): Uint8Ar
   return out;
 }
 
-type Wall = { bits: number; mesh: THREE.Object3D; pivot: number; up: number };
+/** Something that comes and goes with the walls on some sides: blocks one by one, or a frame once they are there. */
+type Wall = { bits: number; mesh: THREE.Object3D; materials: THREE.Material[] | null; up: number };
+
+const landingOf = (material: THREE.Material): THREE.Vector2 => (material.userData.landing as { value: THREE.Vector2 }).value;
+/** A number from 0 to 1 that is always the same for a block. */
+const chance = (x: number, y: number, z: number): number => {
+  const n = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453;
+  return n - Math.floor(n);
+};
 
 export function createInsideView(scene: THREE.Scene, renderer: THREE.WebGLRenderer, camera: THREE.Camera, target: THREE.Vector3, redraw: () => void): InsideView {
   const group = new THREE.Group();
@@ -84,6 +103,7 @@ export function createInsideView(scene: THREE.Scene, renderer: THREE.WebGLRender
   scene.add(group);
   let plan: FloorPlan | null = null;
   let flat = false;
+  let upper: UpperFloor[] = [];
   /** What becomes of each block now, and before the last change. */
   let fate: Uint16Array | null = null;
   let size = { width: 0, length: 0 };
@@ -93,35 +113,57 @@ export function createInsideView(scene: THREE.Scene, renderer: THREE.WebGLRender
   let drawnBase = -1;
   /** Bits of the sides the viewer looks from. */
   let facing = 0;
-  let moving: { mesh: THREE.Mesh; from: number; rise: boolean; done: () => void } | null = null;
+  let moving: { mesh: THREE.Mesh; up: number; goes: boolean; done: () => void } | null = null;
+  let names: THREE.Sprite[] = [];
+  /** Sizes on a plan, and the stretch of floor each is of. */
+  let sizes: { label: THREE.Sprite; across: number; down: number }[] = [];
+  /** Outlines of the upper floors by their number. */
+  const outlines = new Map<number, THREE.Object3D>();
   let last = 0;
   let quiet = false;
+  let entering = false;
   let ticking = false;
 
   const frameLines = { window: line(FRAME.window, 3, 0.95), door: line(FRAME.door, 3, 0.95) };
-  const ghostLines = line(0xbfd0ff, 1.5, 0.4);
+  const upperLines = line(0xf2d489, 3, 0.95);
   const planLines = line(0xdfe7ff, 2, 0.95);
   const glow = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
   // From as far off as a plan is seen, depth is too coarse to lay this on the walls; nothing stands above it.
   const cap = new THREE.MeshBasicMaterial({ color: CAP, toneMapped: false, transparent: true, depthTest: false, depthWrite: false });
   planLines.depthTest = false;
+  const spaceLines = SPACE_COLORS.map((color) => line(color, 2, 0.9));
+  for (const each of spaceLines) each.depthTest = false;
 
   function line(color: number, linewidth: number, opacity: number): LineMaterial {
     return new LineMaterial({ color, linewidth, transparent: true, opacity, depthWrite: false, toneMapped: false });
   }
   const syncResolution = () => {
-    for (const each of [frameLines.window, frameLines.door, ghostLines, planLines]) each.resolution.set(renderer.domElement.clientWidth, renderer.domElement.clientHeight);
+    for (const each of [frameLines.window, frameLines.door, upperLines, planLines, ...spaceLines]) each.resolution.set(renderer.domElement.clientWidth, renderer.domElement.clientHeight);
   };
   window.addEventListener("resize", syncResolution);
 
-  function fates(loaded: LoadedSchematic, { base, top, room, ceiling, hides }: FloorPlan): Uint16Array {
-    const { width, height, length } = loaded.volume;
+  function fates(loaded: LoadedSchematic, { base, top, room, ceiling, hides, level, stump, eaves }: FloorPlan): Uint16Array {
+    const { width, height, length, blocks, palette } = loaded.volume;
+    const clutter = palette.map((state) => flat && CLUTTER.test(state));
+    const hung = palette.map((state) => HUNG.test(state));
+    /** The sides a wall next to this place goes down for. */
+    const wallBeside = (x: number, z: number, y: number) =>
+      SIDES.reduce((bits, [dx, dz]) => {
+        const [nx, nz] = [x + dx, z + dz];
+        const next = nz * width + nx;
+        return nx < 0 || nz < 0 || nx >= width || nz >= length || room[next] || y <= stump[next] ? bits : bits | hides[next];
+      }, 0);
     const out = new Uint16Array(width * height * length);
     for (let y = 0; y < height; y++) for (let z = 0; z < length; z++) for (let x = 0; x < width; x++) {
       const column = z * width + x;
       const at = idxXyz(x, y, z, width, length);
-      if (y >= top || (room[column] && y >= ceiling[column])) out[at] = LIFTED;
-      else if (!room[column] && y > base) out[at] = hides[column] | PLAN_ONLY;
+      if (y >= top || (eaves[column] && y >= eaves[column]) || (room[column] && y >= ceiling[column])) out[at] = LIFTED;
+      else if (!room[column] && y > stump[column]) out[at] = hides[column] | PLAN_ONLY;
+      else if (room[column] && level[column] && y >= base && clutter[blocks[at]] && !palette[blocks[at - width * length]].endsWith("air")) out[at] = LIFTED;
+      else if (room[column] && y > base && hung[blocks[at]]) {
+        const bits = wallBeside(x, z, y);
+        if (bits) out[at] = bits | PLAN_ONLY;
+      }
     }
     return out;
   }
@@ -130,9 +172,17 @@ export function createInsideView(scene: THREE.Scene, renderer: THREE.WebGLRender
     return (bits & facing) !== 0;
   }
 
+  /** Write sizes as they are seen: across, then down. */
+  function nameSizes(): void {
+    const [right, , into] = camera.matrixWorld.elements;
+    const turned = Math.abs(into) > Math.abs(right);
+    for (const { label, across, down } of sizes) label.material = labelOf(turned ? `${down} × ${across}` : `${across} × ${down}`, "size");
+  }
+
   function look(): void {
     if (flat) {
       facing = 0xfff;
+      nameSizes();
       return;
     }
     const away = new THREE.Vector2(camera.position.x - target.x, camera.position.z - target.z);
@@ -149,33 +199,30 @@ export function createInsideView(scene: THREE.Scene, renderer: THREE.WebGLRender
     facing = now;
   }
 
-  function stand(wall: Wall): void {
-    const { mesh, pivot, up } = wall;
-    mesh.visible = up > 0.001;
-    mesh.scale.y = Math.max(up, 0.001);
-    mesh.position.y = pivot * (1 - mesh.scale.y);
+  function stand({ mesh, materials, up }: Wall): void {
+    mesh.visible = materials ? up > 0.001 : up > 0.9;
+    materials?.forEach((each) => landingOf(each).set(up, WALL.height));
   }
 
   function tick(): void {
     ticking = false;
     const now = performance.now();
-    const passed = Math.min(64, now - last);
+    const passed = Math.min(LONGEST_STEP, now - last);
     last = now;
     look();
     let busy = false;
     for (const wall of walls) {
-      const goal = sunk(wall.bits) ? 0 : 1;
+      // While upper floors land, the walls under them stand.
+      const goal = sunk(wall.bits) && !(moving && !moving.goes) ? 0 : 1;
       if (wall.up === goal) continue;
-      wall.up = reducedMotion() ? goal : goal ? Math.min(1, wall.up + passed / WALL_MS) : Math.max(0, wall.up - passed / WALL_MS);
+      wall.up = reducedMotion() ? goal : goal ? Math.min(1, wall.up + passed / WALL.drops) : Math.max(0, wall.up - passed / WALL.goes);
       stand(wall);
       busy = true;
     }
     if (moving) {
-      const t = Math.min(1, (now - moving.from) / LIFT_MS);
-      const gone = moving.rise ? t * t : (1 - t) * (1 - t);
-      moving.mesh.position.y = gone * LIFT;
-      for (const each of moving.mesh.material as THREE.Material[]) each.opacity = 1 - gone;
-      if (t >= 1) {
+      moving.up = moving.goes ? Math.max(0, moving.up - passed / UPPER.goes) : Math.min(1, moving.up + passed / UPPER.drops);
+      for (const each of moving.mesh.material as THREE.Material[]) landingOf(each).x = moving.up;
+      if (moving.up === (moving.goes ? 0 : 1)) {
         const { done } = moving;
         dropMoving();
         done();
@@ -205,79 +252,103 @@ export function createInsideView(scene: THREE.Scene, renderer: THREE.WebGLRender
     drawnBase = plan?.base ?? -1;
     for (const child of [...group.children]) {
       if (child === moving?.mesh) continue;
-      child.traverse((each) => (each as THREE.Mesh).geometry?.dispose());
+      child.traverse((each) => (each as THREE.Sprite).isSprite || (each as THREE.Mesh).geometry?.dispose());
       group.remove(child);
     }
+    for (const { materials } of walls) materials?.forEach((each) => each.dispose());
     walls = [];
+    names = [];
+    sizes = [];
+    outlines.clear();
   }
 
-  function draw(loaded: LoadedSchematic, assets: McAssets, hidden: VoxelHidden): void {
+  /** Blocks that can come and go one by one, the lowest first. */
+  function piece(built: MeshArrays, origin: MeshArrays, like: THREE.MeshBasicMaterial[], from: number): THREE.Mesh {
+    const geometry = geometryFromArrays(built, origin);
+    const cells = built.cells!;
+    let [low, high] = [Infinity, -Infinity];
+    for (let i = 1; i < cells.length; i += 3) [low, high] = [Math.min(low, cells[i]), Math.max(high, cells[i])];
+    const drop = new Float32Array((cells.length / 3) * 4);
+    for (let i = 0, to = 0; i < cells.length; i += 3) {
+      const [x, y, z] = [cells[i], cells[i + 1], cells[i + 2]];
+      drop[to++] = x + 0.5 - origin.center[0];
+      drop[to++] = y + 0.5 - origin.min[1];
+      drop[to++] = z + 0.5 - origin.center[2];
+      drop[to++] = 0.7 * ((y - low) / Math.max(1, high - low)) + 0.3 * chance(x, y, z);
+    }
+    geometry.setAttribute("drop", new THREE.BufferAttribute(drop, 4));
+    const mesh = new THREE.Mesh(geometry, like.map((each) => gameLit(new THREE.MeshBasicMaterial({ map: each.map, vertexColors: true, transparent: each.transparent, depthWrite: each.depthWrite, alphaTest: each.alphaTest, side: each.side }))));
+    mesh.material.forEach((each) => landingOf(each).set(1, from));
+    // Blocks start above where they belong, which its bounds know nothing of.
+    mesh.frustumCulled = false;
+    return mesh;
+  }
+
+  function draw(loaded: LoadedSchematic, assets: McAssets, hidden: VoxelHidden, landed: () => void): void {
     const { volume, mesh: origin, display } = loaded;
     const { width, height, length, blocks, palette, stands } = volume;
-    const before = fate && size.width === width && fate.length === blocks.length ? fate : new Uint16Array(blocks.length);
+    const at = (x: number, y: number, z: number) => idxXyz(x, y, z, width, length);
+    const known = fate && size.width === width && fate.length === blocks.length ? fate : null;
+    const before = known ?? new Uint16Array(blocks.length);
     const next = plan ? fates(loaded, plan) : new Uint16Array(blocks.length);
+    const wasFacing = facing;
     size = { width, length };
     fate = next;
     // Walls that can sink let light through, or what is left of them would be as dark as the inside of a wall.
-    const lightOf = (of: Uint16Array) => spreadLight(width, height, length, blocks, palette, assets, (x, y, z) => of[idxXyz(x, y, z, width, length)] !== SHOWN || hidden(x, y, z));
-    const part = (skip: VoxelHidden, grid: LightGrid) => geometryFromArrays(buildSchematicMesh(width, height, length, blocks, palette, assets, skip, stands, grid), origin);
-    const materials = display.material as THREE.MeshBasicMaterial[];
+    const grid = spreadLight(width, height, length, blocks, palette, assets, (x, y, z) => next[at(x, y, z)] !== SHOWN || hidden(x, y, z));
+    const build = (skip: VoxelHidden, light: LightGrid, apart = false) => buildSchematicMesh(width, height, length, blocks, palette, assets, skip, stands, light, apart);
+    const like = display.material as THREE.MeshBasicMaterial[];
 
     const wasMoving = moving !== null;
     dropMoving();
-    dropParts();
-    const grid = lightOf(next);
-    display.geometry.dispose();
     const settle = () => {
+      dropParts();
       display.geometry.dispose();
-      display.geometry = part((x, y, z) => next[idxXyz(x, y, z, width, length)] !== SHOWN || hidden(x, y, z), grid);
+      display.geometry = geometryFromArrays(build((x, y, z) => next[at(x, y, z)] !== SHOWN || hidden(x, y, z), grid), origin);
       loaded.grid = grid;
       lightGround(loaded);
+      addParts();
     };
 
-    // What goes or comes back: it rises off the floor below, or settles on it.
     let [goes, comes] = [false, false];
     for (let cell = 0; cell < next.length && !(goes && comes); cell++) {
       if (next[cell] === LIFTED && before[cell] !== LIFTED) goes = true;
       if (next[cell] !== LIFTED && before[cell] === LIFTED) comes = true;
     }
-    if ((goes || comes) && !wasMoving && !quiet && !reducedMotion()) {
-      const [upper, lower] = goes ? [before, next] : [next, before];
-      const at = (of: Uint16Array, x: number, y: number, z: number) => of[idxXyz(x, y, z, width, length)] === LIFTED;
-      const mesh = new THREE.Mesh(
-        part((x, y, z) => !(at(lower, x, y, z) && !at(upper, x, y, z)) || hidden(x, y, z), goes ? lightOf(before) : grid),
-        materials.map((each) => gameLit(new THREE.MeshBasicMaterial({ map: each.map, vertexColors: true, transparent: true, alphaTest: 0.02, depthWrite: each.depthWrite }))),
-      );
-      mesh.renderOrder = 5;
-      moving = { mesh, from: performance.now(), rise: goes, done: () => (goes ? undefined : (settle(), addParts())) };
-      group.add(mesh);
-      // Until the upper part has settled, the floor under it is all there is.
-      display.geometry = part((x, y, z) => (goes ? next : before)[idxXyz(x, y, z, width, length)] === LIFTED || (goes && next[idxXyz(x, y, z, width, length)] !== SHOWN) || hidden(x, y, z), goes ? grid : lightOf(before));
-      loaded.grid = grid;
-      lightGround(loaded);
-      if (goes) addParts();
-    } else {
+    const still = wasMoving || quiet || reducedMotion() || (!goes && !comes);
+    look();
+    /** What can be seen of a floor once its walls have made way. */
+    const seen = (of: Uint16Array, from: number, cell: number) => of[cell] !== LIFTED && (of[cell] & from) === 0;
+    entering = !still && goes;
+    if (still) settle();
+    else if (goes) {
+      const mesh = piece(build((x, y, z) => !(next[at(x, y, z)] === LIFTED && seen(before, wasFacing, at(x, y, z))) || hidden(x, y, z), loaded.grid, true), origin, like, UPPER.height);
       settle();
-      addParts();
+      group.add(mesh);
+      moving = { mesh, up: 1, goes, done: () => undefined };
+    } else {
+      // All that is there stays until the upper part has landed on it.
+      const mesh = piece(build((x, y, z) => !(before[at(x, y, z)] === LIFTED && seen(next, plan ? facing : 0, at(x, y, z))) || hidden(x, y, z), grid, true), origin, like, UPPER.height);
+      for (const each of names) each.visible = false;
+      moving = { mesh, up: 0, goes, done: () => (settle(), landed()) };
+      for (const each of mesh.material as THREE.Material[]) landingOf(each).x = 0;
+      group.add(mesh);
     }
 
     function addParts(): void {
       if (!plan) return;
       const { base } = plan;
-      const floorAt = base - origin.min[1];
-      look();
-      const kinds = new Set(next);
-      for (const bits of kinds) {
+      for (const bits of new Set(next)) {
         if (bits === SHOWN || bits === LIFTED) continue;
-        const geometry = part((x, y, z) => next[idxXyz(x, y, z, width, length)] !== bits || hidden(x, y, z), grid);
-        if (!geometry.getAttribute("position").count) continue;
-        const mesh = new THREE.Mesh(geometry, display.material);
+        const built = build((x, y, z) => next[at(x, y, z)] !== bits || hidden(x, y, z), grid, true);
+        if (!built.positions.length) continue;
+        const mesh = piece(built, origin, like, WALL.height);
         mesh.castShadow = true;
-        addWall(mesh, bits, floorAt + 1);
+        addWall(mesh, bits, mesh.material as THREE.Material[]);
       }
       addOpenings(plan.openings, base, origin);
-      addGhost(next, hidden, loaded, assets);
       if (flat) addPlan(plan, loaded);
+      else addUpper(loaded);
       syncResolution();
     }
     quiet = false;
@@ -285,9 +356,9 @@ export function createInsideView(scene: THREE.Scene, renderer: THREE.WebGLRender
     run();
   }
 
-  /** Walls start as they should stand, except when they come into view with the whole house around them: those sink. */
-  function addWall(mesh: THREE.Object3D, bits: number, pivot: number): void {
-    const wall = { bits, mesh, pivot, up: stood.get(bits) ?? (moving?.rise || !sunk(bits) ? 1 : 0) };
+  /** Walls start as they should stand, except when the roof has just come off them: then they are up, and go. */
+  function addWall(mesh: THREE.Object3D, bits: number, materials: THREE.Material[] | null = null): void {
+    const wall = { bits, mesh, materials, up: stood.get(bits) ?? (entering || !sunk(bits) ? 1 : 0) };
     stand(wall);
     walls.push(wall);
     group.add(mesh);
@@ -311,7 +382,9 @@ export function createInsideView(scene: THREE.Scene, renderer: THREE.WebGLRender
       frame.renderOrder = 8;
       each.add(frame, pane(corners, FRAME[kind], [0.16, 0.16, 0.16, 0.16]));
       const side = SIDES.findIndex(([dx, dz]) => (along === "z" ? dx === out : dz === out));
-      addWall(each, (1 << side) | PLAN_ONLY, (kind === "door" ? base + 0.05 : base + 1.03) - origin.min[1]);
+      addWall(each, (1 << side) | PLAN_ONLY);
+      // On a plan these lie in the walls.
+      if (flat) continue;
       // Light on the floor, or for a door the way in: these stay when the wall is down.
       const reach = kind === "door" ? 1.6 : 2.6;
       const spill = kind === "door" ? 0 : 0.35;
@@ -340,33 +413,32 @@ export function createInsideView(scene: THREE.Scene, renderer: THREE.WebGLRender
     return mesh;
   }
 
-  /** The outline of what was lifted off, at a few heights, like the lines of a map. */
-  function addGhost(of: Uint16Array, hidden: VoxelHidden, loaded: LoadedSchematic, assets: McAssets): void {
-    if (flat) return;
-    const { width, height, length, blocks, palette } = loaded.volume;
-    const empty = new Set(assets.empty);
-    const drawn = palette.map((state) => !empty.has(state) && !empty.has(state.split("[", 1)[0]));
-    const from = plan!.top;
-    const edges: number[] = [];
-    for (let y = from; y < height; y += Math.max(3, Math.ceil((height - from) / GHOST_LINES))) {
-      const filled = new Uint8Array(width * length);
-      for (let z = 0; z < length; z++) for (let x = 0; x < width; x++) {
-        const at = idxXyz(x, y, z, width, length);
-        if (of[at] === LIFTED && drawn[blocks[at]] && !hidden(x, y, z)) filled[z * width + x] = 1;
-      }
-      edges.push(...outlineOf(withoutHoles(filled, width, length), width, length, y));
-    }
-    if (!edges.length) return;
+  /** The floors above, each by its name, with an outline for when it is pointed at. */
+  function addUpper(loaded: LoadedSchematic): void {
+    const { width, length } = loaded.volume;
     const { center, min } = loaded.mesh;
-    const shift = [center[0], min[1], center[2]];
-    const lines = new LineSegments2(new LineSegmentsGeometry().setPositions(edges.map((n, i) => n - shift[i % 3])), ghostLines);
-    lines.frustumCulled = false;
-    lines.renderOrder = 9;
-    group.add(lines);
+    for (const { plan: floor, name, at } of upper) {
+      const marks = withoutHoles(floor.room.map((room, cell) => room | floor.wall[cell]), width, length);
+      const edges = outlineOf(marks, width, length, floor.base);
+      if (!edges.length) continue;
+      const lines = new LineSegments2(new LineSegmentsGeometry().setPositions(edges.map((n, i) => n - [center[0], min[1], center[2]][i % 3])), upperLines);
+      lines.frustumCulled = false;
+      lines.renderOrder = 9;
+      lines.visible = false;
+      outlines.set(at, lines);
+      group.add(lines);
+      const label = textLabel(/^\d+$/.test(name) ? `Floor ${name}` : name, "floor");
+      label.scale.set(3.6, 0.9, 1);
+      const corner = marks.lastIndexOf(1);
+      label.position.set((corner % width) + 1 - center[0], floor.base + 0.4 - min[1], Math.floor(corner / width) + 1 - center[2]);
+      label.userData.floor = at;
+      names.push(label);
+      group.add(label);
+    }
   }
 
-  /** On a plan the walls are cut through and filled in, and each room says its size. */
-  function addPlan({ base, wall, rooms }: FloorPlan, loaded: LoadedSchematic): void {
+  /** On a plan the walls are cut through and filled in, with windows and doors in them, and each clear stretch of floor says its size. */
+  function addPlan({ base, wall, openings, spaces }: FloorPlan, loaded: LoadedSchematic): void {
     const { width, length } = loaded.volume;
     const { center, min } = loaded.mesh;
     const points: number[] = [];
@@ -387,44 +459,99 @@ export function createInsideView(scene: THREE.Scene, renderer: THREE.WebGLRender
       lines.renderOrder = 8;
       group.add(lines);
     }
-    for (const room of rooms) {
-      if (Math.min(room.width, room.length) < 3) continue;
-      const label = sizeLabel(`${room.width} × ${room.length}`);
-      const scale = Math.min(3.4, room.width * 0.85, room.length * 1.4);
-      label.scale.set(scale, scale / 4, 1);
-      label.position.set(room.x + room.width / 2 - center[0], base + 2 - min[1], room.z + room.length / 2 - center[2]);
-      group.add(label);
+    const flatPiece = (x0: number, z0: number, x1: number, z1: number, height: number, color: number, opacity: number, order: number) => {
+      const geometry = new THREE.PlaneGeometry(x1 - x0, z1 - z0).rotateX(-Math.PI / 2);
+      const mesh = new THREE.Mesh(geometry, flatFill(color, opacity));
+      mesh.position.set((x0 + x1) / 2 - center[0], base + height - min[1], (z0 + z1) / 2 - center[2]);
+      mesh.renderOrder = order;
+      group.add(mesh);
+    };
+    for (const { kind, along, across, from, to } of openings) {
+      const box = (inset: number): [number, number, number, number] => (along === "x" ? [from, across + inset, to + 1, across + 1 - inset] : [across + inset, from, across + 1 - inset, to + 1]);
+      flatPiece(...box(0), 1.05, kind === "window" ? 0xeaf6ff : CAP, 1, 5);
+      flatPiece(...box(kind === "window" ? 0.3 : 0.12), 1.06, FRAME[kind], 1, 6);
     }
+    spaces.forEach(({ x, z, width: wide, length: long }, i) => {
+      const color = SPACE_COLORS[i % SPACE_COLORS.length];
+      flatPiece(x + 0.08, z + 0.08, x + wide - 0.08, z + long - 0.08, 1.03, color, 0.2, 3);
+      const [x0, z0, x1, z1] = [x + 0.08, z + 0.08, x + wide - 0.08, z + long - 0.08];
+      const y = base + 1.04;
+      const border = [[x0, z0, x1, z0], [x1, z0, x1, z1], [x1, z1, x0, z1], [x0, z1, x0, z0]].flatMap(([a, b, c, d]) => [a - center[0], y - min[1], b - center[2], c - center[0], y - min[1], d - center[2]]);
+      const lines = new LineSegments2(new LineSegmentsGeometry().setPositions(border), spaceLines[i % SPACE_COLORS.length]);
+      lines.frustumCulled = false;
+      lines.renderOrder = 7;
+      group.add(lines);
+      const label = textLabel(`${wide} × ${long}`, "size");
+      sizes.push({ label, across: wide, down: long });
+      const scale = Math.min(3.4, Math.max(1.9, Math.min(wide * 0.9, long * 1.6)));
+      label.scale.set(scale, scale / 4, 1);
+      label.position.set(x + wide / 2 - center[0], base + 2 - min[1], z + long / 2 - center[2]);
+      group.add(label);
+    });
+  }
+
+  const fills = new Map<string, THREE.MeshBasicMaterial>();
+  function flatFill(color: number, opacity: number): THREE.MeshBasicMaterial {
+    const key = `${color} ${opacity}`;
+    let fill = fills.get(key);
+    if (!fill) fills.set(key, (fill = new THREE.MeshBasicMaterial({ color, opacity, transparent: true, toneMapped: false, depthTest: false, depthWrite: false })));
+    return fill;
   }
 
   const labels = new Map<string, THREE.SpriteMaterial>();
-  function sizeLabel(text: string): THREE.Sprite {
-    let material = labels.get(text);
+  function labelOf(text: string, kind: "size" | "floor"): THREE.SpriteMaterial {
+    const key = `${kind} ${text}`;
+    let material = labels.get(key);
     if (!material) {
       const canvas = document.createElement("canvas");
       canvas.width = 512;
       canvas.height = 128;
       const g = canvas.getContext("2d")!;
-      g.fillStyle = "rgba(20,26,48,0.82)";
+      let px = 76;
+      do g.font = `600 ${px}px system-ui, sans-serif`;
+      while (g.measureText(text).width > 420 && (px -= 6) > 20);
+      const wide = Math.min(500, g.measureText(text).width + 84);
+      g.fillStyle = "rgba(20,26,48,0.88)";
       g.beginPath();
-      g.roundRect(56, 8, 400, 112, 56);
+      g.roundRect(256 - wide / 2, 8, wide, 112, 56);
       g.fill();
-      g.font = "600 76px system-ui, sans-serif";
+      if (kind === "floor") {
+        g.strokeStyle = "#f2d489";
+        g.lineWidth = 5;
+        g.stroke();
+      }
       g.textAlign = "center";
       g.textBaseline = "middle";
-      g.fillStyle = "#fff";
+      g.fillStyle = kind === "floor" ? "#f2d489" : "#fff";
       g.fillText(text, 256, 68);
       material = new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(canvas), transparent: true, depthTest: false, depthWrite: false, toneMapped: false });
-      labels.set(text, material);
+      labels.set(key, material);
     }
-    const sprite = new THREE.Sprite(material);
+    return material;
+  }
+
+  function textLabel(text: string, kind: "size" | "floor"): THREE.Sprite {
+    const sprite = new THREE.Sprite(labelOf(text, kind));
     sprite.renderOrder = 12;
     return sprite;
   }
 
   return {
     active: () => plan !== null,
-    set(next, onPlan) {
+    point(floor) {
+      let changed = false;
+      outlines.forEach((lines, at) => {
+        changed ||= lines.visible !== (at === floor);
+        lines.visible = at === floor;
+      });
+      if (changed) redraw();
+    },
+    floorAt(ray) {
+      const hit = moving ? undefined : ray.intersectObjects(names, false)[0];
+      return hit ? (hit.object.userData.floor as number) : null;
+    },
+    set(next, onPlan, above = []) {
+      upper = above;
       plan = next;
       flat = onPlan && next !== null;
     },

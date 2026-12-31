@@ -43,11 +43,29 @@ const LIGHTMAP = /* glsl */ `
   }
 `;
 
+/**
+ * Blocks landing one by one: `drop` is the middle of a corner's block, and how late that block comes, 0 to 1. `landing`
+ * is how far along all of it is, and how high blocks come from. A build without `drop` stands as it is.
+ */
+const LANDING = /* glsl */ `
+  attribute vec4 drop;
+  uniform vec2 landing;
+  vec3 landed(vec3 at) {
+    float part = landing.x >= 1.0 ? 1.0 : clamp((landing.x - 0.6 * drop.w) / 0.4, 0.0, 1.0);
+    return mix(drop.xyz, at, smoothstep(0.0, 0.3, part)) + vec3(0.0, landing.y * (1.0 - part * part), 0.0);
+  }
+`;
+
 /** Draw blocks lit by their "light" attribute, with texture, tint, shade and light multiplied as sRGB values. */
 export function gameLit(material: THREE.MeshBasicMaterial): THREE.MeshBasicMaterial {
   material.userData.lit = true;
+  const landing = { value: new THREE.Vector2(1, 0) };
+  material.userData.landing = landing;
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, lightUniforms);
+    Object.assign(shader.uniforms, lightUniforms, { landing });
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", `#include <common>\n${LANDING}`)
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\ntransformed = landed(transformed);");
     if (pretty) return prettyBlocks(shader);
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", `#include <common>\nattribute vec2 light;\n${LIGHTMAP}`)

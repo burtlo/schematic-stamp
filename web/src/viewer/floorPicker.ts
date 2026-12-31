@@ -13,6 +13,8 @@ export type FloorPicker = {
   /** Look inside, or at the whole house again. */
   toggle: () => void;
   step: (by: 1 | -1) => void;
+  /** Go to a floor by its number. */
+  goTo: (floor: number) => void;
   togglePlan: () => void;
   /** The floor looked at, or null. */
   at: () => number | null;
@@ -52,7 +54,7 @@ export function addFloor(floors: Floor[], at: number, height: number): Floor[] |
   return [...floors.slice(0, at + 1), { base, name: String(n) }, ...floors.slice(at + 1)];
 }
 
-export function mountFloorPicker(after: HTMLElement, look: (floors: Floor[], at: number | null, plan: boolean) => void): FloorPicker {
+export function mountFloorPicker(after: HTMLElement, look: (floors: Floor[], at: number | null, plan: boolean) => void, point: (floor: number | null) => void): FloorPicker {
   const root = document.createElement("section");
   root.id = "floor-picker";
   root.hidden = true;
@@ -82,6 +84,7 @@ export function mountFloorPicker(after: HTMLElement, look: (floors: Floor[], at:
           <button type="button" data-role="remove" ${floors.length > 1 ? "" : "disabled"}>Remove</button>
           <button type="button" data-role="reset" ${readFixed()[house!.key] ? "" : "disabled"}>As found</button>
         </div>` : ""}
+        ${plan ? `<p class="floor-key"><i class="key-window"></i>Window<i class="key-door"></i>Door<i class="key-space"></i>Clear floor, in blocks</p>` : ""}
         <div class="floor-row">
           <button type="button" data-role="leave" title="See the whole house again (U)">${icon("house", 18)}<span>Whole house</span></button>
           <span class="floor-list" role="group" aria-label="Floor">${floors.map(({ name }, i) => `<button type="button" data-role="floor-${i}" data-floor="${i}" aria-pressed="${i === at}" title="${/^\d+$/.test(name) ? `Floor ${esc(name)}` : esc(name)} (Page Up and Page Down)">${esc(name)}</button>`).join("")}</span>
@@ -139,6 +142,11 @@ export function mountFloorPicker(after: HTMLElement, look: (floors: Floor[], at:
     else if (role === "remove") fix(floors.filter((_, i) => i !== at), Math.max(0, at - 1));
     else if (role === "reset") fix(null, at);
   });
+  root.addEventListener("pointerover", (event) => {
+    const floor = (event.target as HTMLElement).closest<HTMLElement>("[data-floor]")?.dataset.floor;
+    point(floor === undefined ? null : Number(floor));
+  });
+  root.addEventListener("pointerleave", () => point(null));
   root.addEventListener("change", (event) => {
     const input = event.target as HTMLInputElement;
     if (input.dataset.role !== "name" || at === null) return;
@@ -161,6 +169,7 @@ export function mountFloorPicker(after: HTMLElement, look: (floors: Floor[], at:
       else paint();
     },
     toggle: () => (at === null ? floors.length && start() : go(null)),
+    goTo: (floor) => go(floor),
     step: (by) => at !== null && go(at + by),
     togglePlan: () => at !== null && go(at, !plan),
     at: () => at,
