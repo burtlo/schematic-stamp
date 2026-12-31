@@ -26,7 +26,7 @@ npm run stamp -- fetch          # what to download; `fetch <id>` or `fetch --all
 npm run stamp -- import         # import/<source>/ -> library/
 npm run stamp -- generate       # our own circuits (optional)
 npm run stamp -- build          # previews, thumbnails, catalog, web assets
-npm run dev                     # http://localhost:5174
+npm run dev                     # http://localhost:5174, or viewer.port in stamp.config.json
 ```
 
 ### After pulling an update

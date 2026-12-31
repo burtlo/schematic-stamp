@@ -1,7 +1,10 @@
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { defineConfig, devices } from "@playwright/test";
+import { bookLabel } from "./bookLabel.server";
 
-/** Another port tests this copy of the viewer while a different one has 5174. */
-const port = Number(process.env.STAMP_PORT ?? 5174);
+/** The port of this folder's own book, so that its tests never run against another one. */
+const port = Number(process.env.STAMP_PORT ?? bookLabel(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")).port ?? 5174);
 
 /** Browser tests for the stamp book. They need a built library: npm run stamp -- build. */
 export default defineConfig({

@@ -27,3 +27,17 @@ An import builds previews and thumbnails for its category only (just the stale o
 The inbox watcher uses the `watchdog` package to sleep until the system reports a change; it reads the whole inbox once at start. Without `watchdog` it reads the inbox every 5 seconds, which is fine for a small inbox but not for a large folder. Open pages show **Open new stamp** when the catalog changes; nothing in the browser polls.
 
 The tools run with the Python in `STAMP_PYTHON`, `"python"` in `stamp.config.json`, or `.venv`. Imported stamps live in `library/` and the inbox in `import/`; Git ignores both.
+
+## Two books side by side
+
+A clone of your own and one that is being worked on look alike, so give each folder a name and a port in its `stamp.config.json`:
+
+```json
+"viewer": { "name": "Private", "port": 5179, "color": "#e8b64c" }
+```
+
+The name shows along the top edge of the page and first in the browser tab, and the tab's icon has the color. `npm run dev` and the browser tests use the port. When it is taken, the viewer stops and says so; it never moves to another one. Git ignores the file, so every folder keeps its own. Restart the viewer after a change.
+
+A Git worktree with no name of its own is called "Work copy" and its folder.
+
+Before starting or testing a viewer, read the port in that folder's `stamp.config.json` and use no other folder's. Collections and other choices are kept by the browser for each port, so a book that changes its port starts without them.
