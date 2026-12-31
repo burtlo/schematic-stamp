@@ -1647,6 +1647,8 @@ test("description and setup notes: one line and more, typed over in place, and n
   await page.keyboard.type("Wait a second");
   await expect(save).toBeInViewport({ ratio: 1 });
   await save.click();
+  // The step already reads so while it is being saved; the check goes once it is.
+  await expect(save).toHaveCount(0);
   await expect(steps).toHaveText(["Fill the hopper with paper", "Flip the lever", "Wait a second"]);
   await steps.nth(1).focus();
   await page.keyboard.press("Enter");
@@ -1658,6 +1660,65 @@ test("description and setup notes: one line and more, typed over in place, and n
   await page.keyboard.press("Escape");
   await expect(steps).toHaveCount(2);
   expect(errors.filter((message) => !message.startsWith("Failed to load resource"))).toEqual([]);
+});
+
+test("moving on while a text is being saved: the place moved to stays, and a step opened then opens", async ({ page }) => {
+  await page.route(`**/${andGate.id}/stamp.json`, (route) => route.fulfill({ json: { id: andGate.id, description: "A gate.", setup: ["One", "Two", "Three"] } }));
+  // Each save waits here until it is let go.
+  let finish = () => {};
+  const values: unknown[] = [];
+  await page.route("**/import/describe", async (route) => {
+    const { value } = route.request().postDataJSON();
+    values.push(value);
+    await new Promise<void>((done) => (finish = done));
+    await route.fulfill({ json: { value, summary: "A gate." } });
+  });
+  await openLoaded(page, `/#/redstone/${andGate.id}`);
+  const saving = page.locator('[aria-busy="true"]');
+  const save = page.locator(".type-save");
+
+  const search = page.locator("#hud-search");
+  await page.locator(".about-words").click();
+  await page.keyboard.type("x");
+  await page.keyboard.press("Control+Enter");
+  await expect(saving).toHaveCount(1);
+  await search.focus();
+  finish();
+  await expect(save).toHaveCount(0);
+  await expect(search).toBeFocused();
+
+  await page.locator('[data-list="settings"]').click();
+  const steps = page.locator("#hud-settings-list [data-step]");
+  await expect(steps).toHaveText(["One", "Two", "Three"]);
+  // Focus on another step stays on that step, though the list is drawn again.
+  await steps.nth(2).click();
+  await page.keyboard.type("!");
+  await page.keyboard.press("Enter");
+  await expect(saving).toHaveCount(1);
+  await steps.nth(1).focus();
+  finish();
+  await expect(save).toHaveCount(0);
+  await expect(steps.nth(1)).toBeFocused();
+
+  // Taking out the first moves the rest up; the one clicked meanwhile is the one that opens.
+  await steps.nth(0).focus();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Delete");
+  await page.keyboard.press("Enter");
+  await expect(saving).toHaveCount(1);
+  await steps.nth(1).click();
+  finish();
+  await expect(steps).toHaveCount(2);
+  await expect(steps.nth(0)).toHaveAttribute("contenteditable");
+  await expect(steps.nth(0)).toBeFocused();
+  await page.keyboard.press("Control+a");
+  await page.keyboard.type("Second");
+  await page.keyboard.press("Enter");
+  await expect(saving).toHaveCount(1);
+  finish();
+  await expect(save).toHaveCount(0);
+  await expect(steps.nth(0)).toHaveText("Second");
+  expect((values.at(-1) as string[]).length).toBe(2);
 });
 
 test("back and forward: buttons, keys and the browser's own go through the stamps opened", async ({ page }) => {

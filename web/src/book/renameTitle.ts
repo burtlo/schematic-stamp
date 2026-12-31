@@ -49,11 +49,11 @@ export function mountRenameTitle(heading: HTMLElement, buttons: HTMLElement, sav
         if (shown.id === id) shown = { id, name: next };
       },
       place: (choice, problem) => buttons.after(choice, problem),
-      done: (saved) => {
+      done: (saved, here) => {
         typing = null;
         buttons.classList.remove("away");
         paint();
-        settle(text, saved);
+        if (here) settle(text, saved);
       },
     });
   }

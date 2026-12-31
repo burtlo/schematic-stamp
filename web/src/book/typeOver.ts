@@ -15,8 +15,11 @@ export type TypeOver = {
   save: (text: string) => Promise<void>;
   /** Puts the check and the X, and the line for what went wrong, where they cover none of the text. */
   place: (choice: HTMLElement, problem: HTMLElement) => void;
-  /** Typing is over: saved, or given up. The place for the text draws itself again. */
-  done: (saved: boolean) => void;
+  /**
+   * Typing is over: saved, or given up. The place for the text draws itself again.
+   * `here` is false when the focus moved elsewhere while it was being saved; it is not to be taken back then.
+   */
+  done: (saved: boolean, here: boolean) => void;
 };
 
 export type Typing = { cancel: () => void };
@@ -72,12 +75,14 @@ export function typeOver(text: HTMLElement, at: StartedAt, options: TypeOver): T
     if (over) return;
     over = true;
     listening.abort();
+    const focused = document.activeElement;
+    const here = !focused || focused === document.body || text.contains(focused) || choice.contains(focused);
     choice.remove();
     problem.remove();
     for (const name of ["contenteditable", "aria-busy", "aria-label"]) text.removeAttribute(name);
     text.setAttribute("role", "button");
     text.scrollTop = 0;
-    options.done(saved);
+    options.done(saved, here);
   }
 
   async function submit(): Promise<void> {
