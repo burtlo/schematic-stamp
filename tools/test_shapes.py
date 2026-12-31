@@ -11,7 +11,7 @@ import nbtlib
 import numpy as np
 
 from litematic_to_schem import build_schem
-from shapes import group, outline, shape_with
+from shapes import almost, group, outline, packed, shape_with, shapes
 from shopping_list import add_saved_stamp, replace_json
 from slim_games import extras, move
 
@@ -46,6 +46,67 @@ class ShapeTests(unittest.TestCase):
             ("houses", "alone"): ["y", True], ("rings", "r1"): ["x", True],
             ("rings", "r--a"): ["z", False], ("rings", "r--b"): ["z", False], ("houses", "none"): None,
         }), {"h1": "h1", "h2": "h1", "h1--birch": "h1"})
+
+    def build(self, category: str, stamp_id: str, cells: np.ndarray, blocks: list[str], **info) -> Path:
+        folder = self.root / "library" / category / stamp_id
+        folder.mkdir(parents=True)
+        build_schem(cells, ["minecraft:air", *blocks], nbtlib.List[nbtlib.Compound]([]), data_version=4556,
+                    name="t", author="", created_by="test").save(folder / "schematic.schem", gzipped=True)
+        (folder / "stamp.json").write_text(json.dumps({"id": stamp_id, **info}), encoding="utf-8")
+        return folder
+
+    def test_stamps_named_after_their_plot_are_a_pack_wherever_they_stand_in_it(self) -> None:
+        here, there = np.zeros((4, 6, 6), dtype=np.int64), np.zeros((4, 6, 6), dtype=np.int64)
+        here[:2, 1:3, 1:4], there[:2, 3:5, 2:5] = 1, 1
+        oak = outline(self.build("chests", "chests-mild-pebble-x296-z44", here, ["minecraft:oak_planks"]))
+        birch = outline(self.build("chests", "chests-fuzzy-pebble-x296-z86", there, ["minecraft:birch_planks"]))
+        self.assertEqual(oak, birch)
+        self.assertTrue(oak[1])
+        self.assertIsNone(outline(self.build("rings", "ring-one", here, ["minecraft:oak_planks"])))
+        here[:] = 0
+        here[0, 0, :2] = 1
+        self.assertIsNone(outline(self.build("others", "a-x1-z1", here, ["minecraft:poppy"])))
+
+    def test_loads_with_other_cargo_stay_apart(self) -> None:
+        cells = np.ones((2, 3, 3), dtype=np.int64)
+        cells[1] = 2
+        one, wood, cargo = (outline(self.build("loads", f"loads-a-x1-z{i}", cells, blocks)) for i, blocks in enumerate((
+            ["minecraft:oak_planks", "minecraft:pumpkin"], ["minecraft:birch_planks", "minecraft:pumpkin"],
+            ["minecraft:oak_planks", "minecraft:diamond_ore"])))
+        self.assertEqual(one, wood)
+        self.assertNotEqual(one, cargo)
+
+    def test_vines_do_not_make_a_house_another_build(self) -> None:
+        bare = np.zeros((4, 6, 6), dtype=np.int64)
+        bare[:, 1:5, 1:5] = 1
+        grown = bare.copy()
+        grown[2, 0, 2:4] = 2
+        blocks = ["minecraft:stone", "minecraft:vine"]
+        self.assertEqual(outline(self.build("some_houses", "h1", bare, blocks, variant=1)),
+                         outline(self.build("some_houses", "h2", grown, blocks, variant=2)))
+        self.assertNotEqual(outline(self.build("boats", "b-x1-z1", bare, blocks)), outline(self.build("boats", "b-x1-z2", grown, blocks)))
+
+    def test_a_block_of_difference_joins_the_first_build_and_never_adds_up(self) -> None:
+        whole = np.ones((10, 10, 10), dtype=np.int64)
+        builds = {}
+        for name, gone in (("a", 0), ("b", 2), ("c", 4), ("d", 40)):
+            cells = whole.copy()
+            cells[5, 5, 1:1 + min(gone, 8)] = 0
+            if gone > 8:
+                cells[5, 1:5, 1:9] = 0
+            builds[name] = packed(self.build("chests", f"{name}-x1-z1", cells, ["minecraft:stone"]))
+        self.assertEqual(almost(builds, (0.99, 2)), {"b": "a"})
+        self.assertEqual(almost(builds, (0.9, 20)), {"b": "a", "c": "a"})
+
+    def test_the_catalog_gets_one_group_for_builds_almost_alike(self) -> None:
+        cells = np.ones((10, 10, 10), dtype=np.int64)
+        self.build("chests", "c-x1-z1", cells, ["minecraft:stone"])
+        cells[9, 9, 9] = 0
+        self.build("chests", "d-x1-z2", cells, ["minecraft:dirt"])
+        records = [{"category": "chests", "id": i} for i in ("c-x1-z1", "d-x1-z2")]
+        with mock.patch("stamp_cache.CACHE_DIR", self.root / "cache"):
+            for _ in range(2):
+                self.assertEqual(shapes(self.root / "library", records), {"c-x1-z1": "c-x1-z1", "d-x1-z2": "c-x1-z1"})
 
     def test_a_saved_palette_joins_the_catalog_beside_its_build(self) -> None:
         planks = ["minecraft:oak_planks", "minecraft:stone"]
