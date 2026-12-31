@@ -3296,7 +3296,12 @@ test("lists the rooms on a plan, by name, and picks one there or in the list", a
   await expect(page.locator(".room-facts")).toContainText("Headroom");
 
   // Letters that are shortcuts elsewhere are letters in a name.
-  const name = page.getByLabel("Name", { exact: true });
+  const name = page.getByLabel("Name of this room");
+  await name.click();
+  await page.keyboard.type("Oops");
+  await page.keyboard.press("Escape");
+  await expect(rows.first()).toContainText("Room 1");
+  await expect(name).toHaveValue("");
   await name.click();
   await page.keyboard.type("Study");
   await page.keyboard.press("Enter");

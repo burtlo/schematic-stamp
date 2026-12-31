@@ -34,7 +34,7 @@ export function mountRoomsPanel(root: HTMLElement, iconHtml: (id: string) => str
     <ol class="room-list" role="radiogroup" aria-label="Rooms on this floor"></ol>
     <p class="meta room-none" hidden>No rooms found here. If the floor is at the wrong height, move it with the pencil under the house.</p>
     <section class="room-about" aria-label="Chosen room">
-      <label class="room-name"><span>Name</span><input type="text" maxlength="24" list="room-names" autocomplete="off" spellcheck="false"></label>
+      <label class="room-name"><span>Name</span><input type="text" aria-label="Name of this room" maxlength="24" list="room-names" autocomplete="off" spellcheck="false"></label>
       <datalist id="room-names">${NAMES.map((name) => `<option value="${name}"></option>`).join("")}</datalist>
       <dl class="room-facts"></dl>
       <h3>In it now</h3>
@@ -85,6 +85,13 @@ export function mountRoomsPanel(root: HTMLElement, iconHtml: (id: string) => str
   list.addEventListener("pointerover", (event) => actions.point(roomOf(event.target)));
   list.addEventListener("pointerleave", () => actions.point(null));
   input.addEventListener("change", () => info && actions.name(info.selected, input.value));
+  // Done with the name, so the next key is a shortcut again.
+  input.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" && event.key !== "Escape") return;
+    event.stopPropagation();
+    if (event.key === "Escape") paint();
+    input.blur();
+  });
   more.addEventListener("click", () => {
     all = !all;
     paint();
