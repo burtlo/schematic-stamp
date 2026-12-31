@@ -93,6 +93,8 @@ loom {
             vmArg "-Dredstonebench.library=${project.findProperty('benchLibrary') ?: file('../library/redstone')}"
             vmArg "-Dredstonebench.report=${project.findProperty('benchReport') ?: "${projectDir}/redstone-bench/report.json"}"
             if (project.hasProperty('benchManifest')) vmArg "-Dredstonebench.manifest=${project.property('benchManifest')}"
+            if (project.hasProperty('benchSteps')) vmArg "-Dredstonebench.steps=${project.property('benchSteps')}"
+            if (project.hasProperty('benchAnimalSeconds')) vmArg "-Dredstonebench.animalSeconds=${project.property('benchAnimalSeconds')}"
             if (project.hasProperty('benchOnly')) vmArg "-Dredstonebench.only=${project.property('benchOnly')}"
             if (project.hasProperty('benchWires')) vmArg "-Dredstonebench.wires=${project.property('benchWires')}"
         }

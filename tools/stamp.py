@@ -42,6 +42,13 @@ def circuit_tests():
     return module
 
 
+def step_tests():
+    """The build step tests, loaded only when a command needs them."""
+    import step_tests as module
+
+    return module
+
+
 def run(script: str, *args: object, cwd: Path = REPO) -> bool:
     """Run a tool script with this interpreter; True when it succeeds."""
     command = [sys.executable, str(TOOLS / script), *[str(a) for a in args]]
@@ -352,6 +359,10 @@ def main() -> int:
     p.add_argument("paths", nargs="*", help="schematics, .circuit.json files, stamp folders or folders (default: library/redstone)")
     p.add_argument("--wires", action="store_true", help="also run the wire scenarios")
     p.set_defaults(func=lambda a: circuit_tests().cmd_test(a.paths, a.wires))
+    p = sub.add_parser("steps", help="play builds made in steps through in a headless Minecraft server")
+    p.add_argument("paths", nargs="*", help="layout files, stamp folders or folders of either (default: examples/steps)")
+    p.add_argument("--wait", type=int, default=0, help="seconds to watch that animals in a finished build stay put")
+    p.set_defaults(func=lambda a: step_tests().cmd_steps(a.paths, a.wait))
     p = sub.add_parser("circuit", help="write circuit test files")
     circuit = p.add_subparsers(dest="action", required=True)
     q = circuit.add_parser("new", help="a starter test file beside a schematic, ports found from its blocks")

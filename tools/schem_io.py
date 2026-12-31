@@ -20,6 +20,7 @@ from typing import NotRequired, TypedDict
 import nbtlib
 
 import stamp_config
+from armor_stand import CART, FRAMES, Stand, on_slope, read_stands, stand_items
 
 CATALOGS = (
     "barrels",
@@ -193,7 +194,7 @@ def idx_xyz(x: int, y: int, z: int, w: int, l: int) -> int:
     return x + z * w + y * w * l
 
 
-FRAME_ENTITIES = frozenset({"minecraft:item_frame", "minecraft:glow_item_frame"})
+FRAME_ENTITIES = frozenset(FRAMES)
 FRAME_FACINGS = ("down", "up", "north", "south", "west", "east")
 
 
@@ -214,29 +215,73 @@ def frame_states(root: nbtlib.Compound) -> list[tuple[int, int, int, str]]:
         item = data.get("Item")
         if item and "id" in item:
             props.append("item=" + str(item["id"]).removeprefix("minecraft:"))
+        if turn := int(data.get("ItemRotation", 0)) % 8:
+            props.append(f"turn={turn}")
         out.append((x, y, z, f"{entity_id}[{','.join(props)}]"))
     return out
 
 
+def banner_states(root: nbtlib.Compound) -> list[tuple[int, int, int, str]]:
+    """What each banner with patterns adds to its state for drawing it: `patterns=stripe_left:black+border:white`."""
+    out = []
+    for entity in root.get("BlockEntities", []):
+        data = entity.get("Data", entity)
+        found = data.get("patterns")
+        if not found or not str(entity.get("Id", data.get("id", ""))).endswith("banner"):
+            continue
+        rows = [f"{str(row['pattern']).removeprefix('minecraft:')}:{row['color']}" for row in found if isinstance(row.get("pattern"), nbtlib.String)]
+        if rows:
+            out.append((*(int(v) for v in entity["Pos"]), f"patterns={'+'.join(rows)}"))
+    return out
+
+
 def load_schem(path: Path) -> tuple[int, int, int, array, dict[int, str]]:
-    """Blocks of a Sponge schematic; item frames fill the empty (air, light...) cells they hang in."""
+    """Blocks of a Sponge schematic; item frames fill the empty (air, light...) cells they hang in, and banners say their patterns."""
     raw = gzip.open(path, "rb").read()
     root = nbtlib.File.parse(io.BytesIO(raw))
     width, height, length = int(root["Width"]), int(root["Height"]), int(root["Length"])
     idx_to_name = {int(v): str(k) for k, v in root["Palette"].items()}
     arr = decode_blockdata(bytes(root["BlockData"]), width, height, length)
     name_to_idx = {name: idx for idx, name in idx_to_name.items()}
+
+    def put(cell: int, state: str) -> None:
+        if state not in name_to_idx:
+            name_to_idx[state] = max(idx_to_name, default=-1) + 1
+            idx_to_name[name_to_idx[state]] = state
+        arr[cell] = name_to_idx[state]
+
+    for x, y, z, patterns in banner_states(root):
+        cell = idx_xyz(x, y, z, width, length)
+        base, props = parse_state(idx_to_name[arr[cell]])
+        if base.endswith("_banner"):
+            put(cell, f"{base}[{','.join([*(f'{key}={value}' for key, value in props.items()), patterns])}]")
     for x, y, z, state in frame_states(root):
         if not (0 <= x < width and 0 <= y < height and 0 <= z < length):
             continue
         i = idx_xyz(x, y, z, width, length)
         if parse_state(idx_to_name.get(arr[i], "minecraft:air"))[0] not in EMPTY_BLOCKS:
             continue
-        if state not in name_to_idx:
-            name_to_idx[state] = max(idx_to_name, default=-1) + 1
-            idx_to_name[name_to_idx[state]] = state
-        arr[i] = name_to_idx[state]
+        put(i, state)
     return width, height, length, arr, idx_to_name
+
+
+def load_stands(path: Path) -> list[Stand]:
+    """Armour stands and cushions of a Sponge schematic, and the item frames that share their cell with a block."""
+    root = nbtlib.File.parse(io.BytesIO(gzip.open(path, "rb").read()))
+    stands = read_stands(root)
+    frames = frame_states(root)
+    if frames or any(CART.match(stand.state) for stand in stands):
+        width, height, length, arr, names = load_schem(path)
+
+        def block_at(x: int, y: int, z: int) -> str:
+            inside = 0 <= x < width and 0 <= y < height and 0 <= z < length
+            return names[arr[idx_xyz(x, y, z, width, length)]] if inside else ""
+
+        stands = [on_slope(stand, block_at) for stand in stands]
+        for x, y, z, state in frames:
+            if 0 <= x < width and 0 <= y < height and 0 <= z < length and parse_state(names[arr[idx_xyz(x, y, z, width, length)]])[0] not in FRAME_ENTITIES:
+                stands.append(Stand(x + 0.5, y, z + 0.5, state))
+    return stands
 
 
 def is_display_only(base: str, y: int) -> bool:
@@ -324,6 +369,8 @@ def item_quantity(base: str, props: dict[str, str]) -> int | None:
         qty = max(1, int(props["flower_amount"]))
     if "segment_amount" in props:
         qty = max(1, int(props["segment_amount"]))
+    if base == "minecraft:snow":
+        qty = max(1, int(props.get("layers", 1)))
     return qty
 
 
@@ -443,6 +490,8 @@ def materials_for_schem(path: Path, jar: Path = DEFAULT_JAR, roles: bool = False
         if qty is None:
             continue
         items[(to_item_id(base), role)] += qty
+    for item_id, count in stand_items(load_stands(path)).items():
+        items[(item_id, "exact")] += count
     lang = load_lang(jar)
     rows: list[MaterialRow] = []
     for (item_id, role), count in sorted(items.items(), key=lambda kv: (ROLE_ORDER.index(kv[0][1]), -kv[1])):

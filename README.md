@@ -56,6 +56,7 @@ does not update them. `npm run stamp -- doctor` says when a build is due. If an 
 | `mod/` | Schematic Stamp, a Fabric client mod (ghost preview, stamp book, HUD) | yes |
 | `photo/` | the small Fabric mod that photographs stamps in the game | yes |
 | `buildprint-voice/` | voice commands for BuildPrint, and the redstone bench | yes |
+| `examples/steps/` | example builds made in steps, as text layouts; see `docs/build-steps.md` | yes |
 | `examples/redstone/` | example circuits with test files; copy them in with `stamp examples` | yes |
 | `docs/` | pipeline, decisions, circuit tests | yes |
 
@@ -86,6 +87,8 @@ The top toolbar and the pictures/list switch show just icons; `M`, or the box in
 In Redstone, a solid block chosen for the build's main solid block carries over to every stamp you open until you undo it; every other swap changes only the open build. Solid blocks touching a piston stay as built unless you tick the box in the picker, or every copy of that block touches one. If only solid blocks are on offer after an update, run `npm run export-web-assets --prefix web` once.
 
 The List can be filtered by name, sorted (most, fewest, name, or what is not ticked yet first) and shown as a list or as pictures. On a picture the count is in stacks, as you carry it: the layers symbol with 7, then +38, is 7 full stacks and 38 more. Its tooltip has the name and the whole count. Raw resources are also found by what they are for: `fence` shows the logs for the fences.
+
+**Steps.** A build that has to be made in order, like a block pushed into place by a piston that is then taken away, has a bar under the 3D view. It opens finished; **Start** (or `.`) shows step 1, and `,` and `.` go back and forth. In each step green outlines go in, red ones come out, amber ones are the same block set another way (a trapdoor opened), and violet is what the game does by itself. The List includes blocks only used on the way. Armour stands and what they wear are drawn and counted too, also inside a block. Three market stalls (plants, food, bakery) are included: run `node scripts/python.mjs tools/layout_to_stamp.py` on each file in `examples/steps/`, then `npm run stamp -- build`. `docs/build-steps.md` says how to write one, and `npm run stamp -- steps` plays them through in a headless Minecraft server.
 
 **Raw resources**, at the top of the List, shows what to collect for the build instead of its blocks: logs for the stairs and fences, sand for the glass, iron ingots for the bars. It follows the game's own recipes for the whole build at once, so planks left over from the stairs go into the fences, and for the number of copies you set. Stone is counted as cut with a stonecutter. Where any wood will do, as for sticks and chests, it uses the wood the build has most of. Each row says what it is for and has its own tick. The recipes come with `npm run export-web-assets --prefix web`; until then only the blocks are listed.
 

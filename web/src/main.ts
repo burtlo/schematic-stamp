@@ -2,7 +2,7 @@
  * Category / library HUD over a Three.js world. Picking a stamp loads it in 3D.
  */
 import * as THREE from "three";
-import { hydrateCatalog, mountStampHud, shownMaterials, type ListRowHover, type ListView, type Stamp } from "./book/stampBook";
+import { hydrateCatalog, loadMaterials, mountStampHud, shownMaterials, type ListRowHover, type ListView, type Stamp } from "./book/stampBook";
 import type { StampChanges } from "./book/saveOffer";
 import { alike, changeable, changeSetting, countBlocks, mergeCells, sameChanges, settingCells, settingWords, type SettingChanges } from "./viewer/blockSet";
 import { blockSettingLabels, contentsLines, settingsSummary, sharedDetails, titleCaseId } from "./schem/blockSettings";
@@ -26,12 +26,13 @@ import {
   lastLoadPhases,
   loadMcAssets,
   loadSchematicMesh,
+  loadVolume,
   schematicFocus,
   type LoadedSchematic,
 } from "./viewer/schematicMesh";
 import { hiddenSlices, layerRanges, layersHoldBlocks, layersToSave, voxelHiddenBySlices } from "./viewer/slices";
 import { blockRows, createBlockFilter, hiddenStates } from "./viewer/visibility";
-import { forgetModels, loadModels } from "./viewer/blockModels";
+import { drawnStates, forgetModels, loadModels } from "./viewer/blockModels";
 import {
   changesCircuit,
   chooseSwaps,
@@ -49,10 +50,13 @@ import {
   writePreference,
   type SwapCatalog,
   type SwapChoice,
+  type SwappedRow,
   type SwapSource,
   type SwappedCells,
 } from "./viewer/blockSwap";
 import { isFlat, mixable, otherShapes, palettesFor, type Texture, type TextureChoice } from "./viewer/texture";
+import { occupiedBox, sameSize, standChanges, stepChanges, stepExtras, stepWork, type BuildStep } from "./viewer/buildSteps";
+import { mountStepsBar } from "./viewer/stepsBar";
 import { mountSlicesPanel } from "./viewer/slicesPanel";
 import { icon, type IconName } from "./icons/icons";
 import { installHotkeys, type Hotkey } from "./viewer/hotkeys";
@@ -108,6 +112,15 @@ const hoverOutline = createHoverOutline(ctx.scene, ctx.renderer);
 const markOutline = createMarkOutline(ctx.scene, ctx.renderer);
 /** Amber boxes on every block that needs a hand setting, while the Block setup tab is open. */
 const settingsOutline = createMarkOutline(ctx.scene, ctx.renderer, 0xffb347, 0.7, 9);
+/** What changes in the step showing: green goes in, red comes out, amber is set another way, violet the game does itself. */
+const stepOutlines = {
+  placed: createMarkOutline(ctx.scene, ctx.renderer, 0x5ee08a, 0.95, 9),
+  removed: createMarkOutline(ctx.scene, ctx.renderer, 0xff6b6b, 0.95, 9),
+  set: createMarkOutline(ctx.scene, ctx.renderer, 0xffb347, 0.95, 9),
+  auto: createMarkOutline(ctx.scene, ctx.renderer, 0xb79bff, 0.95, 9),
+};
+/** The open stamp's steps once read, and which one shows; null is the finished build. */
+let building: { steps: BuildStep[]; volumes: SchematicVolume[]; at: number | null; framed: boolean } | null = null;
 /** How many blocks Block setup outlines now, for the probe. */
 let outlinedCells = 0;
 /** The block clicked in the view: it stays outlined and described, whatever the pointer passes over, until let go. */
@@ -184,6 +197,7 @@ if (import.meta.env.DEV) {
         settings: savedCells().flatMap(({ to, cells }) => cells.map((cell) => [cell, to])),
         outlined: outlinedCells,
         rulers: rulers.enabled(),
+        step: building ? building.at : undefined,
         pretty: isPretty(),
         hiddenBlocks: loaded ? [...new Set(loaded.volume.palette.filter((_, i) => hiddenPalette[i]).map(itemIdFromState))] : [],
         sliceRebuilds,
@@ -221,6 +235,7 @@ allHiddenNote.hidden = true;
 allHiddenNote.innerHTML = `Everything in this build is hidden. <button type="button">Show everything</button>`;
 allHiddenNote.querySelector("button")!.addEventListener("click", showEverything);
 world.after(allHiddenNote);
+const stepsBar = mountStepsBar(world, (at) => void showStep(at));
 
 function syncVisibility(): void {
   const state = slices?.state();
@@ -233,7 +248,8 @@ function syncVisibility(): void {
 function stampChanges(): StampChanges | null {
   const state = slices?.state();
   const stamp = hud?.selected();
-  if (!loaded || !state || !stamp || stamp.id !== viewingId) return null;
+  // Saving keeps the finished build, so it is not offered while a step shows.
+  if (!loaded || !state || !stamp || stamp.id !== viewingId || stepShows()) return null;
   const layers = layersToSave(state);
   const empty = emptyStates();
   const set = shownSettings();
@@ -295,16 +311,30 @@ function showEverything(): void {
   onBlocksChanged();
 }
 
-/** Work out a stamp's blocks and return the build to draw, with any swaps made and their models read. */
-async function withSwaps(stamp: Stamp, original: SchematicVolume, assets: McAssets): Promise<{ sources: SwapSource[]; swaps: SwapChoice; textures: TextureChoice; built: SchematicVolume; volume: SchematicVolume }> {
+/** A stamp's swappable blocks, and what has been chosen for them. */
+function stampSwaps(stamp: Stamp, original: SchematicVolume, assets: McAssets): { sources: SwapSource[]; swaps: SwapChoice; textures: TextureChoice } {
   const solid = (id: string) => (stamp.madeFrom ? swapBlocks.blocks.get(id)?.solid : swapBlocks.blocks.get(id)?.plain) === true;
   const found = swapSources(original, solid, new Set(assets.empty));
   const choice = chooseSwaps(original, found, ownSwaps.get(stamp.id) ?? {}, preference.block, stamp);
-  const mixed = ownTextures.get(stamp.id) ?? {};
-  const swapped = swapVolume(original, swapCells(original, found, choice, swapBlocks, mixed), swapBlocks);
-  const volume = swapVolume(swapped, settingCells(swapped, draftSettings(stamp.id)), swapBlocks);
-  await loadModels(assets, volume.palette);
-  return { sources: found, swaps: choice, textures: mixed, built: swapped, volume };
+  return { sources: found, swaps: choice, textures: ownTextures.get(stamp.id) ?? {} };
+}
+
+/** Work out a stamp's blocks and return the build to draw, with any swaps made and their models read. */
+async function withSwaps(stamp: Stamp, original: SchematicVolume, assets: McAssets): Promise<ReturnType<typeof stampSwaps> & { built: SchematicVolume; volume: SchematicVolume }> {
+  const parts = stampSwaps(stamp, original, assets);
+  const built = swapVolume(original, swapCells(original, parts.sources, parts.swaps, swapBlocks, parts.textures), swapBlocks);
+  // Settings are for the finished build; a step shows its blocks as they are set just then.
+  const volume = stamp.id === viewingId && stepShows() ? built : swapVolume(built, settingCells(built, draftSettings(stamp.id)), swapBlocks);
+  await loadModels(assets, drawnStates(volume));
+  return { ...parts, built, volume };
+}
+
+/** What the swaps change in the List, which is always for the finished build, whichever step shows. */
+function finishedSwaps(stamp: Stamp): SwappedRow[] {
+  if (!loaded || !assetsReady || !building || building.at === null) return loaded ? swappedRows(loaded.original, sources, swaps, swapBlocks, textures) : [];
+  const finished = building.volumes[building.volumes.length - 1];
+  const parts = stampSwaps(stamp, finished, assetsReady.assets);
+  return swappedRows(finished, parts.sources, parts.swaps, swapBlocks, parts.textures);
 }
 
 /** Tell the right panel what the open stamp is made of now. */
@@ -339,7 +369,7 @@ function showLists(stamp: Stamp): void {
       recent: preference.recent,
       complete: swapBlocks.complete,
     },
-    swappedRows(original, sources, swaps, swapBlocks, textures),
+    finishedSwaps(stamp),
   );
   hud?.setDesign({
     stampId: stamp.id,
@@ -380,6 +410,85 @@ async function applySwaps(): Promise<void> {
   showLists(stamp);
   showSettingsOutline();
   onBlocksChanged();
+}
+
+/** Whether a step shows, not the finished build. */
+function stepShows(): boolean {
+  return building !== null && building.at !== null;
+}
+
+function clearSteps(): void {
+  building = null;
+  stepsBar.open(null);
+  for (const outline of Object.values(stepOutlines)) outline.set([], null, null, null);
+}
+
+/** Read the open stamp's steps, if it is built in any, and offer them under the build. */
+async function openSteps(stamp: Stamp, gen: number): Promise<void> {
+  if (!stamp.steps) return;
+  await loadMaterials(stamp);
+  const steps = stamp.stepList ?? [];
+  if (!steps.length) return;
+  const volumes = await Promise.all(steps.map((step) => loadVolume(stamp.schem.replace(/schematic\.schem$/, step.schem))));
+  if (gen !== loadGen || !loaded) return;
+  if (!volumes.every((volume) => sameSize(volume, volumes[0]))) throw new Error(`The steps of ${stamp.name} are not all the same size`);
+  building = { steps, volumes, at: null, framed: false };
+  const extras = stepExtras(steps, volumes, emptyStates());
+  hud?.setExtras(stamp.id, extras);
+  stepsBar.open(steps, extras);
+}
+
+/** Move the camera back, the first time a step is opened, when parts used on the way stand outside the finished build. */
+function frameSteps(): void {
+  const box = building && !building.framed ? occupiedBox(building.volumes, emptyStates()) : null;
+  if (!building || !box || !loaded) return;
+  building.framed = true;
+  const extent = Math.hypot(...box.max.map((v, i) => v - box.min[i]));
+  const { center, min } = loaded.mesh;
+  if (extent <= loaded.mesh.extent + 0.01) return;
+  const middle = box.max.map((v, i) => (v + box.min[i]) / 2);
+  camera.setFit(new THREE.Vector3(middle[0] - center[0], middle[1] - min[1], middle[2] - center[2]), extent);
+}
+
+/** Draw the build as it stands after a step, with what changed outlined; null shows it finished. */
+async function showStep(at: number | null): Promise<void> {
+  const open = building;
+  if (!open || !loaded || !assetsReady || (at !== null && !open.steps[at])) return;
+  if (edit) endEdit(false);
+  letGo();
+  if (at !== null) frameSteps();
+  open.at = at;
+  loaded.original = open.volumes[at ?? open.volumes.length - 1];
+  for (const outline of Object.values(stepOutlines)) outline.set([], null, null, null);
+  if (at === null) stepsBar.show(null);
+  else {
+    const before = at ? open.volumes[at - 1] : null;
+    const after = open.volumes[at];
+    const { placed, removed, set } = stepChanges(before, after, emptyStates());
+    const stands = standChanges(before, after);
+    const changed = stands.set.map(({ to }) => to);
+    stepsBar.show(at, stepWork(before, after, emptyStates()));
+    // Everything is new in the first step, so nothing needs pointing out.
+    if (before) {
+      const { assets } = assetsReady;
+      const { mesh } = loaded;
+      if (open.steps[at].auto) stepOutlines.auto.set([...placed, ...set], after, assets, mesh, [...stands.placed, ...changed]);
+      else {
+        stepOutlines.placed.set(placed, after, assets, mesh, stands.placed);
+        stepOutlines.removed.set(removed, before, assets, mesh, stands.removed);
+        stepOutlines.set.set(set, after, assets, mesh, changed);
+      }
+    }
+  }
+  await applySwaps();
+}
+
+/** The step after or before the one showing; the finished build is both the start and the end. */
+function moveStep(by: 1 | -1): void {
+  if (!building) return;
+  const { at, steps } = building;
+  if (at === null) void showStep(by === 1 ? 0 : steps.length - 1);
+  else if (at + by >= 0) void showStep(at + by < steps.length ? at + by : null);
 }
 
 /** Try the selected block, or every one like it, set another way. */
@@ -523,7 +632,7 @@ function blockInfoHtml(cells: number[]): string {
   const held = contentsLines(contents?.get(cell), itemName).map((line) => line.replace(/^Holds /, ""));
   const notes = one ? (hud?.selected()?.blockNotes ?? []).filter((n) => n.x === x && n.y === y && n.z === z).map((n) => n.note) : [];
   // Only a block on offer can be placed again when saving. Its settings are told until the selected block is edited.
-  const choices = one && swapBlocks.complete && swapBlocks.familyOf.has(baseName(state)) ? changeable(state) : [];
+  const choices = one && !stepShows() && swapBlocks.complete && swapBlocks.familyOf.has(baseName(state)) ? changeable(state) : [];
   const { props } = parseState(state);
   const controls = heldBlock && edit ? choices : [];
   const changed = controls.length > 0 && editChanges();
@@ -699,7 +808,7 @@ function onViewClick(event: PointerEvent, button: "main" | "second"): void {
   if (!next && !heldBlock) return;
   if (editChanges()) return askToFinish();
   // Editing goes on with the next block that has something to set.
-  const editing = edit !== null && next && hit && changeable(hit.state).length > 0;
+  const editing = edit !== null && !stepShows() && next && hit && changeable(hit.state).length > 0;
   holdBlock(next);
   if (editing) edit ??= { set: {}, all: false };
   if (hit) showBlock(hit);
@@ -743,6 +852,7 @@ async function viewStamp(stamp: Stamp): Promise<void> {
     holdBlock(null);
     clearHover();
     loaded = next;
+    clearSteps();
     ({ sources, swaps, textures, built } = drawn!);
     hiddenPalette = hiddenStates(next.volume.palette, blockFilter);
     if (initial !== assetsReady) void refreshAppearance().catch(console.warn);
@@ -769,6 +879,10 @@ async function viewStamp(stamp: Stamp): Promise<void> {
     else camera.setFit(focus.center, focus.extent);
     framed = true;
     setStatus("");
+    void openSteps(stamp, gen).catch((error) => {
+      console.error(error);
+      if (gen === loadGen) setStatus("This build's steps could not be read, so only the finished build shows.");
+    });
     if (import.meta.env.DEV) {
       loadTimings.push({ id: stamp.id, ms: Math.round(performance.now() - started), ...lastLoadPhases });
       if (loadTimings.length > 2000) loadTimings.shift();
@@ -809,6 +923,8 @@ function mountShortcutsAndExtras(): void {
     { group: "Stamps", keys: ["O"], match: ["o"], label: "Browse full screen, a page at a time", run: () => hud?.openBook() },
     { group: "Blocks", keys: ["Click"], match: [], label: "Select a block in the view, so pointing at others changes nothing; zooming in centers it", run: () => {} },
     { group: "Blocks", keys: ["Right-click"], match: [], label: "Let go of it (or click empty space)", run: () => {} },
+    { group: "Steps", keys: [","], match: [","], label: "Step before, in a build made in steps", run: () => moveStep(-1) },
+    { group: "Steps", keys: ["."], match: ["."], label: "Next step", run: () => moveStep(1) },
     { group: "Visibility", keys: ["V"], match: ["v"], label: "Switch layers between Y, X and Z", run: () => slices?.toggleAxis() },
     { group: "Visibility", keys: ["0"], match: ["0"], label: "Show every layer and block again", run: showEverything },
     { group: "Visibility", keys: ["X"], match: ["x"], label: "Swap mode: click a block in the lists to show another in its place; in Design, swap the chosen block", run: () => hud?.toggleSwapMode() },
@@ -916,7 +1032,7 @@ async function refreshAppearance(): Promise<void> {
   const target = loaded;
   const ready = assetsReady;
   if (!target || !ready) return;
-  await loadModels(ready.assets, target.volume.palette);
+  await loadModels(ready.assets, drawnStates(target.volume));
   if (loaded !== target || assetsReady !== ready) return;
   clearHover();
   for (const material of target.display.material as THREE.MeshBasicMaterial[]) {
@@ -932,7 +1048,7 @@ async function reloadBlockModels(): Promise<void> {
   const before = assetsReady ?? (await blockAssets);
   const next = await loadMcAssets();
   forgetModels();
-  if (loaded) await loadModels(next.assets, loaded.volume.palette);
+  if (loaded) await loadModels(next.assets, drawnStates(loaded.volume));
   assetsReady = next;
   blockPictures.forget();
   listPictures.forget();

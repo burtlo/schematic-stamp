@@ -368,6 +368,8 @@ def save_swapped(source: Path, swaps: list[tuple[str, list[int]]], name: str, ja
     """
     works = True
     info = json.loads((source / "stamp.json").read_text(encoding="utf-8"))
+    # The steps' schematics show the original's blocks and layers, not the copy's.
+    info.pop("steps", None)
     old_name = str(info.get("name") or info["id"])
     circuit_file = source / "schematic.circuit.json"
     circuit = json.loads(circuit_file.read_text(encoding="utf-8")) if circuit_file.is_file() else None

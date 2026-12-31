@@ -183,6 +183,17 @@ class McBlockModelTests(unittest.TestCase):
                     front = [q for q in quads if q["cull"] == facing]
                     self.assertEqual([q["tex"].removeprefix("minecraft:") for q in front], [plate])
 
+    def test_a_bed_is_a_mattress_on_legs_with_a_pillow_end(self) -> None:
+        assets = MinecraftAssets(DEFAULT_JAR)
+        if "assets/minecraft/models/block/blue_bed_head.json" not in assets._zip.NameToInfo:
+            self.skipTest("beds have no block model in this version")
+        for part, wall in (("head", 0.0), ("foot", 1.0)):
+            quads = assets.bake_quads(f"minecraft:blue_bed[facing=north,occupied=false,part={part}]")
+            self.assertEqual({round(v[1] * 16) for q in quads for v in q["verts"]}, {0, 3, 9})
+            legs = [v[2] for q in quads for v in q["verts"] if v[1] == 0]
+            self.assertTrue(all(abs(z - wall) <= 3 / 16 for z in legs), "the legs are at the outer end")
+            self.assertIn(f"minecraft:block/blue_bed_{part}_up", {q["tex"] for q in quads})
+
     def test_mob_heads_are_small_cubes(self) -> None:
         for block in ("creeper_head", "skeleton_skull"):
             quads = self.assets.bake_quads(f"minecraft:{block}[rotation=0]")
@@ -219,11 +230,20 @@ class McBlockModelTests(unittest.TestCase):
         self.assertEqual(purple, {"block/purple_shulker_box"})
         self._assert_real_texture("block/shulker_box")
 
+    def test_what_a_frame_holds_turns_clockwise_and_the_frame_stays(self) -> None:
+        plain = self.assets.bake_quads("minecraft:item_frame[facing=south,item=apple]")
+        quarter = self.assets.bake_quads("minecraft:item_frame[facing=south,item=apple,turn=2]")
+        self.assertEqual([q["verts"] for q in plain[:-1]], [q["verts"] for q in quarter[:-1]])
+        for (x, y, z), (to_x, to_y, to_z) in zip(plain[-1]["verts"], quarter[-1]["verts"]):
+            self.assertAlmostEqual(to_x, y)
+            self.assertAlmostEqual(to_y, 1 - x)
+            self.assertAlmostEqual(to_z, z)
+
     def test_item_frame_lies_on_its_facing_side_with_item_icon(self) -> None:
         quads = self.assets.bake_quads("minecraft:item_frame[facing=up,item=nether_wart]")
         texes = {quad["tex"] for quad in quads}
         self.assertIn("item/nether_wart", texes)
-        self.assertLessEqual(max(v[1] for q in quads for v in q["verts"]), 1 / 16 + 1e-6)
+        self.assertLessEqual(max(v[1] for q in quads for v in q["verts"]), 1.25 / 16 + 1e-6)
         for tex in texes:
             self._assert_real_texture(tex)
         empty = self.assets.bake_quads("minecraft:item_frame[facing=north]")

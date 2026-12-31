@@ -1,0 +1,67 @@
+# The simplest build that has to be made in order: a piston sets a block, then goes away.
+name: Push a Block into a Wall
+category: details
+sourceId: ours
+id: steps-piston-push
+tags: steps, piston
+description: A piston slides a block into a gap in a wall, then comes away again. Eight steps; the finished build has no redstone left in it.
+legend:
+  W minecraft:stone_bricks
+  C minecraft:chiseled_stone_bricks
+  P minecraft:piston[extended=false,facing=north]
+  E minecraft:piston[extended=true,facing=north]
+  h minecraft:piston_head[facing=north,short=false,type=normal]
+  R minecraft:redstone_block
+
+step: Build the wall and leave a gap
+layer 0:
+  WW.WW
+layer 1:
+  WWWWW
+layer 2:
+  WWWWW
+
+step: Put a piston two blocks out, facing the gap
+note: Stand in front of the gap and look away from the wall: a piston faces whoever places it.
+layer 0:
+  WW.WW
+  .....
+  ..P..
+
+step: Put the block between the piston and the gap
+layer 0:
+  WW.WW
+  ..C..
+  ..P..
+
+step: Put a redstone block behind the piston
+note: The piston fires as soon as the redstone block touches it.
+layer 0:
+  WW.WW
+  ..C..
+  ..P..
+  ..R..
+
+watch: The piston pushes the block into the gap
+layer 0:
+  WWCWW
+  ..h..
+  ..E..
+  ..R..
+
+step: Break the redstone block
+layer 0:
+  WWCWW
+  ..h..
+  ..E..
+
+watch: The piston pulls back and leaves the block
+note: A sticky piston would pull the block out again, so use a plain one.
+layer 0:
+  WWCWW
+  .....
+  ..P..
+
+step: Break the piston
+layer 0:
+  WWCWW

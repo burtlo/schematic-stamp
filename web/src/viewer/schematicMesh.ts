@@ -12,7 +12,7 @@ export type LoadedSchematic = {
   grid: LightGrid;
   /** What is drawn: the schematic, or a copy with other blocks. */
   volume: SchematicVolume;
-  /** The schematic as built. */
+  /** The schematic as built, or the step of it showing. */
   original: SchematicVolume;
 };
 
@@ -69,6 +69,13 @@ export function disposeSchematic(scene: THREE.Scene, loaded: LoadedSchematic | n
 /** Phase timings of the most recent load (read by the dev probe). */
 export let lastLoadPhases = { fetchMs: 0, parseMs: 0, meshMs: 0 };
 
+/** Read a schematic without drawing it. */
+export async function loadVolume(schemUrl: string): Promise<SchematicVolume> {
+  const res = await fetch(schemUrl);
+  if (!res.ok) throw new Error(`Could not load ${schemUrl}`);
+  return parseSchematicBytes(new Uint8Array(await res.arrayBuffer()));
+}
+
 export async function loadSchematicMesh(
   schemUrl: string,
   assets: McAssets,
@@ -84,7 +91,7 @@ export async function loadSchematicMesh(
   const original = parseSchematicBytes(bytes);
   const volume = await prepare(original);
   const t2 = performance.now();
-  const mesh = buildSchematicMesh(volume.width, volume.height, volume.length, volume.blocks, volume.palette, assets);
+  const mesh = buildSchematicMesh(volume.width, volume.height, volume.length, volume.blocks, volume.palette, assets, undefined, volume.stands);
   const t3 = performance.now();
   lastLoadPhases = { fetchMs: Math.round(t1 - t0), parseMs: Math.round(t2 - t1), meshMs: Math.round(t3 - t2) };
   // Front faces only, as in game: back-to-back faces of touching blocks would otherwise fight for the same pixels.
@@ -120,6 +127,7 @@ export function applySliceMask(loaded: LoadedSchematic, assets: McAssets, hidden
     volume.palette,
     assets,
     hidden,
+    volume.stands,
   );
   display.geometry.dispose();
   display.geometry = geometryFromArrays(built, origin);

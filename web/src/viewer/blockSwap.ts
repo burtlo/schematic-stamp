@@ -310,6 +310,7 @@ export function itemsFor(state: string): number {
   const { base, props } = parseState(state);
   if (props.half === "upper" || (props.part === "head" && base.endsWith("_bed"))) return 0;
   if (props.type === "double" && base.endsWith("_slab")) return 2;
+  if (base === "minecraft:snow") return Math.max(1, Number(props.layers ?? 1));
   return Math.max(1, Number(props.candles ?? props.pickles ?? props.flower_amount ?? props.segment_amount ?? 1));
 }
 

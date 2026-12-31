@@ -17,6 +17,7 @@ from pathlib import Path
 from PIL import Image
 
 import stamp_config
+from armor_stand import ARMOR_STAND, BEE, CART, CUSHION, FACING_STEP, FISH, SHEEP, is_boat, stand_quads
 
 DEFAULT_JAR = stamp_config.minecraft_jar()
 
@@ -34,6 +35,16 @@ DYE_COLORS = {
         "brown": "835432", "green": "5E7C16", "red": "B02E26", "black": "1D1D21",
     }.items()
 }
+
+PATTERN_STEP = 0.05
+"""How much thicker each banner pattern is than the one under it, in sixteenths of a block."""
+
+
+def banner_patterns(props: dict[str, str]) -> list[tuple[str, str]]:
+    """`patterns=stripe_left:black+border:white` in a banner's state, which schem_io.load_schem adds from its block entity."""
+    pairs = [tuple(part.split(":", 1)) for part in props.get("patterns", "").split("+") if ":" in part]
+    return [(pattern, dye) for pattern, dye in pairs if dye in DYE_COLORS]
+
 
 FACE_SHADE = {
     "up": 1.0,
@@ -181,6 +192,16 @@ def texture_sprite(value: object) -> str:
     if isinstance(value, str):
         return value
     return ""
+
+
+def _turned(vert: tuple, out: tuple[int, int, int], turn: int) -> tuple:
+    """A point in a block turned about its middle, `turn` eighths clockwise as seen by someone `out` points at."""
+    angle = -math.radians(45 * turn)
+    x, y, z = (v - 0.5 for v in vert)
+    a, b, c = out
+    along = (x * a + y * b + z * c) * (1 - math.cos(angle))
+    across = (b * z - c * y, c * x - a * z, a * y - b * x)
+    return tuple(v * math.cos(angle) + w * math.sin(angle) + n * along + 0.5 for v, w, n in zip((x, y, z), across, out))
 
 
 class MinecraftAssets:
@@ -419,8 +440,11 @@ class MinecraftAssets:
                 and sorted(q["shade"] for q in quads) == [FACE_SHADE["down"], FACE_SHADE["up"]]):
             quads = [q for q in quads if q["shade"] == FACE_SHADE["up"]]
         base = state.partition("[")[0]
-        if base == "minecraft:redstone_wire" or base.endswith("_leaves"):
-            color = LEAF_COLORS.get(base, (1.0, 1.0, 1.0)) if base.endswith("_leaves") else redstone_wire_color(state)
+        if base in ("minecraft:redstone_wire", "minecraft:water_cauldron") or base.endswith("_leaves"):
+            if base.endswith("_leaves"):
+                color = LEAF_COLORS.get(base, (1.0, 1.0, 1.0))
+            else:
+                color = redstone_wire_color(state) if base == "minecraft:redstone_wire" else WATER_TINT
             for quad in quads:
                 if quad["tint"] != (1.0, 1.0, 1.0):
                     quad["tint"] = color
@@ -487,7 +511,7 @@ class MinecraftAssets:
     def _special_bake_quads(self, state: str) -> list[dict] | None:
         base, props = parse_state(state)
 
-        if base == "minecraft:water":
+        if base in ("minecraft:water", "minecraft:bubble_column"):
             return self._cube_quads((0.0, 0.0, 0.0), (16.0, 16.0, 16.0), "block/water_still", WATER_TINT)
 
         banner_color = self._banner_color(base)
@@ -507,6 +531,9 @@ class MinecraftAssets:
         if base in ("minecraft:item_frame", "minecraft:glow_item_frame"):
             return self._item_frame_quads(base, props)
 
+        if base in (ARMOR_STAND, BEE, CUSHION, FISH, SHEEP) or is_boat(base) or CART.match(base):
+            return stand_quads(state, self.bake_quads, lambda normal: FACE_SHADE[_shade_from_normal(normal)], DYE_COLORS)
+
         # A piston head has a block model of its own; mob heads and skulls do not.
         if base.endswith(("_head", "_skull")) and base != "minecraft:piston_head":
             return self._cube_quads((4.0, 4.0, 4.0), (12.0, 12.0, 12.0), "block/bone_block_side")
@@ -518,12 +545,13 @@ class MinecraftAssets:
 
         Laid out facing south, then turned: a standing banner by `rotation` in 22.5 degree steps, a wall
         banner to `facing`, hanging from the top of the wall behind it and down into the block below.
-        The flag is the sheet's white cloth tinted with the dye colour; patterns are not drawn.
+        The flag is the sheet's white cloth tinted with the dye colour. Patterns are
+        layers of their own over it, each a hair thicker.
         """
         sheet = "entity/banner/banner_base"
         px = 16.0 / 24.0  # one banner-sheet pixel, in block-model units
 
-        def box(x0: float, y0: float, z0: float, w: int, h: int, d: int, u: int, v: int) -> list[dict]:
+        def box(x0: float, y0: float, z0: float, w: int, h: int, d: int, u: int, v: int, sheet: str = sheet, grow: float = 0) -> list[dict]:
             """A box `w` x `h` x `d` sheet pixels from (x0, y0, z0) model units, unwrapped from (u, v) as entity models are."""
             region = lambda ru, rv, rw, rh: f"{sheet}@{ru},{rv},{rw},{rh}"
             full = [0.0, 0.0, 16.0, 16.0]
@@ -536,8 +564,8 @@ class MinecraftAssets:
                 "north": region(u + d + w + d, v + d, w, h),
             }
             elem = {
-                "from": [x0, y0, z0],
-                "to": [x0 + w * px, y0 + h * px, z0 + d * px],
+                "from": [x0 - grow, y0 - grow, z0 - grow],
+                "to": [x0 + w * px + grow, y0 + h * px + grow, z0 + d * px + grow],
                 "faces": {side: {"texture": f"#{side}", "uv": full} for side in faces},
             }
             return self._element_quads(elem, faces, 0, 0, False)
@@ -546,15 +574,21 @@ class MinecraftAssets:
             top = 16.0 * (-0.1666667 - 0.3125 + 32 / 24)
             back = 16.0 * (0.5 - 0.4375)
             quads = box(8 - 10 * px, top - 2 * px, back - 1 * px, 20, 2, 2, 0, 42)
-            flag = box(8 - 10 * px, top - 40 * px, back + 1 * px, 20, 40, 1, 0, 0)
+            corner = (8 - 10 * px, top - 40 * px, back + 1 * px)
         else:
             quads = box(8 - 1 * px, 0.0, 8 - 1 * px, 2, 42, 2, 44, 0)
             quads += box(8 - 10 * px, 42 * px, 8 - 1 * px, 20, 2, 2, 0, 42)
-            flag = box(8 - 10 * px, 4 * px, 8 + 1 * px, 20, 40, 1, 0, 0)
+            corner = (8 - 10 * px, 4 * px, 8 + 1 * px)
+        flag = box(*corner, 20, 40, 1, 0, 0)
         tint = DYE_COLORS[color]
         for quad in flag:
             quad["tint"] = tint
         quads += flag
+        for number, (pattern, dye) in enumerate(banner_patterns(props), start=1):
+            layer = box(*corner, 20, 40, 1, 0, 0, f"entity/banner/{pattern}", number * PATTERN_STEP)
+            for quad in layer:
+                quad["tint"] = DYE_COLORS[dye]
+            quads += layer
 
         if wall:
             angle = {"south": 0.0, "west": 90.0, "north": 180.0, "east": 270.0}.get(props.get("facing", "north"), 180.0)
@@ -695,7 +729,8 @@ class MinecraftAssets:
         """Frame entity drawn as a pseudo-block: `item_frame[facing=up,item=nether_wart]`.
 
         The vanilla frame model hangs on the south face looking north; it is turned to
-        `facing`, with the framed item's icon as a flat square in front of the backing.
+        `facing`, with the framed item in it: a flat icon whose face is 1.25 pixels off the
+        wall, so it shows through a pressure plate laid over the frame, or a small block.
         """
         rot_x, rot_y = {
             "north": (0, 0),
@@ -710,14 +745,34 @@ class MinecraftAssets:
         quads: list[dict] = []
         for elem in model.get("elements") or []:
             quads.extend(self._element_quads(elem, textures, rot_x, rot_y, False))
+        # A hair into the wall: a pressure plate laid over a frame is exactly as thick, and the two would flicker.
+        step = FACING_STEP.get(props.get("facing", "north"), FACING_STEP["north"])
+        for quad in quads:
+            quad["verts"] = [tuple(v - 0.0015 * s for v, s in zip(vert, step)) for vert in quad["verts"]]
+        bare = len(quads)
         item = props.get("item")
-        if item:
+        item = {"clock": "clock_00", "compass": "compass_16"}.get(item, item)  # Theirs turn: noon, and north.
+        if item and f"assets/minecraft/textures/item/{item}.png" not in self._zip.NameToInfo:
+            turned = {
+                "north": lambda x, y, z: (x, y, z),
+                "south": lambda x, y, z: (1 - x, y, 1 - z),
+                "east": lambda x, y, z: (1 - z, y, x),
+                "west": lambda x, y, z: (z, y, 1 - x),
+                "up": lambda x, y, z: (x, 1 - z, y),
+                "down": lambda x, y, z: (x, z, 1 - y),
+            }[props.get("facing", "north")]
+            for quad in self.bake_quads(f"minecraft:{item}"):
+                verts = [turned((x - 0.5) / 4 + 0.5, (y - 0.5) / 4 + 0.5, (z - 0.5) / 4 + 15 / 16) for x, y, z in quad["verts"]]
+                quads.append({**quad, "verts": verts, "cull": None})
+        elif item:
             icon = {
-                "from": [4.0, 4.0, 15.4],
-                "to": [12.0, 12.0, 15.4],
+                "from": [4.0, 4.0, 14.75],
+                "to": [12.0, 12.0, 14.75],
                 "faces": {"north": {"texture": "#item", "uv": [0.0, 0.0, 16.0, 16.0]}},
             }
             quads.extend(self._element_quads(icon, {"item": f"item/{item}"}, rot_x, rot_y, False))
+        for quad in quads[bare:]:
+            quad["verts"] = [_turned(vert, step, int(props.get("turn", 0))) for vert in quad["verts"]]
         return quads
 
     def _shulker_quads(self, base: str) -> list[dict]:

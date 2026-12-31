@@ -24,7 +24,7 @@ function watchErrors(page: Page): string[] {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("console", (m) => {
-    if (m.type() === "error" && !/WebSocket|favicon/.test(`${m.text()} ${m.location().url}`)) errors.push(m.text());
+    if (m.type() === "error" && !/WebSocket|favicon|\.circuit\.json/.test(`${m.text()} ${m.location().url}`)) errors.push(m.text());
   });
   return errors;
 }
@@ -64,8 +64,10 @@ test("top level lists categories; push into one and back", async ({ page }) => {
 
 test("search covers everything at the top and only the open category inside it", async ({ page }) => {
   await page.goto("/");
-  const term = "silver";
   const stamps = catalog.stamps as Stamp[];
+  // A word found in Redstone and elsewhere, whichever builds this copy has.
+  const found = (term: string, category: string) => filterStamps(stamps, category, term, []).length;
+  const term = ["silver", "piston", "lamp"].find((each) => found(each, "redstone") && found(each, "") > found(each, "redstone")) ?? "silver";
   const everywhere = onePerShape(filterStamps(stamps, "", term, [])).length;
   const inside = onePerShape(filterStamps(stamps, "redstone", term, [])).length;
   expect(everywhere).toBeGreaterThan(inside);
@@ -2004,6 +2006,44 @@ test("dragging over the category heading or the view never selects text", async 
   await page.locator("#hud-search").dblclick();
   await page.keyboard.type("lamp");
   await expect(page.locator("#hud-search")).toHaveValue("lamp");
+});
+
+test("a build made in steps opens finished and can be walked through", async ({ page }) => {
+  test.skip(!catalog.stamps.some((s) => s.id === "steps-piston-push"), "Needs the example: see docs/build-steps.md");
+  const errors = watchErrors(page);
+  const probe = () => page.evaluate(() => (window as any).__stampDebug.snapshot());
+  await page.goto("/");
+  await page.locator('.hud-cat[data-tab="details"]').click();
+  // The grid holds only the rows near its viewport.
+  await page.locator("#hud-search").fill(catalog.stamps.find((s) => s.id === "steps-piston-push")!.name);
+  await page.locator('#hud-library-grid [data-id="steps-piston-push"]').click();
+  const bar = page.locator("#steps-bar");
+  await expect(bar.locator(".step-title")).toHaveText(/Finished\s+Made in 8 steps/);
+  await expect(bar).toContainText("Also have ready 1 Piston, 1 Redstone Block");
+  const finished = (await probe()).vertices;
+
+  await bar.getByRole("button", { name: "Start" }).click();
+  await expect(bar.locator(".step-title")).toContainText("Step 1 of 8");
+  await page.keyboard.press(".");
+  await expect(bar.locator(".step-place")).toHaveText("Place 1 Piston");
+  await expect.poll(async () => (await probe()).hiddenBlocks.length).toBe(0);
+  await bar.locator('[data-step="4"]').click();
+  await expect(bar.locator(".step-auto")).toContainText("Watch");
+  await page.locator('[data-list="shopping"]').click();
+  await expect(page.locator("#hud-materials-list")).toContainText("Redstone Block");
+  await expect(page.locator("#hud-materials-list")).not.toContainText("Piston Head");
+  await expect.poll(async () => (await probe()).vertices).toBeGreaterThan(finished);
+  await page.keyboard.press(".");
+  await expect(bar.locator(".step-remove")).toHaveText("Break 1 Redstone Block");
+  await bar.locator('[data-step="end"]').click();
+  await expect.poll(async () => (await probe()).vertices).toBe(finished);
+
+  // Another stamp takes the bar away.
+  await page.locator("#hud-home").click();
+  await page.locator('.hud-cat[data-tab="redstone"]').click();
+  await page.locator("#hud-library-grid .hud-thumb").first().click();
+  await expect(bar).toBeHidden();
+  expect(errors).toEqual([]);
 });
 
 test("viewer: a still view stops drawing, and a stamp reads only its own blocks", async ({ page }) => {

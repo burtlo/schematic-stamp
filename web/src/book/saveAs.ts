@@ -233,10 +233,10 @@ export function mountSaveAs({ row, undo: undoButton, save: saveButton }: SaveAsP
   return (next) => {
     const problem = next ? saveProblem(next) : "";
     const another = next?.stampId !== changes?.stampId;
-    if (savedCard.hidden ? another || !hasChanges(next!) || problem : another || hasChanges(next!)) panel.close();
+    const changed = Boolean(next && hasChanges(next));
+    if (savedCard.hidden ? another || !changed || problem : another || changed) panel.close();
     if (another) forget();
     changes = next;
-    const changed = Boolean(next && hasChanges(next));
     if (kept && next?.stampId === kept.id && !changed) {
       showSaved(kept);
       kept = null;

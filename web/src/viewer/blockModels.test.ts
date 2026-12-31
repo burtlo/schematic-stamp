@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { fileName, matchingState } from "./blockModels";
+import { drawnStates, fileName, matchingState } from "./blockModels";
+
+it("reads the models of carts and stands as well as blocks", () => {
+  const cart = "minecraft:minecart[rotation=0,uphill=west]";
+  assert.deepEqual(drawnStates({ palette: ["minecraft:stone"], stands: [{ x: 0.5, y: 0, z: 0.5, state: cart }] }), ["minecraft:stone", cart]);
+  assert.deepEqual(drawnStates({ palette: ["minecraft:stone"] }), ["minecraft:stone"]);
+});
 
 describe("finding a state's model in its block file", () => {
   it("ignores settings that are not drawn, and accepts ones left out", () => {

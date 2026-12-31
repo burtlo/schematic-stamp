@@ -1,5 +1,6 @@
 import { gunzipSync } from "fflate";
 import type { BlockContents, ContainerSlot } from "./blockSettings";
+import { FRAME, onSlope, readStands, type Stand } from "./armorStand";
 import { asBytes, asCompound, asNumber, parseNbt, type NbtCompound, type NbtValue } from "./nbt";
 
 export type SchematicVolume = {
@@ -10,6 +11,7 @@ export type SchematicVolume = {
   palette: string[];
   /** Block entity contents (items, sign text, lectern book) by block index; only blocks holding something. */
   contents?: Map<number, BlockContents>;
+  stands?: Stand[];
 };
 
 export function readVarInt(data: Uint8Array, index: number): [number, number] {
@@ -86,6 +88,8 @@ export function frameCells(root: NbtCompound): FrameCell[] {
     const props = [`facing=${facing}`];
     const item = data.Item;
     if (isCompound(item) && typeof item.id === "string") props.push(`item=${item.id.replace(/^minecraft:/, "")}`);
+    const turn = Number(data.ItemRotation ?? 0) & 7;
+    if (turn) props.push(`turn=${turn}`);
     out.push({ x, y, z, state: `${id}[${props.join(",")}]` });
   }
   return out;
@@ -126,6 +130,21 @@ function bookPages(book: NbtValue | undefined): number {
   return Array.isArray(tag.pages) ? tag.pages.length : 0;
 }
 
+/** What banners with patterns add to their states, as tools/schem_io.py does: `patterns=stripe_left:black+border:white`. */
+function bannerCells(root: NbtCompound): { x: number; y: number; z: number; patterns: string }[] {
+  const out = [];
+  for (const entity of Array.isArray(root.BlockEntities) ? root.BlockEntities : []) {
+    if (!isCompound(entity)) continue;
+    const data = isCompound(entity.Data) ? entity.Data : entity;
+    const pos = entity.Pos;
+    if (!ArrayBuffer.isView(pos) || !Array.isArray(data.patterns) || !String(entity.Id ?? data.id ?? "").endsWith("banner")) continue;
+    const rows = data.patterns.flatMap((row) => (isCompound(row) && typeof row.pattern === "string" ? [`${row.pattern.replace(/^minecraft:/, "")}:${String(row.color)}`] : []));
+    const [x, y, z] = Array.from(pos as Int32Array, Number);
+    if (rows.length) out.push({ x, y, z, patterns: `patterns=${rows.join("+")}` });
+  }
+  return out;
+}
+
 /** Contents of block entities that hold something, keyed by block index. */
 export function blockEntityContents(root: NbtCompound, width: number, height: number, length: number): Map<number, BlockContents> {
   const out = new Map<number, BlockContents>();
@@ -163,16 +182,30 @@ export function parseSchematicNbt(root: NbtCompound): SchematicVolume {
   const paletteMax = asNumber(root.PaletteMax ?? Object.keys(asCompound(root.Palette, "Palette")).length, "PaletteMax");
   const palette = paletteFromNbt(asCompound(root.Palette, "Palette"), paletteMax);
   const blocks = decodeBlockData(asBytes(root.BlockData, "BlockData"), width * height * length);
+  const blockAt = (x: number, y: number, z: number) =>
+    x < 0 || y < 0 || z < 0 || x >= width || y >= height || z >= length ? "" : palette[blocks[idxXyz(x, y, z, width, length)]];
+  const stands = readStands(root).map((stand) => onSlope(stand, blockAt));
+  const put = (cell: number, state: string) => {
+    const index = palette.indexOf(state);
+    blocks[cell] = index < 0 ? palette.push(state) - 1 : index;
+  };
+  for (const { x, y, z, patterns } of bannerCells(root)) {
+    const cell = idxXyz(x, y, z, width, length);
+    const [base, props] = (palette[blocks[cell]] ?? "").split(/[[\]]/);
+    if (base.endsWith("_banner")) put(cell, `${base}[${[...(props ? [props] : []), patterns].join(",")}]`);
+  }
   for (const { x, y, z, state } of frameCells(root)) {
     if (x < 0 || y < 0 || z < 0 || x >= width || y >= height || z >= length) continue;
     const i = idxXyz(x, y, z, width, length);
-    if (!FRAME_REPLACEABLE.has(palette[blocks[i]].split("[")[0])) continue;
-    let index = palette.indexOf(state);
-    if (index < 0) index = palette.push(state) - 1;
-    blocks[i] = index;
+    const beneath = palette[blocks[i]];
+    if (!FRAME_REPLACEABLE.has(beneath.split("[")[0])) {
+      if (!FRAME.test(beneath)) stands.push({ x: x + 0.5, y, z: z + 0.5, state });
+      continue;
+    }
+    put(i, state);
   }
   const contents = blockEntityContents(root, width, height, length);
-  return { width, height, length, blocks, palette, contents };
+  return { width, height, length, blocks, palette, contents, stands };
 }
 
 export function parseSchematicBytes(bytes: Uint8Array): SchematicVolume {

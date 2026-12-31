@@ -1,0 +1,168 @@
+name: Plant Stall
+category: details
+sourceId: ours
+id: steps-plant-stall
+tags: stall, market, shop, minecart, cart, powered rail, barrel, tilted, garden, street, plants, flower pot, florist
+description: A market stall with potted plants standing in tilted minecarts. The carts lean on sloped powered rails with no power, which hold them like a brake. Build it facing east or west: on a north or south slope, carts side by side push each other down. The barrels behind are for the stock.
+legend:
+  F minecraft:polished_diorite
+  W minecraft:spruce_planks
+  O minecraft:stripped_oak_wood[axis=y]
+  s minecraft:oak_slab[type=bottom,waterlogged=false]
+  t minecraft:spruce_trapdoor[facing=east,half=bottom,open=true,powered=false,waterlogged=false]
+  b minecraft:barrel[facing=east,open=false]
+  i minecraft:spruce_fence[east=false,north=false,south=false,west=false,waterlogged=false]
+  L minecraft:oak_leaves[distance=7,persistent=true,waterlogged=false]
+  l minecraft:lantern[hanging=true,waterlogged=false]
+  T minecraft:rail[shape=east_west,waterlogged=false]
+  P minecraft:powered_rail[powered=false,shape=ascending_west,waterlogged=false]
+  1 minecraft:potted_torchflower
+  2 minecraft:potted_dead_bush
+  3 minecraft:potted_spruce_sapling
+  4 minecraft:potted_mangrove_propagule
+  5 minecraft:potted_oak_sapling
+  6 minecraft:potted_blue_orchid
+  7 minecraft:potted_poppy
+step: Build the counter, the wall and the posts
+layer 0:
+  FFFFF
+  FFFFF
+  FFFFF
+  FFFFF
+  FFFFF
+  FFFFF
+  FFFFF
+  FFFFF
+layer 1:
+  L...i
+  WOOOt
+  WOOOt
+  WOOOt
+  WOOOt
+  WOOOt
+  WOOOt
+  L...i
+layer 2:
+  L...i
+  WOss.
+  WO.s.
+  WO.s.
+  WO.s.
+  WO.s.
+  WOss.
+  L...i
+layer 3:
+  L...i
+  W....
+  W....
+  W....
+  W....
+  W....
+  W....
+  L...i
+layer 4:
+  L...i
+  W....
+  W....
+  W....
+  W....
+  W....
+  W....
+  L...i
+layer 5:
+  L...i
+  W....
+  W....
+  W....
+  W....
+  W....
+  W....
+  L...i
+step: Put two rails on the back ledge, with a gap between them
+note: They are only there to tilt the next ones, and come away again.
+layer 3:
+  L...i
+  W....
+  W....
+  WT...
+  W....
+  WT...
+  W....
+  L...i
+step: Put a powered rail in front of each
+note: Stand in front and face the wall. It slopes up to the rail behind it.
+layer 2:
+  L...i
+  WOss.
+  WO.s.
+  WOPs.
+  WO.s.
+  WOPs.
+  WOss.
+  L...i
+step: Move the two rails over to the gaps
+layer 3:
+  L...i
+  W....
+  WT...
+  W....
+  WT...
+  W....
+  W....
+  L...i
+step: Put a powered rail in front of those
+layer 2:
+  L...i
+  WOss.
+  WOPs.
+  WOPs.
+  WOPs.
+  WOPs.
+  WOss.
+  L...i
+step: Take the two rails away, put barrels on the ledge, and pots on and in front of them
+note: Click the front of a barrel to hang a pot in the air above the rail. This comes before the carts, which would be in the way.
+layer 3:
+  L...i
+  Wb...
+  Wb4..
+  Wb3..
+  Wb2..
+  Wb1..
+  Wb...
+  L...i
+layer 4:
+  L...i
+  W7...
+  W....
+  W6...
+  W....
+  W5...
+  W....
+  L...i
+step: Put a minecart on each powered rail
+note: A powered rail without power is a brake, so the carts stay on the slope. It has to run east to west, or carts side by side push each other down.
+cart c0: 2.5 2.5625 5.5 facing=south
+cart c1: 2.5 2.5625 4.5 facing=south
+cart c2: 2.5 2.5625 3.5 facing=south
+cart c3: 2.5 2.5625 2.5 facing=south
+step: Put the roof on
+layer 6:
+  sssss
+  sssss
+  sssss
+  sssss
+  sssss
+  sssss
+  sssss
+  sssss
+step: Hang two lanterns under it
+layer 5:
+  L...i
+  W....
+  W..l.
+  W....
+  W....
+  W..l.
+  W....
+  L...i
