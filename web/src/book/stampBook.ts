@@ -42,6 +42,7 @@ import { blockToolsHtml, mountBlockFilter } from "./blockTools";
 import { mountDesignPanel, type DesignInfo } from "./designPanel";
 import { mountBuildPalettes } from "./buildPalettes";
 import { arriving, takeOff } from "../viewer/flight";
+import { shadeEdges } from "../viewer/edgeShade";
 import { mountPictureOutlines, outlineOf } from "./pictureOutline";
 import { addRecent, readRecent, writeRecent } from "./recent";
 import { mountStartPage } from "./startPage";
@@ -1796,8 +1797,8 @@ export function mountStampHud(
         <div class="hud-block-filter" id="hud-block-filter" hidden></div>
         <div class="hud-library-tools">
           <span class="hud-layout" role="group" aria-label="Show as">
-            <button type="button" data-layout="grid" title="Show as pictures (B switches)" aria-label="Pictures"><span aria-hidden="true">▦</span><b>Pictures</b></button>
-            <button type="button" data-layout="list" title="Show as a list with names (B switches)" aria-label="List"><span aria-hidden="true">☰</span><b>List</b></button>
+            <button type="button" data-layout="grid" title="Show as pictures (B switches)" aria-label="Pictures">${icon("grid", 15)}<b>Pictures</b></button>
+            <button type="button" data-layout="list" title="Show as a list with names (B switches)" aria-label="List">${icon("rows", 15)}<b>List</b></button>
           </span>
           <select id="hud-sort" class="hud-sort" aria-label="Sort stamps" title="Sort by: Smallest/Largest = ground area the build covers; types = different blocks it uses">
             ${LIBRARY_SORTS.map((option) => `<option value="${option.value}">${esc(option.label)}</option>`).join("")}
@@ -2126,6 +2127,7 @@ export function mountStampHud(
     iconHtml: itemIconHtml,
     label,
   });
+  shadeEdges(root.querySelector<HTMLElement>(".hud-library-scroll")!);
   root.querySelector("#hud-book-open")!.addEventListener("click", () => book?.open());
   root.querySelector("#hud-block-filter")!.addEventListener("click", (event) => onBlockFilterClick(event.target as HTMLElement));
   root.querySelector("#hud-place-tools")!.addEventListener("click", onPlaceToolsClick);

@@ -2878,6 +2878,53 @@ test("while the stamps are on their way, an opening view covers the page, on a p
   await expect(page.locator("#phone-tabs")).toBeVisible();
 });
 
+test("on a phone no two buttons lie on each other, and icons sit in the middle of theirs", async ({ page }) => {
+  await openLoaded(page, `/#/redstone/${andGate.id}`);
+  await page.setViewportSize({ width: 390, height: 760 });
+  for (const pane of ["stamps", "build"]) {
+    await page.locator(`[data-pane-tab="${pane}"]`).click();
+    const covered = await page.locator("#hud-root button").evaluateAll((all) =>
+      all.flatMap((button) => {
+        const { x, y, width, height } = button.getBoundingClientRect();
+        const [cx, cy] = [x + width / 2, y + height / 2];
+        // What is scrolled out of its list is cut off there, not covered.
+        const list = button.closest(".hud-library-scroll")?.getBoundingClientRect();
+        if (list && (cy < list.top || cy > list.bottom)) return [];
+        if (!width || cy < 0 || cy > innerHeight || cx < 0 || cx > innerWidth || getComputedStyle(button).visibility === "hidden") return [];
+        const top = document.elementFromPoint(cx, cy)?.closest("button");
+        return top && top !== button && !top.contains(button) && top.closest("#hud-root") ? [`${button.className || button.title} under ${top.className || top.title}`] : [];
+      }));
+    expect(covered).toEqual([]);
+  }
+  await page.locator('[data-pane-tab="stamps"]').click();
+  for (const layout of ["grid", "list"]) {
+    const off = await page.locator(`[data-layout="${layout}"]`).evaluate((button) => {
+      const [outer, inner] = [button, button.querySelector("svg")!].map((el) => el.getBoundingClientRect());
+      return [outer.x + outer.width / 2 - inner.x - inner.width / 2, outer.y + outer.height / 2 - inner.y - inner.height / 2].map(Math.abs);
+    });
+    expect(Math.max(...off)).toBeLessThan(0.6);
+  }
+  await page.locator("#hud-book-open").click();
+  await expect(page.locator(".book-view")).toBeVisible();
+});
+
+test("the bars cast a shadow on the stamps only while some lie beneath them", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 640 });
+  await page.goto("/#/redstone");
+  await page.locator('[data-pane-tab="stamps"]').click();
+  const list = page.locator(".hud-library-scroll");
+  const shadows = () => list.evaluate((el) => ["::before", "::after"].map((edge) => Number(getComputedStyle(el, edge).opacity)));
+  await expect.poll(shadows).toEqual([0, 1]);
+  await list.evaluate((el) => el.scrollTo(0, 120));
+  await expect.poll(shadows).toEqual([1, 1]);
+  await list.evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  await expect.poll(shadows).toEqual([1, 0]);
+  // The view chosen is marked inside the frame around the two.
+  await page.locator('[data-layout="list"]').click();
+  const [frame, chosen] = await page.locator('[data-layout="list"]').evaluate((button) => [button.parentElement!, button].map((el) => el.getBoundingClientRect().right));
+  expect(chosen).toBeLessThan(frame);
+});
+
 test("a book that cannot open says so", async ({ page }) => {
   await page.route("**/catalog.json", (route) => route.fulfill({ body: "not a list" }));
   await page.goto("/");
