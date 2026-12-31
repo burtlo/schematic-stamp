@@ -15,7 +15,7 @@ reading of the layout is not.
    the ports, and one grid per layer (x across, z down, layers bottom to top).
 2. **Know what it should do.** The circuit test file beside the schematic (`schematic.circuit.json` in a stamp,
    `<name>.circuit.json` beside any `.schem`/`.litematic`) holds `ports` (name, kind, x/y/z, block, join, attach,
-   drives) and `tests`; it wins over the older `circuit` section in `stamp.json`. Full format:
+   drives), `tests` and optional `debug`; it wins over the older `circuit` section in `stamp.json`. Full format:
    `docs/circuit-tests.md`. Test forms:
    - `truth`: `in`, `out`, `rows` like `"01:1"`, one hex digit per port; optional `ticks` per row (default 30).
    - `steps`: `set` {port: value}, `run` n ticks, `expect` {port: value}, `press` port, `bump` port, `mark` port,
@@ -40,7 +40,8 @@ reading of the layout is not.
 5. **Read the report.** `build/bench/report.json` (`buildprint-voice/redstone-bench/report.json` for a direct
    `runBench`): per circuit `passed`, `failures` (tick, test name, message, and `blocks`, a snapshot of every stateful
    block at that moment in stamp coordinates), `outputs` (each output's changes as `tick:value`), `log` (each step
-   with the tick it finished). `wires.json` has the same for wires.
+   with the tick it finished), and with `debug` set `watch`, `snapshots` (breakpoints) and `trace`. `wires.json` has
+   the same for wires.
 6. **Fix and run again** until it passes, then re-render (`tools/render_ingame_preview.py --schem <dir>`,
    `tools/make_thumbs.py --category redstone --force`, `web: npm run generate-guides`).
 

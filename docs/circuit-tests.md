@@ -6,7 +6,7 @@ outputs tick by tick. The schematic itself is never changed, so you can share or
 
 ```
 my-door.litematic         the schematic, as Litematica or WorldEdit saved it
-my-door.circuit.json      its tests: ports and tests
+my-door.circuit.json      its tests: ports, tests, and what to watch while debugging
 ```
 
 A library stamp's test file is `library/<category>/<id>/schematic.circuit.json`. When a stamp has one, it is used in
@@ -18,6 +18,7 @@ place of the `circuit` section that older stamps keep in `stamp.json`.
 | --- | --- |
 | `npm run stamp -- test` | Runs every redstone stamp in `library/redstone` that has tests (about 25 s for 60 circuits). |
 | `npm run stamp -- test <paths>` | Runs schematics, `.circuit.json` files, stamp folders, or every schematic with tests in a folder. |
+| `npm run stamp -- test --trace <paths>` | Also records every block change on every tick (see Debug below). |
 | `npm run stamp -- circuit new <schematic>` | Writes a starter test file. Finds levers, buttons, plates and daylight sensors (inputs) and lamps, pistons, droppers and dispensers (outputs), runs the circuit once, and records its state at rest as the first test. |
 | `npm run stamp -- circuit split` | Writes `schematic.circuit.json` for each library stamp from its `stamp.json`. A file that is already there is kept. |
 | `npm run stamp -- examples --list` | Lists the example circuits in `examples/redstone`. |
@@ -45,7 +46,11 @@ Fabric (drop `--offline` from `circuit_tests.run_bench` if your Gradle cache is 
   "tests": [
     { "name": "truth table", "description": "Every lever combination.",
       "truth": { "in": ["A", "B"], "out": ["Q"], "rows": ["00:1", "01:1", "10:1", "11:0"] } }
-  ]
+  ],
+  "debug": {
+    "watch": ["Q", { "name": "torch", "x": 3, "y": 1, "z": 1 }],
+    "breakpoints": [{ "name": "lamp goes out", "when": { "Q": 0 } }]
+  }
 }
 ```
 
@@ -93,6 +98,39 @@ How the bench drives and reads them:
 Before the tests, every block reacts to its neighbours and the circuit settles for 60 ticks, standing on a stone
 floor so nothing falls.
 
+**Debug** is optional:
+
+- `watch`: ports, or named cells `{name, x, y, z}`, whose value and block state are recorded every time they change.
+- `breakpoints`: moments where the bench records every port's and watched cell's value and a snapshot of every block
+  that has state. Each takes an optional `name`, and one of:
+  - `{"at": 120}`: a tick;
+  - `{"when": {"H": 0}}`: the first tick a condition holds (again each time it starts holding). Values can compare:
+    `{"when": {"Q": ">0", "P": ">=8"}}` (`=`, `!=`, `>`, `>=`, `<`, `<=`); every condition must hold;
+  - `{"changes": "D"}`: every change of a port or watched cell.
+
+  and optionally `"test": "truth table"` (only during that test), `"hits": 2` (only the second time it is hit;
+  `[2, 4]` for the second to the fourth) and `"log": true` (a logpoint: record the values, no block snapshot).
+- `trace: true`: record every block change in the circuit's box, tick by tick (the same as `test --trace`).
+
+`stamp test` prints each hit with the values at that moment, and each watch's changes; the report has the snapshots
+in full.
+
+To debug without editing the test file, add watches and breakpoints on the command line. They are added to those in
+the file, and a breakpoint only applies to circuits that have the ports it names:
+
+```
+npm run stamp -- test my-door.circuit.json --watch Q --watch torch=3,1,1 --break "Q=1" --break "~D#2" --log "P>=8" --break 120
+```
+
+| Option | Means |
+| --- | --- |
+| `--watch Q`, `--watch 3,1,1`, `--watch torch=3,1,1` | Watch a port, or the block at x,y,z (named torch). |
+| `--break 120` | Break at tick 120. |
+| `--break "Q=1"`, `--break "Q>=8&P=0"` | Break when the condition starts to hold. |
+| `--break "~D"` | Break every time D changes. |
+| `...#2`, `...#2-4` | Only on the second hit, or the second to the fourth. |
+| `--log ...` | The same, but only print the values. |
+
 ## Writing tests for your own circuit
 
 1. `npm run stamp -- circuit new my-door.litematic` finds the ports and records the circuit at rest.
@@ -101,5 +139,6 @@ floor so nothing falls.
    `seen` for anything with timing.
 4. `npm run stamp -- test my-door.circuit.json`. A failure names the test, the tick and the values; the report holds
    a snapshot of every block at that moment.
+5. Add `debug` watches and breakpoints where it goes wrong, and read the watches and snapshots that `stamp test` prints.
 
 The examples in `examples/redstone` show each kind of test; see its README.

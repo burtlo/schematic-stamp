@@ -19,8 +19,8 @@ Every example passes on the redstone bench in Minecraft 26.3.
 | `redstone-comparator-subtract` | Analog strength: a truth table where the answer depends on 15 − 11 = 4 being too weak. |
 | `redstone-sticky-piston`, `redstone-slime-platform` | A piston as an output (1 while extended). |
 | `redstone-dust-staircase` | A signal carried five blocks up. |
-| `redstone-sculk-call-bays` | Timing and noise: `press`, `seen`, `count` toggles and `vibrate`, four named tests. |
-| `redstone-silver-call` | The Silver Brewer, a large machine (a potion brewer, a silent lift and a sculk call): `count` on/toggles over hundreds of ticks, noise rejection. |
+| `redstone-sculk-call-bays` | Timing and noise: `press`, `seen`, `count` toggles and `vibrate`, four named tests, plus `debug` watches (including a cell that is not a port) and breakpoints. |
+| `redstone-silver-call` | The Silver Brewer, a large machine (a potion brewer, a silent lift and a sculk call): `count` on/toggles over hundreds of ticks, noise rejection, watches and three kinds of breakpoints. |
 
 The schematics here are ours (Buildprint), released CC0 like the rest of the repository, except the Silver Brewer.
 It is our rebuild of Rexxstone's Fully Automatic Potion Brewer (a free download on

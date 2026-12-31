@@ -146,8 +146,74 @@ def gradle() -> list[str]:
     return [str(BENCH / ("gradlew.bat" if os.name == "nt" else "gradlew"))]
 
 
-def run_bench(entries: list[tuple[str, Path, dict]], *, wires: bool = False, offline: bool = True) -> dict:
-    """Run the entries in the bench and return its report."""
+def parse_watch(text: str) -> str | dict:
+    """--watch: a port name, "x,y,z", or "name=x,y,z"."""
+    name, _, where = text.rpartition("=") if "=" in text else ("", "", text)
+    parts = where.split(",")
+    if len(parts) == 3 and all(p.strip().lstrip("-").isdigit() for p in parts):
+        x, y, z = (int(p) for p in parts)
+        return {"name": name or f"{x},{y},{z}", "x": x, "y": y, "z": z}
+    return text
+
+
+def parse_break(text: str) -> dict:
+    """--break: "120" (a tick), "Q=1" or "Q>=8" (when it starts to hold; several joined by "&"), or "~Q" (every change).
+
+    A trailing "#2" fires on the second hit only, "#2-4" on the second to the fourth.
+    """
+    text, _, hits = text.partition("#")
+    bp: dict = {"name": text}
+    if hits:
+        low, _, high = hits.partition("-")
+        bp["hits"] = [int(low), int(high)] if high else int(low)
+    if text.isdigit():
+        bp["at"] = int(text)
+    elif text.startswith("~"):
+        bp["changes"] = text[1:]
+    else:
+        when = {}
+        for part in text.split("&"):
+            for op in (">=", "<=", "!=", ">", "<", "="):
+                if op in part:
+                    port, value = part.split(op, 1)
+                    when[port.strip()] = int(value) if op == "=" else op + value.strip()
+                    break
+            else:
+                raise SystemExit(f"--break {text!r}: write a tick (120), a condition (Q=1, Q>=8) or ~Q for every change")
+        bp["when"] = when
+    return bp
+
+
+def with_debug(circuit: dict, *, trace: bool = False, watch: list[str] = (), breaks: list[str] = (), logs: list[str] = ()) -> dict:
+    """The circuit with extra debug settings from the command line, added to those in its test file."""
+    if not (trace or watch or breaks or logs):
+        return circuit
+    debug = dict(circuit.get("debug", {}))
+    if trace:
+        debug["trace"] = True
+    ports = {p["name"] for p in circuit.get("ports", [])}
+    if watch:
+        extra = [w for w in (parse_watch(w) for w in watch) if isinstance(w, dict) or w in ports]
+        debug["watch"] = [*debug.get("watch", []), *extra]
+    known = ports | {w if isinstance(w, str) else w["name"] for w in debug.get("watch", [])}
+
+    def applies(bp: dict) -> bool:
+        """A command-line breakpoint applies to the circuits that have every port it names."""
+        named = set(bp.get("when", {})) | ({bp["changes"]} if "changes" in bp else set())
+        return named <= known
+
+    if breaks or logs:
+        extra = [bp for bp in [*(parse_break(b) for b in breaks), *({**parse_break(b), "log": True} for b in logs)] if applies(bp)]
+        debug["breakpoints"] = [*debug.get("breakpoints", []), *extra]
+    return {**circuit, "debug": debug}
+
+
+def run_bench(entries: list[tuple[str, Path, dict]], *, wires: bool = False, offline: bool = True, trace: bool = False,
+              watch: list[str] = (), breaks: list[str] = (), logs: list[str] = ()) -> dict:
+    """Run the entries in the bench and return its report. trace records every block change of every circuit; watch,
+    breaks and logs add watches, breakpoints and logpoints (see parse_watch and parse_break)."""
+    entries = [(name, path, with_debug(circuit, trace=trace, watch=watch, breaks=breaks, logs=logs))
+               for name, path, circuit in entries]
     WORK.mkdir(parents=True, exist_ok=True)
     manifest = WORK / "manifest.json"
     report = WORK / "report.json"
@@ -175,18 +241,30 @@ def print_report(report: dict) -> bool:
             print(f"    tick {failure['tick']} ({failure.get('test', '')}): {failure['message']}")
         if len(failures) > 5:
             print(f"    ... {len(failures) - 5} more in the report")
+        snaps = circuit.get("snapshots", [])
+        for snap in snaps[:20]:
+            values = " ".join(f"{k}={v}" for k, v in (snap.get("values") or {}).items())
+            word = "log  " if snap.get("kind") == "log" else "break"
+            print(f"    {word} tick {snap['tick']} ({snap.get('test', '')}): {snap['reason']}" + (f"  [{values}]" if values else ""))
+        if len(snaps) > 20:
+            print(f"    ... {len(snaps) - 20} more breakpoint hits in the report")
+        if circuit.get("watch"):
+            for name, changes in circuit["watch"].items():
+                shown = ", ".join(c.split(" ")[0] for c in changes[:12])
+                print(f"    watch {name}: {shown}" + (" ..." if len(changes) > 12 else ""))
     for skipped in report.get("skipped", []):
         print(f"SKIP {skipped['id']}: {skipped['reason']}")
     print(f"\n{report.get('passed', 0)} passed, {report.get('failed', 0)} failed. Report: {WORK / 'report.json'}")
     return not report.get("failed") and not any("could not" in s["reason"] for s in report.get("skipped", []))
 
 
-def cmd_test(paths: list[str], wires: bool = False) -> int:
+def cmd_test(paths: list[str], wires: bool = False, trace: bool = False, watch: list[str] = (),
+             breaks: list[str] = (), logs: list[str] = ()) -> int:
     entries = find([Path(p) for p in paths] or [LIBRARY / "redstone"])
     if not entries:
         print("No circuits with tests found. Write one with: npm run stamp -- circuit new <schematic>")
         return 1
-    return 0 if print_report(run_bench(entries, wires=wires)) else 1
+    return 0 if print_report(run_bench(entries, wires=wires, trace=trace, watch=watch, breaks=breaks, logs=logs)) else 1
 
 
 def detect_ports(schematic: Path) -> list[dict]:

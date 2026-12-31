@@ -332,5 +332,30 @@
         }
       ]
     }
-  ]
+  ],
+  "debug": {
+    "watch": [
+      "QA",
+      "QB",
+      "QC",
+      {
+        "name": "sensor A",
+        "x": 1,
+        "y": 11,
+        "z": 3
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "bay A lights",
+        "when": {
+          "QA": 1
+        }
+      },
+      {
+        "name": "bay B lamp changes",
+        "changes": "QB"
+      }
+    ]
+  }
 }

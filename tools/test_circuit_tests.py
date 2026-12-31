@@ -63,6 +63,33 @@ class FindTests(unittest.TestCase):
         self.assertEqual(ct.find([self.root]), [])
 
 
+class DebugOptionTests(unittest.TestCase):
+    def test_watch_takes_a_port_or_a_cell(self) -> None:
+        self.assertEqual(ct.parse_watch("Q"), "Q")
+        self.assertEqual(ct.parse_watch("3,1,2"), {"name": "3,1,2", "x": 3, "y": 1, "z": 2})
+        self.assertEqual(ct.parse_watch("torch=3,1,2"), {"name": "torch", "x": 3, "y": 1, "z": 2})
+
+    def test_break_takes_a_tick_a_condition_or_a_change(self) -> None:
+        self.assertEqual(ct.parse_break("120")["at"], 120)
+        self.assertEqual(ct.parse_break("Q=1")["when"], {"Q": 1})
+        self.assertEqual(ct.parse_break("QA>0&QB=0")["when"], {"QA": ">0", "QB": 0})
+        self.assertEqual(ct.parse_break("Q>=8")["when"], {"Q": ">=8"})
+        self.assertEqual(ct.parse_break("~D")["changes"], "D")
+        self.assertEqual(ct.parse_break("~D#2")["hits"], 2)
+        self.assertEqual(ct.parse_break("Q=1#2-4")["hits"], [2, 4])
+        with self.assertRaises(SystemExit):
+            ct.parse_break("lamp on")
+
+    def test_command_line_debug_adds_to_the_file_and_skips_missing_ports(self) -> None:
+        c = {**circuit(), "debug": {"watch": ["A"], "breakpoints": [{"at": 5}]}}
+        debug = ct.with_debug(c, trace=True, watch=["A", "Z", "1,2,3"], breaks=["A=1", "Z=1"], logs=["~A"])["debug"]
+        self.assertTrue(debug["trace"])
+        self.assertEqual(debug["watch"], ["A", "A", {"name": "1,2,3", "x": 1, "y": 2, "z": 3}])
+        self.assertEqual([bp.get("when") or bp.get("changes") or bp.get("at") for bp in debug["breakpoints"]], [5, {"A": 1}, "A"])
+        self.assertTrue(debug["breakpoints"][-1]["log"])
+        self.assertIs(ct.with_debug(c), c)
+
+
 class StarterTests(unittest.TestCase):
     def test_finds_levers_and_the_lamp(self) -> None:
         ports = ct.detect_ports(NAND / "schematic.schem")

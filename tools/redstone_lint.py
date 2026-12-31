@@ -314,8 +314,9 @@ def main() -> int:
 	args = parser.parse_args()
 	folders = list(args.stamps)
 	if args.category:
-		folders += sorted(p.parent for p in (Path("library") / args.category).glob("*/schematic.schem"))
-	if not folders:
+		library = Path(__file__).resolve().parent.parent / "library"
+		folders += sorted(p.parent for p in (library / args.category).glob("*/schematic.schem"))
+	if not folders and not args.category:
 		parser.error("give stamp folders or --category")
 	sys.stdout.reconfigure(encoding="utf-8")
 	errors = 0
