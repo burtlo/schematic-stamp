@@ -33,10 +33,12 @@ export function popOut({ button: given, pop, place, mayClose }: PopOutOptions): 
   pop.setAttribute("role", "dialog");
   pop.hidden = true;
 
+  /** Its corners turn into the button's on the way, or both would show while it lies over the button. */
+  const corner = () => getComputedStyle(current()).borderTopRightRadius;
   const buttonClip = () => {
     const rect = current().getBoundingClientRect();
     const box = pop.getBoundingClientRect();
-    return `inset(${rect.top - box.top}px ${box.right - rect.right}px ${box.bottom - rect.bottom}px ${rect.left - box.left}px round 6px)`;
+    return `inset(${rect.top - box.top}px ${box.right - rect.right}px ${box.bottom - rect.bottom}px ${rect.left - box.left}px round ${corner()})`;
   };
 
   function open(): void {
@@ -50,11 +52,13 @@ export function popOut({ button: given, pop, place, mayClose }: PopOutOptions): 
     // Opened again while it was still closing, it goes on from where it is.
     if (fresh) {
       pop.style.clipPath = buttonClip();
+      pop.style.borderRadius = corner();
       void pop.offsetWidth;
     }
     pop.inert = false;
     pop.classList.add("open");
     pop.style.clipPath = "inset(0 round 12px)";
+    pop.style.borderRadius = "12px";
     button.setAttribute("aria-expanded", "true");
     button.classList.add("under-pop");
   }
@@ -67,6 +71,7 @@ export function popOut({ button: given, pop, place, mayClose }: PopOutOptions): 
     pop.classList.remove("open");
     pop.inert = true;
     pop.style.clipPath = buttonClip();
+    pop.style.borderRadius = corner();
     button.setAttribute("aria-expanded", "false");
     // Seen again at once, so it can take the keyboard; the panel lies over it until it is gone.
     button.classList.remove("under-pop");

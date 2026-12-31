@@ -6,7 +6,38 @@ import java.nio.file.Path;
 import static local.buildprintvoice.VoiceCommand.Action.*;
 
 final class VoiceCommandChecks {
+    /** One word or two, a stamp is found by what was heard; a name that matches exactly goes first. */
+    private static void checkCatalogNames() throws Exception {
+        Path game = Files.createTempDirectory("voice-names");
+        try {
+            for (String file : new String[]{"details/waterwheel.schem", "details/fire place.schem", "details/fireplace.schem", "others/lighthouse.schem", "redstone/sun rise.schem"}) {
+                Path path = game.resolve("schematics").resolve(file);
+                Files.createDirectories(path.getParent());
+                Files.createFile(path);
+            }
+            var catalog = BlueprintCatalog.read(game, game);
+            String[][] heard = {
+                    {"water wheel", "details/waterwheel.schem"}, {"the water wheel", "details/waterwheel.schem"},
+                    {"waterwheel", "details/waterwheel.schem"}, {"detail water wheel", "details/waterwheel.schem"},
+                    {"light house", "others/lighthouse.schem"}, {"sunrise", "redstone/sun rise.schem"},
+                    {"fire place", "details/fire place.schem"}, {"fireplace", "details/fireplace.schem"},
+            };
+            for (String[] pair : heard) {
+                var found = catalog.find(pair[0]);
+                if (found.browse() || found.entries().size() != 1 || !found.entries().getFirst().file().equals(pair[1])) {
+                    throw new AssertionError("\"" + pair[0] + "\" should find " + pair[1] + ", found " + found.entries().size());
+                }
+            }
+            if (!catalog.find("wind mill").entries().isEmpty()) throw new AssertionError("Found a stamp that is not there");
+        } finally {
+            try (var files = Files.walk(game)) {
+                for (Path path : files.sorted(java.util.Comparator.reverseOrder()).toList()) Files.delete(path);
+            }
+        }
+    }
+
     public static void main(String[] args) throws Exception {
+        checkCatalogNames();
         check("Put a blueprint of Woodland Cabin here where I’m looking!", SHOW, "woodland cabin", 0);
         check("Preview assetsjn-odd-iris-x538-z342.schem here.", SHOW, "assetsjn-odd-iris-x538-z342.schem", 0);
         check("Move.", MOVE, "", 0);
