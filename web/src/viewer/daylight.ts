@@ -43,23 +43,43 @@ const LIGHTMAP = /* glsl */ `
   }
 `;
 
+/** How blocks move: dropped in, poured down into what is left of a wall, or popped off where they are. */
+export const LAND = 0;
+export const POUR = 1;
+export const POP = 2;
+
 /**
- * Blocks landing one by one: `drop` is the middle of a corner's block, and how late that block comes, 0 to 1. `landing`
- * is how far along all of it is, and how high blocks come from. A build without `drop` stands as it is.
+ * Blocks that come and go one by one: `drop` is the middle of a corner's block, and its turn, 0 to 1. `landing` is how
+ * much of it all is there, how high blocks drop from, which way they move, and the height they pour down to. A build
+ * without `drop` stands as it is.
  */
 const LANDING = /* glsl */ `
   attribute vec4 drop;
-  uniform vec2 landing;
+  uniform vec4 landing;
   vec3 landed(vec3 at) {
-    float part = landing.x >= 1.0 ? 1.0 : clamp((landing.x - 0.6 * drop.w) / 0.4, 0.0, 1.0);
-    return mix(drop.xyz, at, smoothstep(0.0, 0.3, part)) + vec3(0.0, landing.y * (1.0 - part * part), 0.0);
+    if (landing.x >= 1.0) return at;
+    // What pours starts at the foot of the wall, where the blocks above follow.
+    float turn = landing.z == 1.0 ? 1.0 - drop.w : drop.w;
+    float part = clamp((landing.x - 0.7 * turn) / 0.3, 0.0, 1.0);
+    float gone = 1.0 - part;
+    if (landing.z == 1.0) {
+      at = mix(drop.xyz, at, (1.0 - smoothstep(0.75, 1.0, gone)) * mix(1.0, 0.94, step(0.001, gone)));
+      return at - vec3(0.0, max(drop.y - landing.w, 0.0) * gone * gone, 0.0);
+    }
+    if (landing.z == 2.0) return mix(drop.xyz, at, 1.0 - gone * gone) + vec3(0.0, 0.5 * sin(3.1416 * gone), 0.0);
+    // Falls faster and faster, and gives a little as it lands.
+    float fall = min(part / 0.7, 1.0);
+    float squash = 0.22 * sin(3.1416 * clamp((part - 0.7) / 0.3, 0.0, 1.0));
+    float foot = drop.y - 0.5;
+    at.y = foot + (at.y - foot) * (1.0 - squash);
+    return mix(drop.xyz, at, smoothstep(0.0, 0.2, part)) + vec3(0.0, landing.y * (1.0 - fall * fall), 0.0);
   }
 `;
 
 /** Draw blocks lit by their "light" attribute, with texture, tint, shade and light multiplied as sRGB values. */
 export function gameLit(material: THREE.MeshBasicMaterial): THREE.MeshBasicMaterial {
   material.userData.lit = true;
-  const landing = { value: new THREE.Vector2(1, 0) };
+  const landing = { value: new THREE.Vector4(1, 0, LAND, 0) };
   material.userData.landing = landing;
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, lightUniforms, { landing });

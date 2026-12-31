@@ -9,7 +9,7 @@ import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
 import { spreadLight, type LightGrid } from "../schem/light";
 import { buildSchematicMesh, idxXyz, type McAssets, type MeshArrays, type VoxelHidden } from "../schem/meshBuild";
-import { gameLit } from "./daylight";
+import { gameLit, LAND, POP, POUR } from "./daylight";
 import { CORNERS, SIDES, spaceAt, type FloorPlan, type Opening, type Space } from "./floors";
 import { reducedMotion } from "./panelMotion";
 import { geometryFromArrays, lightGround, type LoadedSchematic } from "./schematicMesh";
@@ -21,8 +21,13 @@ const LIFTED = 0xffff;
 const PLAN_ONLY = 0x100;
 
 /** How long blocks take to drop into place, and to go, and how high they come from. */
-const WALL = { drops: 420, goes: 260, height: 2.5 };
-const UPPER = { drops: 760, goes: 560, height: 7 };
+const WALL = { drops: 460, goes: 320, height: 1.6 };
+const UPPER = { drops: 950, goes: 700, height: 5 };
+/** The roof is this far off before walls start to go. */
+const ROOF_FIRST = 0.35;
+/** To compare: walls fade with `?walls=fade` in the address. */
+const FADES = new URLSearchParams(window.location.search).get("walls") === "fade";
+const FADE_MS = 260;
 /** The longest step in time between two pictures, so that a slow one holds a move up instead of jumping ahead. */
 const LONGEST_STEP = 34;
 /** How squarely the viewer faces a side for its walls to sink; a little less to keep them down. */
@@ -92,12 +97,7 @@ function withoutHoles(marks: Uint8Array, width: number, length: number): Uint8Ar
 /** Something that comes and goes with the walls on some sides: blocks one by one, or a frame once they are there. */
 type Wall = { bits: number; mesh: THREE.Object3D; materials: THREE.Material[] | null; up: number };
 
-const landingOf = (material: THREE.Material): THREE.Vector2 => (material.userData.landing as { value: THREE.Vector2 }).value;
-/** A number from 0 to 1 that is always the same for a block. */
-const chance = (x: number, y: number, z: number): number => {
-  const n = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453;
-  return n - Math.floor(n);
-};
+const landingOf = (material: THREE.Material): THREE.Vector4 => (material.userData.landing as { value: THREE.Vector4 }).value;
 
 export function createInsideView(scene: THREE.Scene, renderer: THREE.WebGLRenderer, camera: THREE.Camera, target: THREE.Vector3, redraw: () => void): InsideView {
   const group = new THREE.Group();
@@ -206,7 +206,7 @@ export function createInsideView(scene: THREE.Scene, renderer: THREE.WebGLRender
 
   function stand({ mesh, materials, up }: Wall): void {
     mesh.visible = materials ? up > 0.001 : up > 0.9;
-    materials?.forEach((each) => landingOf(each).set(up, WALL.height));
+    materials?.forEach((each) => (FADES ? (each.opacity = up) : (landingOf(each).x = up)));
   }
 
   function tick(): void {
@@ -217,10 +217,12 @@ export function createInsideView(scene: THREE.Scene, renderer: THREE.WebGLRender
     look();
     let busy = false;
     for (const wall of walls) {
-      // While upper floors land, the walls under them stand.
-      const goal = sunk(wall.bits) && !(moving && !moving.goes) ? 0 : 1;
+      // While upper floors land, the walls under them stand; when they go, the walls wait their turn.
+      const goal = sunk(wall.bits) && !(moving && !(moving.goes && moving.up < ROOF_FIRST)) ? 0 : 1;
       if (wall.up === goal) continue;
-      wall.up = reducedMotion() ? goal : goal ? Math.min(1, wall.up + passed / WALL.drops) : Math.max(0, wall.up - passed / WALL.goes);
+      // One that turns back halfway goes the way it came.
+      if (wall.up === 0 || wall.up === 1) wall.materials?.forEach((each) => (landingOf(each).z = goal ? LAND : POUR));
+      wall.up = reducedMotion() ? goal : goal ? Math.min(1, wall.up + passed / (FADES ? FADE_MS : WALL.drops)) : Math.max(0, wall.up - passed / (FADES ? FADE_MS : WALL.goes));
       stand(wall);
       busy = true;
     }
@@ -268,23 +270,30 @@ export function createInsideView(scene: THREE.Scene, renderer: THREE.WebGLRender
     outlines.clear();
   }
 
-  /** Blocks that can come and go one by one, the lowest first. */
-  function piece(built: MeshArrays, origin: MeshArrays, like: THREE.MeshBasicMaterial[], from: number): THREE.Mesh {
+  /**
+   * Blocks that can come and go one by one, dropping from this high: layer by layer, each in a sweep across the house.
+   * `sweep` is how much of the turn is the sweep's.
+   */
+  function piece(built: MeshArrays, origin: MeshArrays, like: THREE.MeshBasicMaterial[], from: number, sweep: number): THREE.Mesh {
     const geometry = geometryFromArrays(built, origin);
     const cells = built.cells!;
     let [low, high] = [Infinity, -Infinity];
-    for (let i = 1; i < cells.length; i += 3) [low, high] = [Math.min(low, cells[i]), Math.max(high, cells[i])];
+    let [near, far] = [Infinity, -Infinity];
+    for (let i = 0; i < cells.length; i += 3) {
+      [low, high] = [Math.min(low, cells[i + 1]), Math.max(high, cells[i + 1])];
+      [near, far] = [Math.min(near, cells[i] + cells[i + 2]), Math.max(far, cells[i] + cells[i + 2])];
+    }
     const drop = new Float32Array((cells.length / 3) * 4);
     for (let i = 0, to = 0; i < cells.length; i += 3) {
       const [x, y, z] = [cells[i], cells[i + 1], cells[i + 2]];
       drop[to++] = x + 0.5 - origin.center[0];
       drop[to++] = y + 0.5 - origin.min[1];
       drop[to++] = z + 0.5 - origin.center[2];
-      drop[to++] = 0.7 * ((y - low) / Math.max(1, high - low)) + 0.3 * chance(x, y, z);
+      drop[to++] = (1 - sweep) * ((y - low) / Math.max(1, high - low)) + sweep * ((x + z - near) / Math.max(1, far - near));
     }
     geometry.setAttribute("drop", new THREE.BufferAttribute(drop, 4));
     const mesh = new THREE.Mesh(geometry, like.map((each) => gameLit(new THREE.MeshBasicMaterial({ map: each.map, vertexColors: true, transparent: each.transparent, depthWrite: each.depthWrite, alphaTest: each.alphaTest, side: each.side }))));
-    mesh.material.forEach((each) => landingOf(each).set(1, from));
+    mesh.material.forEach((each) => landingOf(each).set(1, from, LAND, low - 0.5 - origin.min[1]));
     // Blocks start above where they belong, which its bounds know nothing of.
     mesh.frustumCulled = false;
     return mesh;
@@ -328,15 +337,17 @@ export function createInsideView(scene: THREE.Scene, renderer: THREE.WebGLRender
     entering = !still && goes;
     if (still) settle();
     else if (goes) {
-      const mesh = piece(build((x, y, z) => !(next[at(x, y, z)] === LIFTED && seen(before, wasFacing, at(x, y, z))) || hidden(x, y, z), loaded.grid, true), origin, like, UPPER.height);
+      const mesh = piece(build((x, y, z) => !(next[at(x, y, z)] === LIFTED && seen(before, wasFacing, at(x, y, z))) || hidden(x, y, z), loaded.grid, true), origin, like, UPPER.height, 0.25);
+      for (const each of mesh.material as THREE.Material[]) landingOf(each).z = POP;
       settle();
       group.add(mesh);
       moving = { mesh, up: 1, goes, done: () => undefined };
     } else {
       // All that is there stays until the upper part has landed on it.
-      const mesh = piece(build((x, y, z) => !(before[at(x, y, z)] === LIFTED && seen(next, plan ? facing : 0, at(x, y, z))) || hidden(x, y, z), grid, true), origin, like, UPPER.height);
+      const mesh = piece(build((x, y, z) => !(before[at(x, y, z)] === LIFTED && seen(next, plan ? facing : 0, at(x, y, z))) || hidden(x, y, z), grid, true), origin, like, UPPER.height, 0.25);
       for (const each of names) each.visible = false;
-      moving = { mesh, up: 0, goes, done: () => (settle(), landed()) };
+      // Walls that were down come back first, for the upper part to land on.
+      moving = { mesh, up: walls.some(({ up }) => up < 1) ? -0.35 : 0, goes, done: () => (settle(), landed()) };
       for (const each of mesh.material as THREE.Material[]) landingOf(each).x = 0;
       group.add(mesh);
     }
@@ -346,9 +357,9 @@ export function createInsideView(scene: THREE.Scene, renderer: THREE.WebGLRender
       const { base } = plan;
       for (const bits of new Set(next)) {
         if (bits === SHOWN || bits === LIFTED) continue;
-        const built = build((x, y, z) => next[at(x, y, z)] !== bits || hidden(x, y, z), grid, true);
+        const built = build((x, y, z) => next[at(x, y, z)] !== bits || hidden(x, y, z), grid, !FADES);
         if (!built.positions.length) continue;
-        const mesh = piece(built, origin, like, WALL.height);
+        const mesh = FADES ? new THREE.Mesh(geometryFromArrays(built, origin), like.map((each) => gameLit(new THREE.MeshBasicMaterial({ map: each.map, vertexColors: true, transparent: true, depthWrite: each.depthWrite, alphaTest: 0.01, side: each.side })))) : piece(built, origin, like, WALL.height, 0.6);
         mesh.castShadow = true;
         addWall(mesh, bits, mesh.material as THREE.Material[]);
       }
