@@ -5,6 +5,8 @@
  *
  * Arrows move, Page Up / Page Down go a screen at a time, Enter opens the stamp in 3D, Esc goes back.
  */
+import type { BackdropPicker } from "./backdropPicker";
+import { backdropAttrs } from "./backdrops";
 import { returnTo, takeOff } from "../viewer/flight";
 import { shadeEdges } from "../viewer/edgeShade";
 import { fadePage } from "../viewer/panelMotion";
@@ -42,6 +44,8 @@ export type BookSource = PageSource & {
   isStarred: (id: string) => boolean;
   toggleStar: (id: string) => void;
   closeKeep: () => void;
+  /** The colour behind the pictures; its button here is .book-backdrop. */
+  backdrop: BackdropPicker;
   /** On a phone, where the panel and its buttons are out of sight: the categories and the order. */
   toCategories: () => void;
   sorts: () => { value: string; label: string }[];
@@ -177,6 +181,7 @@ export function mountBookView(source: BookSource): BookView {
         <button type="button" class="book-close" data-close title="Back to the 3D view (Esc)" aria-label="Back to the 3D view">${icon("bookOpen", 18)}<span>3D view</span></button>
         <button type="button" class="book-only-phone" data-to-categories title="All categories" aria-label="All categories">${icon("bookOpen", 18)}</button>
         <select class="book-place" aria-label="Browse"></select>
+        <button type="button" class="backdrop-button book-backdrop"><i class="backdrop-chip"></i></button>
         <input class="book-search" type="search" placeholder="Search names or blocks" autocomplete="off" aria-label="Search">
         <span class="book-layout" role="group" aria-label="Show as">
           <button type="button" data-book-layout="pictures" title="Big pictures (B switches)">${icon("grid", 15)}<span>Pictures</span></button>
@@ -239,6 +244,7 @@ export function mountBookView(source: BookSource): BookView {
     // Its own clicks may have redrawn what was clicked, so ask where the click went, not what holds it now.
     if (event.composedPath().includes(page.el)) return;
     if (target.closest("[data-close]")) return close();
+    if (target.closest(".book-backdrop")) return source.backdrop.press();
     if (target.closest("[data-to-categories]")) return source.toCategories();
     const layoutBtn = target.closest<HTMLElement>("[data-book-layout]");
     if (layoutBtn) return setLayout(layoutBtn.dataset.bookLayout as BookLayout);
@@ -350,11 +356,13 @@ export function mountBookView(source: BookSource): BookView {
     // The smallest pictures are no bigger than the thumbnail, so it does for them.
     const small = BOOK_SIZES[layout][sizes[layout]] <= 100;
     const big = (small ? stamp.thumb : undefined) ?? stamp.previews[0] ?? stamp.thumb ?? "";
-    const back = stamp.thumb ? ` style="background-image:url('${esc(stamp.thumb)}')"` : "";
+    const colour = backdropAttrs(stamp);
+    // The small picture shows until the large one has loaded, unless the background has another colour than it.
+    const back = stamp.thumb && colour.endsWith('"sky"') ? ` style="background-image:url('${esc(stamp.thumb)}')"` : "";
     const palettes = source.palettes(stamp);
     const card = cardTile(stamp, palettes);
     const title = esc(stamp.name + (palettes > 1 ? `, ${palettes} palettes` : ""));
-    const pic = `<span class="book-pic ${card.cls}" style="${card.style}"><span class="card"${back}><img src="${esc(big)}" alt="" decoding="async" draggable="false"></span></span>`;
+    const pic = `<span class="book-pic ${card.cls}" style="${card.style}"${colour}><span class="card"${back}><img src="${esc(big)}" alt="" decoding="async" draggable="false"></span></span>`;
     const star = source.isStarred(stamp.id) ? `<span class="book-star" title="In Favorites">★</span>` : "";
     const facts = [stamp.fit ? stamp.fit.join("×") : stamp.size, stamp.blocks ? `${stamp.blocks} blocks` : ""].filter(Boolean).join(" · ");
     const on = index === focus ? " focus" : "";
@@ -415,6 +423,7 @@ export function mountBookView(source: BookSource): BookView {
       ? `${stamps.length.toLocaleString("en-US")} ${stamps.length === 1 ? "stamp" : "stamps"}`
       : "No stamps";
     photos?.update(stamps);
+    source.backdrop.refresh();
     const size = sizes[layout];
     el!.querySelector<HTMLInputElement>(".book-size input")!.value = String(size);
     for (const btn of el!.querySelectorAll<HTMLButtonElement>("[data-book-size]")) {
@@ -584,6 +593,7 @@ export function mountBookView(source: BookSource): BookView {
     window.removeEventListener("keydown", onKey, true);
     window.removeEventListener("resize", onResize);
     source.closeKeep();
+    source.backdrop.close();
     source.onClose();
     fadePage(node, false, () => node.remove());
   }

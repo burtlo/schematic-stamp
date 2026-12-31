@@ -2454,7 +2454,9 @@ test("a house in many palettes is one stamp, and Design switches between them", 
   await expect(tile.locator(".cards")).toHaveClass(/stacked/);
   // A drawn picture has a line around the build, from a filter that is in the page.
   if (!first.photos) await expect(tile.locator(".card img")).toHaveCSS("filter", /picture-outline-\d/);
-  await expect(page.locator("#picture-outlines [id^=picture-outline-]")).toHaveCount(3);
+  // Once in the page: three widths in each background color.
+  const colors = await page.locator(".backdrop-picker [data-color]").count();
+  await expect(page.locator("#picture-outlines [id^=picture-outline-]")).toHaveCount(3 * colors);
   expect(new Set(await cardShare(".book-tile .cards")).size).toBe(1);
 });
 
@@ -2803,6 +2805,52 @@ test("on a phone the build and one panel share the screen", async ({ page }) => 
   await expect(page.locator("#phone-tabs")).toBeHidden();
   await expect(page.locator("#hud-materials")).toBeVisible();
   await expect(page.locator(".hud-library")).toBeVisible();
+});
+
+test("a background color set for a place or a tag is behind its pictures everywhere, and can be switched off", async ({ page }) => {
+  const errors = watchErrors(page);
+  const stamp = (catalog.stamps as Stamp[]).find((s) => s.category === "redstone" && !s.photos && s.tags?.length)!;
+  const tag = stamp.tags![0];
+  await openLoaded(page, `/#/redstone/${stamp.id}`);
+  const tile = page.locator(`#hud-library-grid [data-id="${stamp.id}"]`);
+  const filter = () => tile.locator("img").first().evaluate((img) => getComputedStyle(img).filter);
+  const swatch = page.locator("#hud-backdrop");
+  const picker = page.locator(".backdrop-picker");
+  await expect.poll(filter).toMatch(/picture-outline-\d"?\)$/);
+
+  await swatch.click();
+  await expect(picker).toContainText("For Redstone");
+  await picker.getByRole("button", { name: "Honey" }).click();
+  await expect.poll(filter).toMatch(/picture-outline-\d-honey/);
+  await page.keyboard.press("Escape");
+  await expect(picker).toBeHidden();
+
+  // A tag says more than the category.
+  await page.locator("#hud-search").fill(tag);
+  await expect(tile).toBeVisible();
+  await swatch.click();
+  await expect(picker).toContainText(`“${tag}” tag`);
+  await picker.getByRole("button", { name: "Rose" }).click();
+  await expect.poll(filter).toMatch(/-rose/);
+  await page.keyboard.press("Escape");
+  await page.locator("#hud-search").fill("");
+
+  // Kept, and the same in the full-screen book, where its own swatch opens the panel.
+  await page.reload();
+  await expect.poll(filter).toMatch(/-rose/);
+  await page.locator("#hud-book-open").click();
+  await expect(page.locator(".page-shot")).toHaveAttribute("data-backdrop", "rose");
+  await page.locator(".book-backdrop").click();
+  await picker.getByText("Show background colors").click();
+  await expect(page.locator(".page-shot")).toHaveAttribute("data-backdrop", "sky");
+  await expect(page.locator('.book-tile [data-backdrop]:not([data-backdrop="sky"])')).toHaveCount(0);
+  await picker.getByText("Show background colors").click();
+  await picker.getByRole("button", { name: `Remove the color of “${tag}” tag` }).click();
+  await expect(page.locator(".page-shot")).toHaveAttribute("data-backdrop", "honey");
+  await page.keyboard.press("Escape");
+  await expect(picker).toBeHidden();
+  await expect(page.locator(".book-view")).toBeVisible();
+  expect(errors).toEqual([]);
 });
 
 test("a wide screen starts with the start page and has none of the phone's buttons", async ({ page }) => {

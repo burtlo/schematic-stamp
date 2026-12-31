@@ -47,6 +47,8 @@ import { shadeEdges } from "../viewer/edgeShade";
 import { mountPictureOutlines, outlineOf } from "./pictureOutline";
 import { addRecent, readRecent, writeRecent } from "./recent";
 import { mountStartPage } from "./startPage";
+import { mountBackdropPicker, type BackdropPicker } from "./backdropPicker";
+import { backdropAttrs, EVERYWHERE, mountBackdrops, placeBackdrop, placeBackdropAttrs, readBackdrops, repaintBackdrops, setBackdrop, stampBackdrop, tagPlace, writeBackdrops, type Backdrops } from "./backdrops";
 import { cardTile, indexShapes, onePerShape, shapeIndex } from "./shapes";
 import { isDialogOpen } from "../viewer/overlays";
 import type { Texture } from "../viewer/texture";
@@ -786,6 +788,29 @@ export function mountStampHud(
     document.dispatchEvent(new Event(SHOW_VIEW));
   }
 
+  let backdrops: Backdrops = readBackdrops();
+  let backdropPicker: BackdropPicker | null = null;
+  mountBackdrops(
+    (id) => {
+      const stamp = byId.get(id);
+      return stamp ? stampBackdrop(backdrops, stamp, { collections, favorites: state.favorites, here: state.tab }) : "sky";
+    },
+    (place) => placeBackdrop(backdrops, place),
+  );
+  const allTags = new Map(catalog.stamps.flatMap((stamp) => (stamp.tags ?? []).map((tag) => [tag.toLowerCase(), tag] as const)));
+  /** What the background colour is for: the tag being looked for, else the place open, else every stamp. */
+  function backdropPlace(): string {
+    const tag = state.search.trim().toLowerCase();
+    return allTags.has(tag) ? tagPlace(tag) : state.tab || EVERYWHERE;
+  }
+  const backdropName = (place: string) =>
+    place === EVERYWHERE ? "everything else" : place.startsWith("tag:") ? `“${allTags.get(place.slice(4)) ?? place.slice(4)}” tag` : placeLabel(place);
+  function changeBackdrops(next: Backdrops): void {
+    backdrops = next;
+    writeBackdrops(backdrops);
+    repaintBackdrops();
+    backdropPicker?.refresh();
+  }
   const startPage = mountStartPage({
     all: catalog.stamps,
     builds: () => shapes.count(catalog.stamps),
@@ -862,7 +887,7 @@ export function mountStampHud(
         const holds = selectedStamp() && (members ? members.includes(state.selectedId) : selectedStamp()!.category === tab);
         const check = sharing ? categoryCheckHtml(tab) : "";
         const name = placeLabel(tab);
-        return `<button type="button" class="hud-cat${holds ? " active" : ""}${mine ? " hud-cat-collection" : ""}" data-tab="${esc(tab)}" title="Open ${esc(name)}">${check}${thumb}<span class="hud-cat-name">${esc(name)}</span><span class="hud-cat-count">${count}</span><span class="hud-cat-go" aria-hidden="true">›</span></button>`;
+        return `<button type="button" class="hud-cat${holds ? " active" : ""}${mine ? " hud-cat-collection" : ""}" data-tab="${esc(tab)}"${placeBackdropAttrs(tab)} title="Open ${esc(name)}">${check}${thumb}<span class="hud-cat-name">${esc(name)}</span><span class="hud-cat-count">${count}</span><span class="hud-cat-go" aria-hidden="true">›</span></button>`;
       })
       .join("");
     if (!sharing && !q) {
@@ -913,13 +938,13 @@ export function mountStampHud(
         const palettes = many ? shapes.palettesOf(stamp).length : 1;
         const detail = `${palettes > 1 ? `${palettes} palettes · ` : ""}${rowDetail(stamp)}`;
         const tail = where ? `<span class="hud-row-cat">${esc(label(stamp.category))}</span>` : "";
-        html += `<button type="button" class="hud-thumb hud-row${selected}" data-id="${esc(stamp.id)}" title="${esc(stamp.name + where)}"><img class="${outlineOf(stamp)}" ${imgSrc(src)} alt="" decoding="async"><span class="hud-row-text"><span class="hud-row-name">${esc(stamp.name)}${tail}</span><span class="hud-row-detail">${esc(detail)}</span></span></button>`;
+        html += `<button type="button" class="hud-thumb hud-row${selected}" data-id="${esc(stamp.id)}"${backdropAttrs(stamp)} title="${esc(stamp.name + where)}"><img class="${outlineOf(stamp)}" ${imgSrc(src)} alt="" decoding="async"><span class="hud-row-text"><span class="hud-row-name">${esc(stamp.name)}${tail}</span><span class="hud-row-detail">${esc(detail)}</span></span></button>`;
         continue;
       }
       const palettes = many ? shapes.palettesOf(stamp).length : 1;
       const card = cardTile(stamp, palettes);
       const also = palettes > 1 ? `, ${palettes} palettes` : "";
-      html += `<button type="button" class="hud-thumb ${card.cls}${selected}" style="${card.style}" data-id="${esc(stamp.id)}" title="${esc(stamp.name + also + where)}" aria-label="${esc(stamp.name + also)}"><span class="card"><img ${imgSrc(src)} alt="" decoding="async"></span></button>`;
+      html += `<button type="button" class="hud-thumb ${card.cls}${selected}" style="${card.style}" data-id="${esc(stamp.id)}"${backdropAttrs(stamp)} title="${esc(stamp.name + also + where)}" aria-label="${esc(stamp.name + also)}"><span class="card"><img ${imgSrc(src)} alt="" decoding="async"></span></button>`;
     }
     return html;
   }
@@ -1521,9 +1546,9 @@ export function mountStampHud(
       const name = `<span class="hud-row-name">${esc(stamp.name)}</span>`;
       const front = `<span class="face front">${pic}<span class="hud-row-text">${name}<span class="hud-row-detail">${esc(rowDetail(stamp))}</span></span></span>`;
       const back = `<span class="face back"><span class="share-pic">${pic}${pickBox}</span><span class="hud-row-text">${name}<span class="hud-row-detail">${badge(lic.short)}</span></span></span>`;
-      return `<button type="button" class="hud-thumb hud-row share-row flip${on}" data-id="${esc(stamp.id)}" title="${tip}" aria-pressed="${!!on}">${front}${back}</button>`;
+      return `<button type="button" class="hud-thumb hud-row share-row flip${on}" data-id="${esc(stamp.id)}"${backdropAttrs(stamp)} title="${tip}" aria-pressed="${!!on}">${front}${back}</button>`;
     }
-    return `<button type="button" class="hud-thumb flip${on}" data-id="${esc(stamp.id)}" title="${tip}" aria-pressed="${!!on}"><span class="face front">${pic}</span><span class="face back">${pic}${badge(lic.tiny)}${pickBox}</span></button>`;
+    return `<button type="button" class="hud-thumb flip${on}" data-id="${esc(stamp.id)}"${backdropAttrs(stamp)} title="${tip}" aria-pressed="${!!on}"><span class="face front">${pic}</span><span class="face back">${pic}${badge(lic.tiny)}${pickBox}</span></button>`;
   }
 
   function setPicked(id: string, value: boolean, refresh = true): void {
@@ -1640,6 +1665,8 @@ export function mountStampHud(
     save();
     book?.refresh();
     keepIn?.refresh();
+    repaintBackdrops();
+    backdropPicker?.refresh();
   }
 
   /** Stamps in the place and block filter, ignoring the typed search; undefined is every stamp. */
@@ -1810,6 +1837,7 @@ export function mountStampHud(
           <select id="hud-sort" class="hud-sort" aria-label="Sort stamps" title="Sort by: Smallest/Largest = ground area the build covers; types = different blocks it uses">
             ${LIBRARY_SORTS.map((option) => `<option value="${option.value}">${esc(option.label)}</option>`).join("")}
           </select>
+          <button type="button" class="backdrop-button" id="hud-backdrop"><i class="backdrop-chip"></i></button>
         </div>
         <div class="hud-place-tools" id="hud-place-tools" hidden></div>
       </div>
@@ -2069,6 +2097,15 @@ export function mountStampHud(
     const stamp = selectedStamp();
     if (stamp) gameMenu.press(stamp);
   });
+  backdropPicker = mountBackdropPicker({
+    button: () => document.querySelector<HTMLButtonElement>(".book-view .book-backdrop") ?? root.querySelector<HTMLButtonElement>("#hud-backdrop")!,
+    backdrops: () => backdrops,
+    place: backdropPlace,
+    name: backdropName,
+    choose: (place, id) => changeBackdrops(setBackdrop(backdrops, place, id)),
+    show: (on) => changeBackdrops({ ...backdrops, on }),
+  });
+  root.querySelector("#hud-backdrop")!.addEventListener("click", () => backdropPicker!.press());
   book = mountBookView({
     stamps: () => (showingCategories() ? onePerShape(sortStamps(catalog.stamps, state.sort), state.selectedId, shapes.covers) : gridStamps),
     place: () => placeLabel(state.tab),
@@ -2136,6 +2173,11 @@ export function mountStampHud(
     keptIn,
     pressKeep: (id) => keepIn?.press(id),
     closeKeep: () => keepIn?.close(),
+    backdrop: {
+      press: () => backdropPicker!.press(),
+      refresh: () => backdropPicker!.refresh(),
+      close: () => backdropPicker!.close(),
+    },
     describe: rowDetail,
     facts: factsHtml,
     licence: (stamp) => licenceOf(stamp.src, catalog.sources),
