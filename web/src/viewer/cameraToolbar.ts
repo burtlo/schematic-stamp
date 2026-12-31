@@ -9,6 +9,9 @@ import { stepBack, tiltWithin } from "./stage";
 import { icon, type IconName } from "../icons/icons";
 
 const TWEEN_MS = 350;
+/** Going in and out of a house, and between its floors. */
+const VISIT_MS = 720;
+const LONGEST_STEP = 34;
 /** How much faster than the zoom the focus closes in on the middle: at twice as close, 1/16 of the way is left. */
 const CENTERING = 4;
 /** The usual lens, and the one a plan is seen through: so long that walls hardly lean. */
@@ -67,6 +70,9 @@ export type CameraToolbarOptions = {
 
 type SphericalState = { radius: number; phi: number; theta: number };
 
+/** Starts and ends gently, for a move that comes with the house changing. */
+const easeInOut = (t: number): number => t * t * (3 - 2 * t);
+
 function easeOutBack(t: number): number {
   const c1 = 1.70158;
   const c3 = c1 + 1;
@@ -112,18 +118,23 @@ export function mountCameraToolbar(
     controls.update();
   }
 
-  function tweenTo(end: SphericalState, target: THREE.Vector3 | null = null, fov = camera.fov): void {
+  function tweenTo(end: SphericalState, target: THREE.Vector3 | null = null, fov = camera.fov, ms = TWEEN_MS, ease = easeOutBack): void {
     const start = currentSpherical();
     const startFov = camera.fov;
     const from = controls.target.clone();
     const to = target?.clone() ?? null;
     const move = (tweening = ++moves);
     heading = end;
-    const started = performance.now();
+    let passed = 0;
+    let last = performance.now();
     const tick = () => {
       if (tweening !== move) return;
-      const t = Math.min((performance.now() - started) / TWEEN_MS, 1);
-      const eased = easeOutBack(t);
+      const now = performance.now();
+      // Drawing a build again can hold up a picture; the move then waits instead of jumping ahead.
+      passed += Math.min(now - last, LONGEST_STEP);
+      last = now;
+      const t = Math.min(passed / ms, 1);
+      const eased = ease(t);
       if (to) controls.target.lerpVectors(from, to, THREE.MathUtils.smoothstep(t, 0, 1));
       if (camera.fov !== fov) {
         camera.fov = THREE.MathUtils.lerp(startFov, fov, THREE.MathUtils.smoothstep(t, 0, 1));
@@ -243,7 +254,7 @@ export function mountCameraToolbar(
     if (plan) beforePlan ??= now;
     const theta = plan ? now : (beforePlan ?? now);
     if (!plan) beforePlan = null;
-    tweenTo({ radius: ZOOM_SCALE[2] * fitRadius(fov), phi: tiltWithin(phi, controls.maxPolarAngle), theta: plan ? Math.round(theta / quarter) * quarter : theta }, fitTarget, fov);
+    tweenTo({ radius: ZOOM_SCALE[2] * fitRadius(fov), phi: tiltWithin(phi, controls.maxPolarAngle), theta: plan ? Math.round(theta / quarter) * quarter : theta }, fitTarget, fov, VISIT_MS, easeInOut);
   }
 
   let stoodBack = stepBack(camera.aspect, USUAL_FOV);

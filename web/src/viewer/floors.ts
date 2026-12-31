@@ -34,6 +34,9 @@ export type Opening = {
 
 export type Room = { cells: number; x: number; z: number; width: number; length: number };
 
+/** A clear stretch of floor, all at one height: what fits in it can be read off its sides. */
+export type Space = { x: number; z: number; width: number; length: number };
+
 export type FloorPlan = {
   base: number;
   /** The first layer taken off to look in. */
@@ -46,8 +49,16 @@ export type FloorPlan = {
   ceiling: Uint16Array;
   /** Whether what stands in a column hides a room from someone looking from each side: bit n is SIDES[n], bit 4 + n the corner CORNERS[n]. */
   hides: Uint8Array;
+  /** In a room, the layer one stands in, which is higher where the floor is raised; 0 on stairs, furniture and over holes. */
+  level: Uint16Array;
+  /** The last layer to keep of a wall that makes way: a little above the floor beside it, however high that is. */
+  stump: Uint16Array;
+  /** Beside the rooms, the first layer of eaves and the like that hang over open ground, or 0. */
+  eaves: Uint16Array;
   openings: Opening[];
   rooms: Room[];
+  /** The largest first. */
+  spaces: Space[];
 };
 
 const PASSABLE = /air$|carpet|torch|lantern|flower|_tulip|poppy|dandelion|orchid|allium|bluet|daisy|button|sign|pressure_plate|banner|chain|door|rail$|ladder|vine|candle|lever|item_frame|tripwire|^minecraft:(short_|tall_)?grass$|fern$|sapling|petals|light$|water|snow$|fire$|cobweb|lichen|roots|string|sprouts|mushroom$|_head$|_skull$|leaf_litter/;
@@ -75,7 +86,13 @@ const LEAST_FOOTING = 0.45;
 /** How far behind a wall a room may lie and still be hidden by it. */
 const HIDES_FOR = 6;
 
-type Kinds = { solid: Uint8Array; glass: Uint8Array; door: Uint8Array };
+/** A raised part smaller than this is furniture. */
+const LEAST_RAISED = 6;
+/** The least a clear stretch of floor measures each way, and in all. */
+const LEAST_SPACE = { side: 2, cells: 6 };
+const MOST_SPACES = 12;
+
+type Kinds = { solid: Uint8Array; glass: Uint8Array; door: Uint8Array; stairs: Uint8Array; shut: Uint8Array };
 
 export type HouseReader = {
   floors: () => Floor[];
@@ -90,6 +107,8 @@ export function readHouse(volume: Pick<SchematicVolume, "width" | "height" | "le
     solid: Uint8Array.from(names, (name) => (PASSABLE.test(name) ? 0 : 1)),
     glass: Uint8Array.from(names, (name) => (GLASS.test(name) ? 1 : 0)),
     door: Uint8Array.from(names, (name) => (DOOR.test(name) ? 1 : 0)),
+    stairs: Uint8Array.from(names, (name) => (/_stairs$/.test(name) ? 1 : 0)),
+    shut: Uint8Array.from(palette, (state) => (/_trapdoor\[.*open=false/.test(state) ? 1 : 0)),
   };
   const kindAt = (kind: Uint8Array, x: number, y: number, z: number) =>
     x >= 0 && z >= 0 && y >= 0 && x < width && z < length && y < height ? kind[blocks[idxXyz(x, y, z, width, length)]] : 0;
@@ -234,7 +253,8 @@ export function readHouse(volume: Pick<SchematicVolume, "width" | "height" | "le
       if (inside[cell] && !tall(x, z) && !kindAt(kinds.door, x, base, z) && !hole(under, WIDEST_OPENING, x, z) && !hole(sill, WIDEST_SILL, x, z)) {
         room[cell] = 1;
         let y = base + HEADROOM;
-        while (y < height && !solid(x, y, z)) y++;
+        // Trapdoors laid flat overhead are part of the ceiling.
+        while (y < height && !solid(x, y, z) && !kindAt(kinds.shut, x, y, z)) y++;
         ceiling[cell] = y;
       }
     }
@@ -274,7 +294,79 @@ export function readHouse(volume: Pick<SchematicVolume, "width" | "height" | "le
         if (roomBehind(SIDES[a][0], SIDES[b][1]) <= HIDES_FOR) hides[cell] |= 16 << corner;
       });
     }
-    return { base, top, room, wall, outside, ceiling, hides, rooms, openings: openingsIn(base, top, room, air.map((open, cell) => (open && !room[cell] ? 1 : 0))) };
+    const level = levels(base, room);
+    const stump = new Uint16Array(area);
+    for (let cell = 0; cell < area; cell++) {
+      if (room[cell]) continue;
+      const [x, z] = [cell % width, Math.floor(cell / width)];
+      stump[cell] = base;
+      for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+        if (x + dx >= 0 && z + dz >= 0 && x + dx < width && z + dz < length) stump[cell] = Math.max(stump[cell], level[(z + dz) * width + x + dx]);
+      }
+    }
+    const eaves = new Uint16Array(area);
+    for (let cell = 0; cell < area; cell++) {
+      if (room[cell] || wall[cell]) continue;
+      const [x, z] = [cell % width, Math.floor(cell / width)];
+      let y = 0;
+      while (y < height && !solid(x, y, z)) y++;
+      if (y > base + 1 && y < height) eaves[cell] = y;
+    }
+    return { base, top, room, wall, outside, ceiling, hides, level, stump, eaves, rooms, spaces: spacesIn(level), openings: openingsIn(base, top, room, air.map((open, cell) => (open && !room[cell] ? 1 : 0))) };
+  }
+
+  /** How high one stands in each place of a room. */
+  function levels(base: number, room: Uint8Array): Uint16Array {
+    const level = new Uint16Array(area);
+    for (let cell = 0; cell < area; cell++) {
+      if (!room[cell]) continue;
+      const [x, z] = [cell % width, Math.floor(cell / width)];
+      const under = [base + 1, base, base - 1].find((y) => solid(x, y, z));
+      if (under !== undefined) level[cell] = kindAt(kinds.stairs, x, under, z) ? 0 : under + 1;
+      // Some floors are laid with trapdoors.
+      else if (kindAt(kinds.shut, x, base - 1, z) || kindAt(kinds.shut, x, base, z)) level[cell] = base;
+    }
+    const seen = new Uint8Array(area);
+    for (let start = 0; start < area; start++) {
+      if (level[start] <= base || seen[start]) continue;
+      const cells = [start];
+      seen[start] = 1;
+      for (const cell of cells) {
+        const [x, z] = [cell % width, Math.floor(cell / width)];
+        for (const [dx, dz] of SIDES) {
+          const next = (z + dz) * width + x + dx;
+          if (x + dx < 0 || z + dz < 0 || x + dx >= width || z + dz >= length || seen[next] || level[next] !== level[start]) continue;
+          seen[next] = 1;
+          cells.push(next);
+        }
+      }
+      if (cells.length < LEAST_RAISED) for (const cell of cells) level[cell] = 0;
+    }
+    return level;
+  }
+
+  /** The largest clear rectangles, each taken out of what is left by the ones before. */
+  function spacesIn(level: Uint16Array): Space[] {
+    const left = level.slice();
+    const spaces: Space[] = [];
+    while (spaces.length < MOST_SPACES) {
+      let best: Space | null = null;
+      for (let start = 0; start < area; start++) {
+        if (!left[start]) continue;
+        const [x, z] = [start % width, Math.floor(start / width)];
+        let wide = width - x;
+        for (let long = 1; z + long <= length && wide; long++) {
+          let run = 0;
+          while (run < wide && left[(z + long - 1) * width + x + run] === left[start]) run++;
+          wide = run;
+          if (Math.min(wide, long) >= LEAST_SPACE.side && wide * long > (best ? best.width * best.length : LEAST_SPACE.cells - 1)) best = { x, z, width: wide, length: long };
+        }
+      }
+      if (!best) break;
+      spaces.push(best);
+      for (let z = best.z; z < best.z + best.length; z++) left.fill(0, z * width + best.x, z * width + best.x + best.width);
+    }
+    return spaces;
   }
 
   /** Rooms joined by what one can walk through, dropping tiny ones and strips under the eaves from `room` as well. */

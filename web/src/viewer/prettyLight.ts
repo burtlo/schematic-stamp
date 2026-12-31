@@ -165,7 +165,9 @@ export function prettyBlocks(shader: THREE.WebGLProgramParametersWithUniforms): 
       vec3 shown = tame(soften(color * light));
       shown += 0.3 * foam * light;
       // Only the bright parts of a lamp shine, not its frame.
-      shown += color * pow(made.x / 15.0, 2.0) * smoothstep(0.25, 0.8, max(max(diffuseColor.r, diffuseColor.g), diffuseColor.b)) * 2.2;
+      float shine = pow(made.x / 15.0, 2.0) * smoothstep(0.25, 0.8, max(max(diffuseColor.r, diffuseColor.g), diffuseColor.b));
+      // Just over white, and deeper in color, so that a wall of lamps still shows what it is made of.
+      shown = mix(shown, pow(color, vec3(1.6)) * 1.25, shine);
       float solidity = diffuseColor.a;
       if (water || glass) {
         vec3 toEye = normalize(cameraPosition - worldAt);

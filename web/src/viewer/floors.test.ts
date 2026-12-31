@@ -73,6 +73,28 @@ test("a wall hides only the room it stands along", () => {
   assert.equal(hides[at(10, 8)], 16);
 });
 
+test("measures the clear floor, round furniture and by height", () => {
+  const raised = house();
+  // The far three rows of the room are a step higher, and a barrel stands in the near part.
+  for (let z = 3; z <= 7; z++) for (let x = 7; x <= 9; x++) raised.blocks[(1 * 11 + z) * 13 + x] = 1;
+  const reader = readHouse(raised);
+  const { level, spaces, stump } = reader.plan(reader.floors(), 0);
+  assert.equal(level[at(5, 5)], 1);
+  assert.equal(level[at(8, 5)], 2);
+  assert.equal(level[at(4, 3)], 0);
+  assert.deepEqual(spaces.slice(0, 2), [{ x: 3, z: 4, width: 4, length: 4 }, { x: 7, z: 3, width: 3, length: 5 }]);
+  // The wall beside the raised part keeps one more block.
+  assert.equal(stump[at(10, 5)], 2);
+  assert.equal(stump[at(2, 5)], 1);
+});
+
+test("eaves over open ground go with the roof", () => {
+  const eaves = house();
+  for (let z = 2; z <= 8; z++) eaves.blocks[(4 * 11 + z) * 13 + 11] = 1;
+  const reader = readHouse(eaves);
+  assert.equal(reader.plan(reader.floors(), 0).eaves[at(11, 5)], 4);
+});
+
 test("floors move and split without running into each other", () => {
   const floors: Floor[] = [{ base: 1, name: "1" }, { base: 6, name: "2" }];
   assert.deepEqual(moveFloor(floors, 1, -1, 12), [{ base: 1, name: "1" }, { base: 5, name: "2" }]);

@@ -278,7 +278,7 @@ world.after(allHiddenNote);
 const stepsBar = mountStepsBar(world, (at) => void showStep(at));
 /** How far down one looks into a floor, from straight above. */
 const LOOK_DOWN = 0.72;
-const floorPicker = mountFloorPicker(world, lookInside);
+const floorPicker = mountFloorPicker(world, lookInside, (floor) => inside.point(floor));
 
 function syncVisibility(): void {
   const state = slices?.state();
@@ -626,7 +626,11 @@ function refreshRedstoneLabels(): void {
 
 /** Draw the build again without what is hidden. */
 function drawBlocks(target: LoadedSchematic, assets: McAssets): void {
-  if (inside.active() || lookedIn) inside.draw(target, assets, hiddenByChoice);
+  if (inside.active() || lookedIn) inside.draw(target, assets, hiddenByChoice, () => {
+    castShadows(target);
+    refreshRedstoneLabels();
+    syncVisibility();
+  });
   else applySliceMask(target, assets, hiddenByChoice);
   lookedIn = inside.active();
 }
@@ -649,7 +653,9 @@ function lookInside(floors: Floor[], at: number | null, flat: boolean): void {
   if (!loaded || !house) return;
   const plan = at === null ? null : house.reader.plan(floors, at);
   letGo();
-  inside.set(plan, flat);
+  const { reader } = house;
+  const above = at === null || flat ? [] : floors.slice(at + 1).map(({ name }, i) => ({ plan: reader.plan(floors, at + 1 + i), name, at: at + 1 + i }));
+  inside.set(plan, flat, above);
   const { width } = loaded.volume;
   const { center, min } = loaded.mesh;
   rulers.set({ ...loaded.volume, center, min, ...(plan && { floor: plan.base, height: plan.top - plan.base }) });
@@ -876,11 +882,16 @@ function showBlock(hit: VoxelHit): void {
 }
 
 /** The block under the pointer, or null. */
-function blockAt(event: PointerEvent): VoxelHit | null {
-  if (!loaded) return null;
+/** Point the ray at what is under the pointer. */
+function aim(event: PointerEvent): void {
   const rect = ctx.renderer.domElement.getBoundingClientRect();
   ndc.set(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1);
   raycaster.setFromCamera(ndc, ctx.camera);
+}
+
+function blockAt(event: PointerEvent): VoxelHit | null {
+  if (!loaded) return null;
+  aim(event);
   const empty = new Set(assetsReady?.assets.empty ?? ["minecraft:air"]);
   const ox = raycaster.ray.origin.x + loaded.mesh.center[0];
   const oy = raycaster.ray.origin.y + loaded.mesh.min[1];
@@ -898,7 +909,17 @@ function blockAt(event: PointerEvent): VoxelHit | null {
   );
 }
 
+/** The name of an upper floor under the pointer. */
+function floorUnder(event: PointerEvent): number | null {
+  if (!inside.active()) return null;
+  aim(event);
+  return inside.floorAt(raycaster);
+}
+
 function onPointerMove(event: PointerEvent): void {
+  const floor = floorUnder(event);
+  inside.point(floor);
+  ctx.renderer.domElement.style.cursor = floor === null ? "" : "pointer";
   if (heldBlock) return;
   const hit = blockAt(event);
   if (hit) showBlock(hit);
@@ -907,6 +928,8 @@ function onPointerMove(event: PointerEvent): void {
 
 /** A click holds the block under it, or lets go over empty space; a right-click always lets go. */
 function onViewClick(event: PointerEvent, button: "main" | "second"): void {
+  const floor = button === "main" ? floorUnder(event) : null;
+  if (floor !== null) return floorPicker.goTo(floor);
   const hit = blockAt(event);
   const next = button === "main" ? hit : null;
   if (!next && !heldBlock) return;
