@@ -2,7 +2,10 @@
 """Tests for entity-block preview stand-ins."""
 from __future__ import annotations
 
+import tempfile
 import unittest
+import zipfile
+from pathlib import Path
 
 from mc_block_models import DEFAULT_JAR, FACE_NORMALS, MinecraftAssets, redstone_wire_color
 
@@ -87,6 +90,26 @@ class McBlockModelTests(unittest.TestCase):
             self._assert_real_texture(tex)
         # The lip stands above the block, as in game: 20 pixels tall.
         self.assertAlmostEqual(max(v[1] for q in quads for v in q["verts"]), 20 / 16, places=5)
+
+    def test_a_shield_hangs_in_an_item_frame(self) -> None:
+        texes = {quad["tex"] for quad in self.assets.bake_quads("minecraft:item_frame[facing=south,item=shield]")}
+        self.assertTrue(any(tex.startswith("entity/shield/shield_base_nopattern@") for tex in texes))
+        for tex in texes:
+            self._assert_real_texture(tex)
+
+    def test_a_pack_that_builds_on_a_removed_model_gives_way_to_the_game(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            pack = Path(folder) / "old.zip"
+            with zipfile.ZipFile(pack, "w") as out:
+                out.writestr("assets/minecraft/blockstates/jukebox.json", '{"variants": {"": {"model": "block/jukebox/old"}}}')
+                out.writestr("assets/minecraft/models/block/jukebox/old.json", '{"parent": "block/no_longer_there"}')
+            assets = MinecraftAssets(DEFAULT_JAR, pack)
+            self.addCleanup(assets.close)
+            quads = assets.bake_quads("minecraft:jukebox[has_record=false]")
+            assets.close()
+        self.assertEqual(len(quads), 6)
+        self.assertNotIn("__missing__", {quad["tex"] for quad in quads})
+        self.assertTrue(all("jukebox" in quad["tex"] for quad in quads))
 
     def test_chest_uses_entity_texture(self) -> None:
         quads = self.assets.bake_quads(
