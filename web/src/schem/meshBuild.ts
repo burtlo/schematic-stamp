@@ -305,11 +305,13 @@ export function buildSchematicMesh(
   assets: McAssets,
   hidden?: VoxelHidden,
   stands: Stand[] = [],
+  /** The light to draw in, when these blocks are only some of those there. */
+  given?: LightGrid,
 ): MeshArrays {
   const empty = new Set(assets.empty);
   const opaque = { positions: [] as number[], uvs: [] as number[], colors: [] as number[], lights: [] as number[], surfaces: [] as number[], tones: [] as number[] };
   const glass = { positions: [] as number[], uvs: [] as number[], colors: [] as number[], lights: [] as number[], surfaces: [] as number[], tones: [] as number[] };
-  const grid = spreadLight(width, height, length, blocks, palette, assets, hidden);
+  const grid = given ?? spreadLight(width, height, length, blocks, palette, assets, hidden);
   const lifted = new Map<Quad, number[][]>();
   const stateAt = (x: number, y: number, z: number): string =>
     palette[blocks[idxXyz(x, y, z, width, length)]] ?? "minecraft:air";
@@ -324,7 +326,7 @@ export function buildSchematicMesh(
         const block = state.split("[", 1)[0];
         const clear = TRANSLUCENT.test(block);
         const { positions, uvs, colors, lights, surfaces, tones } = clear ? glass : opaque;
-        const given = lightNumbers(state, assets)[0];
+        const own = lightNumbers(state, assets)[0];
         const made = block === "minecraft:water" ? WATER : clear ? GLASS : 0;
         const cap = hidden && halfCap(state, baked);
         const [dx, dy, dz] = cap ? CULL_DELTA[cap.cull!] : [0, 0, 0];
@@ -347,7 +349,7 @@ export function buildSchematicMesh(
               uvs.push(quad.uvs[k][0], quad.uvs[k][1]);
               colors.push(tr * light, tg * light, tb * light);
               lights.push(lit[k].block, lit[k].sky);
-              surfaces.push(Math.max(given, quad.glow ?? 0), made);
+              surfaces.push(Math.max(own, quad.glow ?? 0), made);
               const tone = lit[k].tone ?? grid.tone;
               tones.push(tone[0], tone[1], tone[2], 0);
             }

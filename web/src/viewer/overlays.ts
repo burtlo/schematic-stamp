@@ -95,6 +95,7 @@ export function mountHotkeyHelp(bindings: Hotkey[]): Dialog {
         <h3>${esc(group)}</h3>
         <dl class="hotkey-list">
           ${rows
+            .filter((row) => row.keys.length)
             .map(
               (row) =>
                 `<dt>${row.keys.map((k) => `<kbd>${esc(k)}</kbd>`).join("<span class=\"or\">or</span>")}</dt><dd>${esc(row.label)}</dd>`,

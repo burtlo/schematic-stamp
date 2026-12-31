@@ -61,6 +61,9 @@ import {
 import { isFlat, mixable, otherShapes, palettesFor, type Texture, type TextureChoice } from "./viewer/texture";
 import { occupiedBox, sameSize, standChanges, stepChanges, stepExtras, stepWork, type BuildStep } from "./viewer/buildSteps";
 import { mountStepsBar } from "./viewer/stepsBar";
+import { mountFloorPicker } from "./viewer/floorPicker";
+import { readHouse, type Floor, type HouseReader } from "./viewer/floors";
+import { createInsideView } from "./viewer/insideView";
 import { mountSlicesPanel } from "./viewer/slicesPanel";
 import { icon, type IconName } from "./icons/icons";
 import { installHotkeys, type Hotkey } from "./viewer/hotkeys";
@@ -155,6 +158,9 @@ let outlinedCells = 0;
 let heldBlock: { x: number; y: number; z: number } | null = null;
 bindSceneTheme(ctx.scene, ctx.ground);
 const renderLoop = startLoop(ctx, view);
+const inside = createInsideView(ctx.scene, ctx.renderer, ctx.camera, ctx.controls.target, () => renderLoop.requestRender());
+/** The open build's floors, as found or as set by hand; null while nothing in it is one. */
+let house: { reader: HouseReader; key: string } | null = null;
 
 const raycaster = new THREE.Raycaster();
 const ndc = new THREE.Vector2();
@@ -229,6 +235,7 @@ if (import.meta.env.DEV) {
         rulers: rulers.enabled(),
         step: building ? building.at : undefined,
         pretty: isPretty(),
+        floor: floorPicker.at(),
         hiddenBlocks: loaded ? [...new Set(loaded.volume.palette.filter((_, i) => hiddenPalette[i]).map(itemIdFromState))] : [],
         sliceRebuilds,
         frames: renderLoop.frames(),
@@ -249,7 +256,10 @@ function hiddenLayer(x: number, y: number, z: number): boolean {
   return !!state && voxelHiddenBySlices(state, x, y, z);
 }
 
-function hiddenVoxel(x: number, y: number, z: number): boolean {
+/** Hidden by layer, by kind of block, or by looking inside. */
+const hiddenVoxel = (x: number, y: number, z: number): boolean => inside.hidden(x, y, z) || hiddenByChoice(x, y, z);
+
+function hiddenByChoice(x: number, y: number, z: number): boolean {
   if (hiddenLayer(x, y, z)) return true;
   if (!loaded || !blockFilter.active()) return false;
   const { blocks, width, length } = loaded.volume;
@@ -266,6 +276,9 @@ allHiddenNote.innerHTML = `Everything in this build is hidden. <button type="but
 allHiddenNote.querySelector("button")!.addEventListener("click", showEverything);
 world.after(allHiddenNote);
 const stepsBar = mountStepsBar(world, (at) => void showStep(at));
+/** How far down one looks into a floor, from straight above. */
+const LOOK_DOWN = 0.72;
+const floorPicker = mountFloorPicker(world, lookInside);
 
 function syncVisibility(): void {
   const state = slices?.state();
@@ -611,13 +624,65 @@ function refreshRedstoneLabels(): void {
   redstoneLabels.set(loaded?.volume ?? null, loaded?.mesh ?? null, hiddenVoxel);
 }
 
+/** Draw the build again without what is hidden. */
+function drawBlocks(target: LoadedSchematic, assets: McAssets): void {
+  if (inside.active() || lookedIn) inside.draw(target, assets, hiddenByChoice);
+  else applySliceMask(target, assets, hiddenByChoice);
+  lookedIn = inside.active();
+}
+/** The blocks were last drawn looking inside, so the roof still has to come back. */
+let lookedIn = false;
+
+/** Offer to look into a build that has floors. */
+function openHouse(stamp: Stamp, volume: SchematicVolume): void {
+  const key = stamp.shape ?? stamp.id;
+  const same = house?.key === key;
+  dragMoves(false);
+  // Another palette of the house shows the same floor, without lifting the roof again.
+  if (same) inside.still();
+  if (stamp.category === "redstone" || stamp.steps) house = null;
+  else house = { reader: readHouse(volume), key };
+  floorPicker.open(house && { key, found: house.reader.floors(), height: volume.height }, same);
+}
+
+function lookInside(floors: Floor[], at: number | null, flat: boolean): void {
+  if (!loaded || !house) return;
+  const plan = at === null ? null : house.reader.plan(floors, at);
+  letGo();
+  inside.set(plan, flat);
+  const { width } = loaded.volume;
+  const { center, min } = loaded.mesh;
+  rulers.set({ ...loaded.volume, center, min, ...(plan && { floor: plan.base, height: plan.top - plan.base }) });
+  if (plan) {
+    const xs: number[] = [];
+    const zs: number[] = [];
+    // A floor moved by hand may have no room on it: then the whole layer is what there is to see.
+    plan.room.forEach((room, cell) => (room || !plan.rooms.length) && (xs.push(cell % width), zs.push(Math.floor(cell / width))));
+    const [x0, x1, z0, z1] = [Math.min(...xs) - 1, Math.max(...xs) + 2, Math.min(...zs) - 1, Math.max(...zs) + 2];
+    camera.visit(new THREE.Vector3((x0 + x1) / 2 - center[0], plan.base - min[1], (z0 + z1) / 2 - center[2]), Math.hypot(x1 - x0, z1 - z0) * (flat ? 0.8 : 1), flat ? 0 : LOOK_DOWN, flat);
+  } else {
+    const focus = schematicFocus(loaded.mesh);
+    const stamp = hud?.selected();
+    camera.visit(focus.center, focus.extent, pictureLook(stamp?.front, stamp?.size).phi, false);
+  }
+  dragMoves(flat);
+  scheduleSliceRebuild();
+}
+
+/** On a plan, dragging moves the paper instead of turning the house. */
+function dragMoves(flat: boolean): void {
+  ctx.controls.enableRotate = !flat;
+  ctx.controls.mouseButtons.LEFT = flat ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE;
+  ctx.controls.touches.ONE = flat ? THREE.TOUCH.PAN : THREE.TOUCH.ROTATE;
+}
+
 function scheduleSliceRebuild(): void {
   if (sliceRaf) return;
   sliceRaf = requestAnimationFrame(() => {
     sliceRaf = 0;
     const state = slices?.state();
     if (!loaded || !assetsReady || !state) return;
-    applySliceMask(loaded, assetsReady.assets, hiddenVoxel);
+    drawBlocks(loaded, assetsReady.assets);
     castShadows(loaded);
     sliceRebuilds++;
     refreshRedstoneLabels();
@@ -898,6 +963,8 @@ async function viewStamp(stamp: Stamp): Promise<void> {
       return;
     }
     disposeSchematic(ctx.scene, loaded);
+    inside.clear();
+    lookedIn = false;
     holdBlock(null);
     clearHover();
     loaded = next;
@@ -915,7 +982,7 @@ async function viewStamp(stamp: Stamp): Promise<void> {
     slices?.setVolume(next.volume);
     // What was hidden for the last stamp stays hidden, from this one's first frame.
     const layers = slices?.state();
-    if ((layers && hiddenSlices(layers).length) || hiddenPalette.includes(true)) applySliceMask(next, initial.assets, hiddenVoxel);
+    if ((layers && hiddenSlices(layers).length) || hiddenPalette.includes(true)) applySliceMask(next, initial.assets, hiddenByChoice);
     syncVisibility();
     showSettingsOutline();
     ctx.scene.add(next.group);
@@ -933,6 +1000,7 @@ async function viewStamp(stamp: Stamp): Promise<void> {
     else if (framed) camera.setSubject(focus.center, focus.extent);
     else camera.setFit(focus.center, focus.extent);
     framed = true;
+    openHouse(stamp, next.original);
     land(stamp.id);
     setStatus("");
     readSteps(stamp, gen);
@@ -965,6 +1033,10 @@ function mountShortcutsAndExtras(): void {
     { group: "Camera", keys: ["R", "Home"], match: ["r", "Home"], label: "Reset the view", run: () => camera.act("recenter") },
     { group: "Camera", keys: ["G"], match: ["g"], label: "Rulers around the build", run: () => camera.toggleRulers() },
     { group: "Camera", keys: ["N"], match: ["n"], label: "Redstone numbers (dust power, repeater delay)", run: () => camera.toggleNumbers() },
+    { group: "Inside", keys: ["U"], match: ["u"], label: "Look inside a house, or see it whole again", run: () => floorPicker.toggle() },
+    { group: "Inside", keys: ["Page Up", "Page Down"], match: ["PageUp"], label: "The floor above, or below", run: () => floorPicker.step(1) },
+    { group: "Inside", keys: [], match: ["PageDown"], label: "", run: () => floorPicker.step(-1) },
+    { group: "Inside", keys: ["Y"], match: ["y"], label: "Floor plan, seen from straight above", run: () => floorPicker.togglePlan() },
     { group: "Stamps", keys: ["← → ↑ ↓"], match: [], label: "Move through the stamps shown", run: () => {} },
     { group: "Stamps", keys: ["/"], match: ["/"], label: "Search (everything, or the open category)", run: () => hud?.focusSearch() },
     { group: "Stamps", keys: ["[", "Alt ←"], match: ["["], label: "Back to the stamp you had open before", run: () => hud?.step(-1) },
@@ -1110,7 +1182,7 @@ async function refreshAppearance(): Promise<void> {
   for (const material of target.display.material as THREE.MeshBasicMaterial[]) {
     material.map = ready.texture;
   }
-  applySliceMask(target, ready.assets, hiddenVoxel);
+  drawBlocks(target, ready.assets);
   castShadows(target);
   renderLoop.requestRender();
 }

@@ -105,6 +105,8 @@ export type RulerBuild = {
   /** Where the build is drawn: its middle, and its lowest point, in schematic blocks. */
   center: [number, number, number];
   min: [number, number, number];
+  /** Lay them round this layer, not the ground: the floor of a house looked into. */
+  floor?: number;
 };
 
 export type Rulers = {
@@ -179,7 +181,7 @@ export function createRulers(scene: THREE.Scene, renderer: THREE.WebGLRenderer, 
     if (!group.visible || !corners.length) return;
     const at = leftmostCorner(
       corners.map((corner) => {
-        seen.copy(corner).applyMatrix4(camera.matrixWorldInverse);
+        seen.copy(corner).setY(corner.y + group.position.y).applyMatrix4(camera.matrixWorldInverse);
         return { across: seen.x, ahead: -seen.z };
       }),
     );
@@ -198,6 +200,7 @@ export function createRulers(scene: THREE.Scene, renderer: THREE.WebGLRenderer, 
       });
       group.clear();
       post.clear();
+      group.position.y = build?.floor ? build.floor - build.min[1] : 0;
       corners = [];
       if (!build) return;
       const { width, height, length, center, min } = build;
@@ -230,7 +233,7 @@ export function createRulers(scene: THREE.Scene, renderer: THREE.WebGLRenderer, 
         post.add(label);
       }
       corners = [-RULER_GAP, width + RULER_GAP].flatMap((x) =>
-        [-RULER_GAP, length + RULER_GAP].map((z) => new THREE.Vector3(x - center[0], -min[1], z - center[2])),
+        [-RULER_GAP, length + RULER_GAP].map((z) => new THREE.Vector3(x - center[0], build.floor ? 0 : -min[1], z - center[2])),
       );
       group.add(post);
     },

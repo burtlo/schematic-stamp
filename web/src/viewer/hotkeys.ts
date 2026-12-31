@@ -3,7 +3,7 @@
  */
 
 export type Hotkey = {
-  /** Keys as shown in the help panel, e.g. ["←", "A"]. */
+  /** Keys as shown in the help panel, e.g. ["←", "A"]; none for a binding that shares the row of another. */
   keys: string[];
   /** KeyboardEvent.key values that trigger it (case-insensitive for letters). */
   match: string[];
