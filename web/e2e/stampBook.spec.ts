@@ -3197,7 +3197,7 @@ test("looks into a house, floor by floor, and puts it back together", async ({ p
   }
   await page.keyboard.press("y");
   await expect(picker.getByRole("button", { name: "Plan" })).toHaveAttribute("aria-pressed", "true");
-  await expect(picker.locator(".floor-key")).toContainText("Clear floor");
+  await expect(picker.locator(".floor-key")).toContainText("Open floor");
 
   // A name given by hand is there again on the next visit.
   await picker.getByRole("button", { name: "Change the floors" }).click();

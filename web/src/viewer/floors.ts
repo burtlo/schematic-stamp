@@ -57,9 +57,40 @@ export type FloorPlan = {
   eaves: Uint16Array;
   openings: Opening[];
   rooms: Room[];
-  /** The largest first. */
+  /** All the clear floor, cut into rectangles: the roomiest first. */
   spaces: Space[];
 };
+
+/** How much a space is good for: furniture fits a square better than a strip of the same size. */
+function roominess(wide: number, long: number): number {
+  const [short, other] = wide < long ? [wide, long] : [long, wide];
+  // Past three times its width a strip is no better to furnish; its size only settles a draw.
+  return short * Math.min(other, 3 * short) * Math.min(short, 3) + (wide * long) / 1000;
+}
+
+/** The roomiest clear rectangle with this place in it, or null where something stands. */
+export function spaceAt(level: Uint16Array, width: number, x: number, z: number): Space | null {
+  const length = level.length / width;
+  const here = x >= 0 && z >= 0 && x < width && z < length ? level[z * width + x] : 0;
+  if (!here) return null;
+  /** How far the floor goes on from a row's place under `x`, to either side. */
+  const reach = (row: number, step: 1 | -1) => {
+    let far = 0;
+    while (x + step * (far + 1) >= 0 && x + step * (far + 1) < width && level[row * width + x + step * (far + 1)] === here) far++;
+    return far;
+  };
+  let best: Space = { x, z, width: 1, length: 1 };
+  let [left, right] = [width, width];
+  for (let from = z; from >= 0 && level[from * width + x] === here; from--) {
+    [left, right] = [Math.min(left, reach(from, -1)), Math.min(right, reach(from, 1))];
+    let [l, r] = [left, right];
+    for (let to = z; to < length && level[to * width + x] === here; to++) {
+      [l, r] = [Math.min(l, reach(to, -1)), Math.min(r, reach(to, 1))];
+      if (roominess(l + r + 1, to - from + 1) > roominess(best.width, best.length)) best = { x: x - l, z: from, width: l + r + 1, length: to - from + 1 };
+    }
+  }
+  return best;
+}
 
 const PASSABLE = /air$|carpet|torch|lantern|flower|_tulip|poppy|dandelion|orchid|allium|bluet|daisy|button|sign|pressure_plate|banner|chain|door|rail$|ladder|vine|candle|lever|item_frame|tripwire|^minecraft:(short_|tall_)?grass$|fern$|sapling|petals|light$|water|snow$|fire$|cobweb|lichen|roots|string|sprouts|mushroom$|_head$|_skull$|leaf_litter/;
 const GLASS = /glass|iron_bars|copper_bars/;
@@ -88,9 +119,6 @@ const HIDES_FOR = 6;
 
 /** A raised part smaller than this is furniture. */
 const LEAST_RAISED = 6;
-/** The least a clear stretch of floor measures each way, and in all. */
-const LEAST_SPACE = { side: 2, cells: 6 };
-const MOST_SPACES = 12;
 
 type Kinds = { solid: Uint8Array; glass: Uint8Array; door: Uint8Array; stairs: Uint8Array; shut: Uint8Array };
 
@@ -345,11 +373,11 @@ export function readHouse(volume: Pick<SchematicVolume, "width" | "height" | "le
     return level;
   }
 
-  /** The largest clear rectangles, each taken out of what is left by the ones before. */
+  /** The roomiest clear rectangles, each taken out of what is left by the ones before. */
   function spacesIn(level: Uint16Array): Space[] {
     const left = level.slice();
     const spaces: Space[] = [];
-    while (spaces.length < MOST_SPACES) {
+    for (;;) {
       let best: Space | null = null;
       for (let start = 0; start < area; start++) {
         if (!left[start]) continue;
@@ -359,7 +387,7 @@ export function readHouse(volume: Pick<SchematicVolume, "width" | "height" | "le
           let run = 0;
           while (run < wide && left[(z + long - 1) * width + x + run] === left[start]) run++;
           wide = run;
-          if (Math.min(wide, long) >= LEAST_SPACE.side && wide * long > (best ? best.width * best.length : LEAST_SPACE.cells - 1)) best = { x, z, width: wide, length: long };
+          if (wide && roominess(wide, long) > (best ? roominess(best.width, best.length) : 0)) best = { x, z, width: wide, length: long };
         }
       }
       if (!best) break;

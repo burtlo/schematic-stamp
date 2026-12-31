@@ -10,7 +10,7 @@ import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeome
 import { spreadLight, type LightGrid } from "../schem/light";
 import { buildSchematicMesh, idxXyz, type McAssets, type MeshArrays, type VoxelHidden } from "../schem/meshBuild";
 import { gameLit } from "./daylight";
-import { CORNERS, SIDES, type FloorPlan, type Opening } from "./floors";
+import { CORNERS, SIDES, spaceAt, type FloorPlan, type Opening, type Space } from "./floors";
 import { reducedMotion } from "./panelMotion";
 import { geometryFromArrays, lightGround, type LoadedSchematic } from "./schematicMesh";
 
@@ -30,7 +30,7 @@ const FACING = { sinks: 0.38, rises: 0.28 };
 const FRAME: Record<Opening["kind"], number> = { window: 0x9fdcff, door: 0xffc861 };
 const CAP = 0x20263f;
 /** Clear stretches of floor on a plan, told apart by these. */
-const SPACE_COLORS = [0x7fc8ff, 0xffc27a, 0x9be39b, 0xe5a5ff];
+const SPACE_COLORS = [0x7fc8ff, 0xffc27a, 0x9be39b, 0xe5a5ff, 0xff9c94, 0x7fe3d6];
 /** On a plan these would hide the floor. */
 const CLUTTER = /_trapdoor(\[|$)/;
 /** What hangs on a wall and goes with it. */
@@ -47,6 +47,8 @@ export type InsideView = {
   draw: (loaded: LoadedSchematic, assets: McAssets, hidden: VoxelHidden, landed: () => void) => void;
   /** Show the outline of an upper floor, or with null of none. */
   point: (floor: number | null) => void;
+  /** On a plan, show the roomiest clear space where the pointer is; null for none. */
+  measure: (ray: THREE.Raycaster | null) => void;
   /** The upper floor whose name is under the pointer, or null. */
   floorAt: (ray: THREE.Raycaster) => number | null;
   /** Whether a block is lifted off or in a wall that is down. */
@@ -116,7 +118,9 @@ export function createInsideView(scene: THREE.Scene, renderer: THREE.WebGLRender
   let moving: { mesh: THREE.Mesh; up: number; goes: boolean; done: () => void } | null = null;
   let names: THREE.Sprite[] = [];
   /** Sizes on a plan, and the stretch of floor each is of. */
-  let sizes: { label: THREE.Sprite; across: number; down: number }[] = [];
+  let sizes: { label: THREE.Sprite; space: Space }[] = [];
+  /** The roomiest space where the pointer is on a plan. */
+  let measured: { space: Space; group: THREE.Group } | null = null;
   /** Outlines of the upper floors by their number. */
   const outlines = new Map<number, THREE.Object3D>();
   let last = 0;
@@ -132,13 +136,14 @@ export function createInsideView(scene: THREE.Scene, renderer: THREE.WebGLRender
   const cap = new THREE.MeshBasicMaterial({ color: CAP, toneMapped: false, transparent: true, depthTest: false, depthWrite: false });
   planLines.depthTest = false;
   const spaceLines = SPACE_COLORS.map((color) => line(color, 2, 0.9));
-  for (const each of spaceLines) each.depthTest = false;
+  const measureLines = line(0xffffff, 3, 1);
+  for (const each of [...spaceLines, measureLines]) each.depthTest = false;
 
   function line(color: number, linewidth: number, opacity: number): LineMaterial {
     return new LineMaterial({ color, linewidth, transparent: true, opacity, depthWrite: false, toneMapped: false });
   }
   const syncResolution = () => {
-    for (const each of [frameLines.window, frameLines.door, upperLines, planLines, ...spaceLines]) each.resolution.set(renderer.domElement.clientWidth, renderer.domElement.clientHeight);
+    for (const each of [frameLines.window, frameLines.door, upperLines, planLines, measureLines, ...spaceLines]) each.resolution.set(renderer.domElement.clientWidth, renderer.domElement.clientHeight);
   };
   window.addEventListener("resize", syncResolution);
 
@@ -176,7 +181,7 @@ export function createInsideView(scene: THREE.Scene, renderer: THREE.WebGLRender
   function nameSizes(): void {
     const [right, , into] = camera.matrixWorld.elements;
     const turned = Math.abs(into) > Math.abs(right);
-    for (const { label, across, down } of sizes) label.material = labelOf(turned ? `${down} × ${across}` : `${across} × ${down}`, "size");
+    for (const { label, space } of sizes) label.material = labelOf(turned ? `${space.length} × ${space.width}` : `${space.width} × ${space.length}`, "size");
   }
 
   function look(): void {
@@ -259,6 +264,7 @@ export function createInsideView(scene: THREE.Scene, renderer: THREE.WebGLRender
     walls = [];
     names = [];
     sizes = [];
+    measured = null;
     outlines.clear();
   }
 
@@ -439,6 +445,7 @@ export function createInsideView(scene: THREE.Scene, renderer: THREE.WebGLRender
 
   /** On a plan the walls are cut through and filled in, with windows and doors in them, and each clear stretch of floor says its size. */
   function addPlan({ base, wall, openings, spaces }: FloorPlan, loaded: LoadedSchematic): void {
+    origin = { x: loaded.mesh.center[0], y: loaded.mesh.min[1], z: loaded.mesh.center[2] };
     const { width, length } = loaded.volume;
     const { center, min } = loaded.mesh;
     const points: number[] = [];
@@ -471,23 +478,65 @@ export function createInsideView(scene: THREE.Scene, renderer: THREE.WebGLRender
       flatPiece(...box(0), 1.05, kind === "window" ? 0xeaf6ff : CAP, 1, 5);
       flatPiece(...box(kind === "window" ? 0.3 : 0.12), 1.06, FRAME[kind], 1, 6);
     }
-    spaces.forEach(({ x, z, width: wide, length: long }, i) => {
-      const color = SPACE_COLORS[i % SPACE_COLORS.length];
-      flatPiece(x + 0.08, z + 0.08, x + wide - 0.08, z + long - 0.08, 1.03, color, 0.2, 3);
-      const [x0, z0, x1, z1] = [x + 0.08, z + 0.08, x + wide - 0.08, z + long - 0.08];
-      const y = base + 1.04;
-      const border = [[x0, z0, x1, z0], [x1, z0, x1, z1], [x1, z1, x0, z1], [x0, z1, x0, z0]].flatMap(([a, b, c, d]) => [a - center[0], y - min[1], b - center[2], c - center[0], y - min[1], d - center[2]]);
-      const lines = new LineSegments2(new LineSegmentsGeometry().setPositions(border), spaceLines[i % SPACE_COLORS.length]);
-      lines.frustumCulled = false;
-      lines.renderOrder = 7;
-      group.add(lines);
-      const label = textLabel(`${wide} × ${long}`, "size");
-      sizes.push({ label, across: wide, down: long });
-      const scale = Math.min(3.4, Math.max(1.9, Math.min(wide * 0.9, long * 1.6)));
-      label.scale.set(scale, scale / 4, 1);
-      label.position.set(x + wide / 2 - center[0], base + 2 - min[1], z + long / 2 - center[2]);
-      group.add(label);
+    // Neighbors get different colors.
+    const touch = (a: Space, b: Space) => a.x <= b.x + b.width && b.x <= a.x + a.width && a.z <= b.z + b.length && b.z <= a.z + a.length;
+    const colors: number[] = [];
+    spaces.forEach((space, i) => {
+      const taken = new Set(colors.filter((_, other) => touch(space, spaces[other])));
+      colors.push(Math.max(0, SPACE_COLORS.findIndex((_, color) => !taken.has(color))));
+      const label = addSpace(group, space, base, SPACE_COLORS[colors[i]], spaceLines[colors[i]], 0);
+      sizes.push({ label, space });
+      // One block says so by itself.
+      label.visible = space.width * space.length > 1;
     });
+  }
+
+  let origin = { x: 0, y: 0, z: 0 };
+  /** A clear rectangle of floor, with its size on it; `over` raises it above others. */
+  function addSpace(into: THREE.Object3D, { x, z, width: wide, length: long }: Space, base: number, color: number, line: LineMaterial, over: number): THREE.Sprite {
+    const [x0, z0, x1, z1] = [x + 0.08 - origin.x, z + 0.08 - origin.z, x + wide - 0.08 - origin.x, z + long - 0.08 - origin.z];
+    const y = base + 1.04 - origin.y;
+    const fill = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, z1 - z0).rotateX(-Math.PI / 2), flatFill(color, over ? 0.45 : 0.2));
+    fill.position.set((x0 + x1) / 2, y, (z0 + z1) / 2);
+    fill.renderOrder = over ? 8 : 3;
+    const border = [[x0, z0, x1, z0], [x1, z0, x1, z1], [x1, z1, x0, z1], [x0, z1, x0, z0]].flatMap(([a, b, c, d]) => [a, y, b, c, y, d]);
+    const lines = new LineSegments2(new LineSegmentsGeometry().setPositions(border), line);
+    lines.frustumCulled = false;
+    lines.renderOrder = over ? 9 : 7;
+    const label = textLabel(`${wide} × ${long}`, "size");
+    const scale = Math.min(3.4, Math.max(over ? 2.6 : 1.9, Math.min(wide * 0.9, long * 1.6)));
+    label.scale.set(scale, scale / 4, 1);
+    label.position.set((x0 + x1) / 2, y + 1, (z0 + z1) / 2);
+    into.add(fill, lines, label);
+    return label;
+  }
+
+  function measure(ray: THREE.Raycaster | null): void {
+    const spot = ray && plan && flat && !moving ? ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), origin.y - plan.base), new THREE.Vector3()) : null;
+    const space = spot && spaceAt(plan!.level, size.width, Math.floor(spot.x + origin.x), Math.floor(spot.z + origin.z));
+    const was = measured?.space;
+    if (!space && !was) return;
+    if (space && was && (["x", "z", "width", "length"] as const).every((each) => space[each] === was[each])) return;
+    if (measured) {
+      measured.group.traverse((each) => (each as THREE.Sprite).isSprite || (each as THREE.Mesh).geometry?.dispose());
+      group.remove(measured.group);
+      sizes.pop();
+      measured = null;
+    }
+    // Sizes under the space shown would run through its own.
+    for (const { label, space: other } of sizes) {
+      const covered = space && other.x < space.x + space.width && space.x < other.x + other.width && other.z < space.z + space.length && space.z < other.z + other.length;
+      label.visible = !covered && other.width * other.length > 1;
+    }
+    if (space) {
+      const shown = new THREE.Group();
+      sizes.push({ label: addSpace(shown, space, plan!.base, 0xffffff, measureLines, 1), space });
+      measured = { space, group: shown };
+      group.add(shown);
+      nameSizes();
+      syncResolution();
+    }
+    redraw();
   }
 
   const fills = new Map<string, THREE.MeshBasicMaterial>();
@@ -546,6 +595,7 @@ export function createInsideView(scene: THREE.Scene, renderer: THREE.WebGLRender
       });
       if (changed) redraw();
     },
+    measure,
     floorAt(ray) {
       const hit = moving ? undefined : ray.intersectObjects(names, false)[0];
       return hit ? (hit.object.userData.floor as number) : null;

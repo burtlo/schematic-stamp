@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { addFloor, moveFloor } from "./floorPicker";
-import { readHouse, type Floor } from "./floors";
+import { readHouse, spaceAt, type Floor } from "./floors";
 
 /** Two floors of 7 by 5 with a roof on, a door and a window below and an open doorway between two rooms. */
 function house() {
@@ -86,6 +86,19 @@ test("measures the clear floor, round furniture and by height", () => {
   // The wall beside the raised part keeps one more block.
   assert.equal(stump[at(10, 5)], 2);
   assert.equal(stump[at(2, 5)], 1);
+});
+
+test("cuts all of the open floor into spaces, and finds the roomiest at a spot", () => {
+  const reader = readHouse(house());
+  const { level, spaces } = reader.plan(reader.floors(), 0);
+  // The barrel in the corner leaves a strip beside it and a block behind.
+  const covered = new Set(spaces.flatMap(({ x, z, width, length }) => Array.from({ length: width * length }, (_, i) => at(x + (i % width), z + Math.floor(i / width)))));
+  assert.equal(covered.size, 34);
+  assert.equal(spaces.reduce((sum, { width, length }) => sum + width * length, 0), 34);
+  assert.deepEqual(spaceAt(level, 13, 3, 3), { x: 3, z: 3, width: 1, length: 5 });
+  assert.deepEqual(spaceAt(level, 13, 9, 3), { x: 5, z: 3, width: 5, length: 5 });
+  assert.equal(spaceAt(level, 13, 4, 3), null);
+  assert.equal(spaceAt(level, 13, -1, 3), null);
 });
 
 test("eaves over open ground go with the roof", () => {

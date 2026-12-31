@@ -919,6 +919,7 @@ function floorUnder(event: PointerEvent): number | null {
 function onPointerMove(event: PointerEvent): void {
   const floor = floorUnder(event);
   inside.point(floor);
+  inside.measure(inside.active() ? raycaster : null);
   ctx.renderer.domElement.style.cursor = floor === null ? "" : "pointer";
   if (heldBlock) return;
   const hit = blockAt(event);
@@ -1185,6 +1186,7 @@ async function main(): Promise<void> {
   onStillClick(ctx.renderer.domElement, onViewClick);
   document.addEventListener("pointermove", (event) => {
     if (event.target !== ctx.renderer.domElement) {
+      inside.measure(null);
       clearHover();
     }
   });
