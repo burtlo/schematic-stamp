@@ -2536,10 +2536,9 @@ button.page-over:hover { background: rgba(12, 20, 38, 0.85); }
   left: calc(var(--left-width) + 1.5rem);
   right: calc(var(--right-width) + 1.5rem);
   z-index: 3;
-  display: flex;
-  align-items: stretch;
-  gap: 0.6rem;
-  max-width: 40rem;
+  display: grid;
+  gap: 0.55rem;
+  max-width: 52rem;
   margin: 0 auto;
   padding: 0.6rem;
   background: var(--panel);
@@ -2551,10 +2550,13 @@ button.page-over:hover { background: rgba(12, 20, 38, 0.85); }
 #steps-bar button { background: transparent; border: 1px solid var(--line); border-radius: 8px; color: var(--text); font: inherit; cursor: pointer; }
 #steps-bar button:hover:not(:disabled) { border-color: var(--gold); color: var(--gold); }
 #steps-bar button:disabled { opacity: 0.35; cursor: default; }
-#steps-bar .step-move { flex: none; padding: 0 0.6rem; }
-#steps-bar .step-start { border-color: var(--gold); background: rgba(var(--accent-rgb), 0.18); color: var(--gold); }
-.step-body { flex: 1; min-width: 0; }
-.step-body p, .step-body ul { margin: 0 0 0.3rem; }
+#steps-bar .step-head { display: flex; align-items: stretch; gap: 0.6rem; }
+#steps-bar .step-move { flex: none; display: grid; place-items: center; min-width: 2.6rem; min-height: 2.6rem; padding: 0 0.5rem; }
+#steps-bar .step-start { grid-auto-flow: column; gap: 0.3rem; padding: 0 0.6rem 0 1rem; border-color: var(--gold); background: var(--gold); color: rgb(var(--panel-rgb)); font-weight: 700; }
+#steps-bar .step-start:hover:not(:disabled) { color: rgb(var(--panel-rgb)); filter: brightness(1.1); }
+.step-body { flex: 1; min-width: 0; align-self: center; }
+.step-body p, .step-body ul { margin: 0; }
+.step-body > * + :not(:empty) { margin-top: 0.25rem; }
 .step-title { font-weight: 700; }
 .step-title span { color: var(--gold); margin-right: 0.35rem; }
 .step-note { color: var(--muted); font-size: 0.9rem; }
@@ -2567,10 +2569,15 @@ button.page-over:hover { background: rgba(12, 20, 38, 0.85); }
 :root[data-theme="bright"] .step-remove b { color: #b3261e; }
 :root[data-theme="bright"] .step-set b { color: #8a4b00; }
 :root[data-theme="bright"] .step-auto b { color: #5b3cc4; }
-.step-dots { display: flex; flex-wrap: wrap; gap: 0.25rem; }
-#steps-bar .step-dots button { min-width: 1.7rem; padding: 0.1rem 0.4rem; font-size: 0.85rem; }
-#steps-bar .step-dots .auto { border-style: dashed; }
-#steps-bar .step-dots [aria-current] { background: var(--gold); border-color: var(--gold); color: rgb(var(--panel-rgb)); font-weight: 700; }
+/* One row of equal parts that always fills the bar, however many steps there are. */
+.step-track { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 3px; }
+#steps-bar .step-track button { display: grid; place-items: center; min-height: 1.75rem; padding: 0; border-radius: 3px; border-color: transparent; background: rgba(var(--accent-rgb), 0.1); font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+#steps-bar .step-track button:first-child { border-radius: 8px 3px 3px 8px; }
+#steps-bar .step-track button:last-child { border-radius: 3px 8px 8px 3px; }
+#steps-bar .step-track button:hover { border-color: var(--gold); }
+#steps-bar .step-track .done { background: rgba(var(--accent-rgb), 0.32); }
+#steps-bar .step-track .auto { border: 1px dashed var(--muted); }
+#steps-bar .step-track button[aria-current]:not(:disabled) { background: var(--gold); border-color: var(--gold); color: rgb(var(--panel-rgb)); font-weight: 700; }
 
 /* Start page: fills the view while no stamp is open (book/startPage.ts). */
 #start-page {

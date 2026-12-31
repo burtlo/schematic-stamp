@@ -2101,7 +2101,8 @@ test("a build made in steps opens finished and can be walked through", async ({ 
   await page.locator("#hud-search").fill(catalog.stamps.find((s) => s.id === "steps-piston-push")!.name);
   await page.locator('#hud-library-grid [data-id="steps-piston-push"]').click();
   const bar = page.locator("#steps-bar");
-  await expect(bar.locator(".step-title")).toHaveText(/Finished\s+Made in 8 steps/);
+  await expect(bar.locator(".step-title")).toHaveText(/Build it yourself\s+in 8 steps/);
+  await expect(bar.locator("[aria-current]")).toHaveCount(0);
   await expect(bar).toContainText("Also have ready 1 Piston, 1 Redstone Block");
   const finished = (await probe()).vertices;
 
@@ -2112,6 +2113,9 @@ test("a build made in steps opens finished and can be walked through", async ({ 
   await expect.poll(async () => (await probe()).hiddenBlocks.length).toBe(0);
   await bar.locator('[data-step="4"]').click();
   await expect(bar.locator(".step-auto")).toContainText("Watch");
+  // The mouse is still on it, and its number must stay readable.
+  const [ink, paper] = await bar.locator("[aria-current]").evaluate((each) => [getComputedStyle(each).color, getComputedStyle(each).backgroundColor]);
+  expect(ink).not.toBe(paper);
   await page.locator('[data-list="shopping"]').click();
   await expect(page.locator("#hud-materials-list")).toContainText("Redstone Block");
   await expect(page.locator("#hud-materials-list")).not.toContainText("Piston Head");
@@ -2120,6 +2124,11 @@ test("a build made in steps opens finished and can be walked through", async ({ 
   await expect(bar.locator(".step-remove")).toHaveText("Break 1 Redstone Block");
   await bar.locator('[data-step="end"]').click();
   await expect.poll(async () => (await probe()).vertices).toBe(finished);
+  await expect(bar.locator(".step-title")).toHaveText(/Finished\s+Made in 8 steps/);
+  const track = (await bar.locator(".step-track").boundingBox())!;
+  const parts = await bar.locator(".step-track button").evaluateAll((all) => all.map((each) => each.getBoundingClientRect().width));
+  expect(Math.max(...parts) - Math.min(...parts)).toBeLessThan(1);
+  expect(track.width - parts.reduce((sum, width) => sum + width, 0)).toBeLessThan(4 * parts.length);
 
   // Another stamp takes the bar away.
   await page.locator("#hud-home").click();
