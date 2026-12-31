@@ -5,10 +5,10 @@
  *
  * Arrows move, Page Up / Page Down go a screen at a time, Enter opens the stamp in 3D, Esc goes back.
  */
-import { paintKeepButton } from "./keepIn";
+import { mountBuildPage, type PageSource } from "./buildPage";
 import { icon } from "../icons/icons";
 import { mountPhotoButton, type PhotoButton } from "./photos";
-import { cardTile } from "./shapes";
+import { cardTile, shapeIndex } from "./shapes";
 import type { Stamp } from "./stampBook";
 import { createVirtualGrid, type VirtualGrid } from "./virtualGrid";
 
@@ -17,7 +17,7 @@ export type BookLayout = "pictures" | "list";
 export type BookPlace = { tab: string; label: string; count: number };
 
 /** What the book reads from, and asks of, the stamp book. */
-export type BookSource = {
+export type BookSource = PageSource & {
   /** The stamps to show, in the panel's order. */
   stamps: () => Stamp[];
   /** Where the panel is ("Redstone", "Castle build", "All stamps"), for the head. */
@@ -26,7 +26,6 @@ export type BookSource = {
   places: () => BookPlace[];
   tab: () => string;
   goTo: (tab: string) => void;
-  search: () => string;
   setSearch: (text: string) => void;
   /** Block filter chips, as HTML (the panel draws them the same way). */
   filtersHtml: () => string;
@@ -38,24 +37,9 @@ export type BookSource = {
   open: (stamp: Stamp) => void;
   isStarred: (id: string) => boolean;
   toggleStar: (id: string) => void;
-  /** Names of the collections the stamp is in. */
-  collectionsOf: (id: string) => string[];
-  /** Names of Favorites and the collections the stamp is in. */
-  keptIn: (id: string) => string[];
-  /** Open or close the list that puts the stamp in Favorites and collections. */
-  pressKeep: (id: string) => void;
   closeKeep: () => void;
   /** One line under the name in the list layout. */
   describe: (stamp: Stamp) => string;
-  /** The stamp's facts table rows (dt/dd HTML), "" when it has none. */
-  facts: (stamp: Stamp) => string;
-  licence: (stamp: Stamp) => { short: string; title: string; kind: string };
-  /** Fetch the stamp's materials (fills stamp.materials, author, source). */
-  details: (stamp: Stamp) => Promise<void>;
-  /** Paint item icon canvases inside an element. */
-  paintIcons: (el: HTMLElement) => void;
-  iconHtml: (itemId: string) => string;
-  label: (category: string) => string;
 };
 
 export type BookView = {
@@ -155,9 +139,16 @@ export function mountBookView(source: BookSource): BookView {
   let el: HTMLElement | null = null;
   let stamps: Stamp[] = [];
   let focus = 0;
-  let preview = 0;
+  let other: Stamp | null = null;
   let gallery: VirtualGrid | null = null;
   let photos: PhotoButton | null = null;
+  const page = mountBuildPage(source, {
+    open: openIn3d,
+    onPalette: choosePalette,
+    onVisit: visit,
+    onBlock: (target) => source.onFilterClick(target),
+    photos: () => photos,
+  });
 
   function build(): HTMLElement {
     const node = document.createElement("section");
@@ -186,8 +177,8 @@ export function mountBookView(source: BookSource): BookView {
       <div class="book-body">
         <div class="book-pages"><div class="book-grid"></div></div>
         <div class="book-divider" role="separator" aria-orientation="vertical" aria-label="Width of the details" tabindex="0" title="Drag to resize; double-click for the usual size"></div>
-        <article class="book-facing" aria-live="polite"></article>
       </div>`;
+    node.querySelector(".book-body")!.append(page.el);
     node.addEventListener("click", onClick);
     node.addEventListener("dblclick", (event) => {
       const tile = (event.target as HTMLElement).closest<HTMLElement>("[data-index]");
@@ -196,12 +187,14 @@ export function mountBookView(source: BookSource): BookView {
     node.querySelector(".book-place")!.addEventListener("change", (event) => {
       source.goTo((event.target as HTMLSelectElement).value);
       focus = 0;
+      other = null;
       refresh();
     });
     const search = node.querySelector<HTMLInputElement>(".book-search")!;
     search.addEventListener("input", () => {
       source.setSearch(search.value);
       focus = 0;
+      other = null;
       refresh();
     });
     const slider = node.querySelector<HTMLInputElement>(".book-size input")!;
@@ -216,25 +209,20 @@ export function mountBookView(source: BookSource): BookView {
 
   function onClick(event: MouseEvent): void {
     const target = event.target as HTMLElement;
+    // Its own clicks may have redrawn what was clicked, so ask where the click went, not what holds it now.
+    if (event.composedPath().includes(page.el)) return;
     if (target.closest("[data-close]")) return close();
     const layoutBtn = target.closest<HTMLElement>("[data-book-layout]");
     if (layoutBtn) return setLayout(layoutBtn.dataset.bookLayout as BookLayout);
     const step = target.closest<HTMLElement>("[data-book-size]");
     if (step) return setSize(sizes[layout] + Number(step.dataset.bookSize));
-    if (target.closest("[data-photo]") && stamps[focus]) return photos?.take([stamps[focus]]);
     if (target.closest(".book-filters") && source.onFilterClick(target)) {
       focus = 0;
+      other = null;
       return refresh();
     }
     const tile = target.closest<HTMLElement>("[data-index]");
     if (tile) return setFocus(Number(tile.dataset.index));
-    const pic = target.closest<HTMLElement>("[data-preview]");
-    if (pic) {
-      preview = Number(pic.dataset.preview);
-      return renderFacing();
-    }
-    if (target.closest("[data-open]")) return openStamp(focus);
-    if (target.closest("[data-keep-open]") && stamps[focus]) return source.pressKeep(stamps[focus].id);
   }
 
   function setLayout(next: BookLayout): void {
@@ -363,54 +351,26 @@ export function mountBookView(source: BookSource): BookView {
     markFocus();
   }
 
+  /** The stamp the page is about: the one in focus, or another palette or build chosen there. */
+  const current = (): Stamp | null => other ?? stamps[focus] ?? null;
+
   function renderFacing(): void {
-    const details = el!.querySelector<HTMLElement>(".book-facing")!;
-    const stamp = stamps[focus];
-    if (!stamp) {
-      details.innerHTML = "";
-      return;
-    }
-    const shots = stamp.previews.slice(0, 4);
-    const big = shots[Math.min(preview, shots.length - 1)] ?? stamp.thumb ?? "";
-    const lic = source.licence(stamp);
-    const facts = [
-      source.label(stamp.category),
-      stamp.fit ? `${stamp.fit.join(" × ")} blocks across` : stamp.size,
-      stamp.blocks ? `${stamp.blocks} blocks` : "",
-      stamp.kinds ? `${stamp.kinds} kinds` : "",
-    ].filter(Boolean);
-    const inCols = source.collectionsOf(stamp.id);
-    const materials = (stamp.materials ?? []).slice().sort((a, b) => b.count - a.count).slice(0, 8);
-    const by = [stamp.author ? `By ${esc(stamp.author)}` : "", `<span class="lic lic-${esc(lic.kind)}" title="${esc(lic.title)}">${esc(lic.short)}</span>`]
-      .filter(Boolean)
-      .join(" · ");
-    details.innerHTML = `
-      <div class="book-shot" style="background-image:url('${esc(stamp.thumb ?? "")}')"><img src="${esc(big)}" alt="${esc(stamp.name)}" decoding="async"></div>
-      <div class="book-shots">${shots.map((src, i) => `<button type="button" data-preview="${i}" class="${i === preview ? "on" : ""}" aria-label="Picture ${i + 1}"><img src="${esc(src)}" alt="" loading="lazy"></button>`).join("")}</div>
-      <h2>${esc(stamp.name)}</h2>
-      <p class="book-meta">${facts.map((fact) => esc(fact ?? "")).join(" · ")}</p>
-      ${stamp.summary ? `<p class="book-summary">${esc(stamp.summary)}</p>` : ""}
-      ${stamp.facts?.length ? `<dl class="stamp-facts">${source.facts(stamp)}</dl>` : ""}
-      <p class="book-meta">${by}</p>
-      ${inCols.length ? `<p class="book-in">In ${inCols.map((name) => `<span>${esc(name)}</span>`).join("")}</p>` : ""}
-      <div class="book-actions">
-        <button type="button" class="primary" data-open title="Open it in the 3D view (Enter)">Open in 3D</button>
-        <button type="button" class="keep" data-keep-open></button>
-        ${photos?.free() ? `<button type="button" data-photo title="${stamp.photos ? "Take its photos again" : "Take photos of it"} in the real game, with your shaders">${icon("camera", 16)}</button>` : ""}
-      </div>
-      ${materials.length ? `<ol class="book-materials">${materials.map((row) => `<li>${source.iconHtml(row.id)}<span class="count">${row.count}</span><span>${esc(row.name)}</span></li>`).join("")}</ol>` : `<p class="book-meta book-loading">Loading the shopping list…</p>`}`;
-    paintKeepButton(details.querySelector("[data-keep-open]")!, source.keptIn(stamp.id));
-    for (const img of details.querySelectorAll("img")) if (img.complete && img.naturalWidth) img.classList.add("loaded");
-    source.paintIcons(details);
-    if (!stamp.materials?.length) {
-      const id = stamp.id;
-      void source.details(stamp).then(() => {
-        if (el && stamps[focus]?.id === id) {
-          if (stamp.materials?.length) renderFacing();
-          else details.querySelector(".book-loading")?.remove();
-        }
-      });
-    }
+    page.show(current());
+  }
+
+  /** Another palette of the build in focus. */
+  function choosePalette(stamp: Stamp): void {
+    other = stamp === stamps[focus] ? null : stamp;
+    page.show(stamp, "palette");
+  }
+
+  /** A similar build. The gallery goes along when it has it. */
+  function visit(stamp: Stamp): void {
+    const at = shapeIndex(stamps, stamp);
+    if (at >= 0) focus = at;
+    other = stamp === stamps[focus] ? null : stamp;
+    showFocus();
+    page.show(stamp, "visit");
   }
 
   function renderHead(): void {
@@ -446,9 +406,9 @@ export function mountBookView(source: BookSource): BookView {
   }
 
   function setFocus(index: number): void {
-    if (index === focus) return;
+    if (index === focus && !other) return;
     focus = index;
-    preview = 0;
+    other = null;
     showFocus();
     renderFacing();
     el!.querySelector<HTMLElement>(`[data-index="${focus}"]`)?.focus({ preventScroll: true });
@@ -463,16 +423,21 @@ export function mountBookView(source: BookSource): BookView {
   }
 
   function openStamp(index: number): void {
-    const stamp = stamps[index];
-    if (!stamp) return;
+    if (stamps[index]) openIn3d(stamps[index]);
+  }
+
+  function openIn3d(stamp: Stamp): void {
     close();
     source.open(stamp);
   }
 
   function onKey(event: KeyboardEvent): void {
     if (!el || event.ctrlKey || event.altKey || event.metaKey) return;
-    if (document.querySelector(".keep-in.open")) return;
+    if (document.querySelector(".pop-out.open")) return;
     const target = event.target as HTMLElement;
+    // Text being typed over has its own keys, and so do the page's buttons.
+    if (target.isContentEditable || target.closest?.(".type-choice")) return;
+    if (page.el.contains(target) && (event.key === "Enter" || event.key === " " || (target.closest(".page-pager") && /^Arrow(Left|Right)$/.test(event.key)))) return;
     // The slider and the divider take the arrow keys while they have the keyboard.
     if (/^(Arrow|Page|Home|End)/.test(event.key) && target?.closest?.(".book-size, .book-divider")) return;
     const typing = (event.target as HTMLElement)?.tagName === "INPUT" || (event.target as HTMLElement)?.tagName === "SELECT";
@@ -494,15 +459,16 @@ export function mountBookView(source: BookSource): BookView {
     const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
     if (key === "Enter") {
       event.preventDefault();
-      return openStamp(focus);
+      const stamp = current();
+      return stamp ? openIn3d(stamp) : undefined;
     }
-    if (key === "f" && stamps[focus]) {
-      source.toggleStar(stamps[focus].id);
+    if (key === "f" && current()) {
+      source.toggleStar(current()!.id);
       return renderAll();
     }
-    if (key === "c" && stamps[focus]) {
+    if (key === "c" && current()) {
       event.preventDefault();
-      return source.pressKeep(stamps[focus].id);
+      return source.pressKeep(current()!.id);
     }
     if (key === "b") return setLayout(layout === "list" ? "pictures" : "list");
     if (key === "/") {
@@ -523,10 +489,19 @@ export function mountBookView(source: BookSource): BookView {
 
   function refresh(): void {
     if (!el) return;
-    const current = stamps[focus]?.id;
+    const shown = current();
+    const tile = stamps[focus]?.id;
     const before = stamps;
     stamps = source.stamps();
-    const kept = current ? stamps.findIndex((stamp) => stamp.id === current) : -1;
+    const find = (id?: string) => stamps.findIndex((stamp) => stamp.id === id);
+    let kept = find(shown?.id);
+    if (kept < 0) kept = shapeIndex(stamps, shown);
+    // A similar build from elsewhere stays on the page beside the tile it was found from.
+    if (kept < 0 && other) kept = find(tile);
+    // So does the one shown while there is nothing beside it, as when the list of blocks is still on its way.
+    else if (!stamps.length) other = shown;
+    else if (kept < 0 || stamps[kept].id === shown?.id) other = null;
+    else other = shown;
     focus = kept >= 0 ? kept : Math.min(focus, Math.max(0, stamps.length - 1));
     const same = before.length === stamps.length && before.every((stamp, i) => stamp.id === stamps[i].id);
     if (!same) gallery!.setItems(stamps.length);
@@ -541,7 +516,7 @@ export function mountBookView(source: BookSource): BookView {
     stamps = source.stamps();
     const at = stamps.findIndex((stamp) => stamp.id === source.selectedId());
     focus = Math.max(0, at);
-    preview = 0;
+    other = null;
     const body = el.querySelector<HTMLElement>(".book-body")!;
     if (facing !== null) facing = facingWidth(facing, body.clientWidth);
     applyFacing(body);
@@ -566,6 +541,7 @@ export function mountBookView(source: BookSource): BookView {
     const node = el;
     el = null;
     gallery = null;
+    page.close();
     photos?.close();
     photos = null;
     window.removeEventListener("keydown", onKey, true);

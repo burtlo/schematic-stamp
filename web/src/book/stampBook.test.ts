@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { blockList, factsHtml, filterStamps, hydrateCatalog, label, LIBRARY_SIZES, librarySize, nextLibraryIndex, sortRows, stackPillHtml, stackSize, stackText } from "./stampBook";
+import { blockList, effortText, factsHtml, filterStamps, hydrateCatalog, label, LIBRARY_SIZES, librarySize, nextLibraryIndex, sortRows, stackPillHtml, stackSize, stackText } from "./stampBook";
 import { rowWindow } from "./virtualGrid";
 
 describe("stampHud", () => {
@@ -71,6 +71,14 @@ describe("stampHud", () => {
     assert.deepEqual(ids("", "", { withBlocks: new Set(["clock", "silver-sloop"]) }), ["silver-sloop", "clock"]);
     assert.deepEqual(ids("redstone", "", { withBlocks: new Set(["clock", "silver-sloop"]) }), ["clock"]);
     assert.deepEqual(ids("redstone", "", { withBlocks: null }), ["silver-brewer", "clock"], "null is no block filter");
+  });
+
+  it("tells what a build takes to carry", () => {
+    const row = (id: string, count: number, noItem?: true) => ({ id: `minecraft:${id}`, count, noItem });
+    assert.equal(effortText([row("stone", 65), row("oak_sign", 17), row("water", 500, true)]), "4 stacks to bring");
+    assert.equal(effortText([row("stone", 1)]), "1 stack to bring");
+    assert.equal(effortText([row("stone", 64 * 28)]), "28 stacks · 2 shulker boxes to bring");
+    assert.equal(effortText([]), "");
   });
 
   it("counts stacks by how far each item stacks", () => {
