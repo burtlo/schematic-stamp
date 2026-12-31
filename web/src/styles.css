@@ -2708,6 +2708,7 @@ button.page-over:hover { background: rgba(12, 20, 38, 0.85); }
 :root[data-phone] .hud-corner [data-extra="help"],
 :root[data-phone]:is([data-tall], [data-pane="stamps"]) .hud-corner { display: none; }
 :root[data-phone] #status { bottom: calc(var(--tabs) + var(--pane) + 0.75rem); max-width: calc(100vw - 1rem); }
+:root[data-phone] .page-tag { min-height: 2rem; }
 :root[data-phone] #steps-bar { left: 0.5rem; right: 0.5rem; bottom: calc(var(--tabs) + 0.5rem); }
 :root[data-phone]:not([data-pane="view"]) #steps-bar { display: none; }
 :root[data-phone] #start-page { inset: 0 0 var(--tabs); padding: calc(1rem + env(safe-area-inset-top, 0px)) 1rem 1rem; }
