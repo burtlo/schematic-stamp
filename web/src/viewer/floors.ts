@@ -92,9 +92,9 @@ export function spaceAt(level: Uint16Array, width: number, x: number, z: number)
   return best;
 }
 
-const PASSABLE = /air$|carpet|torch|lantern|flower|_tulip|poppy|dandelion|orchid|allium|bluet|daisy|button|sign|pressure_plate|banner|chain|door|rail$|ladder|vine|candle|lever|item_frame|tripwire|^minecraft:(short_|tall_)?grass$|fern$|sapling|petals|light$|water|snow$|fire$|cobweb|lichen|roots|string|sprouts|mushroom$|_head$|_skull$|leaf_litter/;
+export const PASSABLE = /air$|carpet|torch|lantern|flower|_tulip|poppy|dandelion|orchid|allium|bluet|daisy|button|sign|pressure_plate|banner|chain|door|rail$|ladder|vine|candle|lever|item_frame|tripwire|^minecraft:(short_|tall_)?grass$|fern$|sapling|petals|light$|water|snow$|fire$|cobweb|lichen|roots|string|sprouts|mushroom$|_head$|_skull$|leaf_litter/;
 const GLASS = /glass|iron_bars|copper_bars/;
-const DOOR = /(?<!trap)door$/;
+export const DOOR = /(?<!trap)door$/;
 
 const HEADROOM = 2;
 /** The least a floor and a room count for, in blocks. */

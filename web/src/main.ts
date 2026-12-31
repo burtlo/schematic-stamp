@@ -42,6 +42,7 @@ import {
   chooseSwaps,
   itemsFor,
   mainSolid,
+  shapeOf,
   readPreference,
   swapCatalog,
   swapSources,
@@ -62,8 +63,9 @@ import { isFlat, mixable, otherShapes, palettesFor, type Texture, type TextureCh
 import { occupiedBox, sameSize, standChanges, stepChanges, stepExtras, stepWork, type BuildStep } from "./viewer/buildSteps";
 import { mountStepsBar } from "./viewer/stepsBar";
 import { floorTitle, mountFloorPicker } from "./viewer/floorPicker";
-import { readHouse, type Floor, type HouseReader } from "./viewer/floors";
-import { createInsideView } from "./viewer/insideView";
+import { readHouse, type Floor, type FloorPlan, type HouseReader } from "./viewer/floors";
+import { measureRooms, nameRoom, readRoomNames, roomNames, roomOwners, writeRoomNames, type RoomFacts } from "./viewer/rooms";
+import { createInsideView, SPACE_COLORS } from "./viewer/insideView";
 import { mountSlicesPanel } from "./viewer/slicesPanel";
 import { icon, type IconName } from "./icons/icons";
 import { installHotkeys, type Hotkey } from "./viewer/hotkeys";
@@ -195,6 +197,9 @@ let parts: SwapPart[] = [];
 /** The floor looked at, and what belongs to it. */
 let floorHere: { key: string; name: string; cells: FloorCells } | null = null;
 let floorOnly = true;
+/** The plan looked at, with its rooms and the one chosen; null when no plan shows. */
+let planned: { plan: FloorPlan; key: string; rooms: RoomFacts[]; selected: number } | null = null;
+const givenNames = readRoomNames();
 /** Textures made in one stamp, kept while the page is open. */
 const ownTextures = new Map<string, TextureChoice>();
 let textures: TextureChoice = {};
@@ -245,6 +250,7 @@ if (import.meta.env.DEV) {
         step: building ? building.at : undefined,
         pretty: isPretty(),
         floor: floorPicker.at(),
+        rooms: planned?.rooms.map(({ cells }) => cells.length) ?? [],
         hiddenBlocks: loaded ? [...new Set(loaded.volume.palette.filter((_, i) => hiddenPalette[i]).map(itemIdFromState))] : [],
         sliceRebuilds,
         frames: renderLoop.frames(),
@@ -496,6 +502,7 @@ async function applySwaps(): Promise<void> {
   if (run !== swapRun || loaded !== target) return;
   ({ sources, swaps, textures, parts, built } = next);
   target.volume = next.volume;
+  if (planned) readRooms(planned.plan);
   showLists(stamp);
   showSettingsOutline();
   onBlocksChanged();
@@ -720,7 +727,80 @@ function openHouse(stamp: Stamp, volume: SchematicVolume): void {
   if (stamp.category === "redstone" || stamp.steps) house = null;
   else house = { reader: readHouse(volume), key };
   floorPicker.open(house && { key, found: house.reader.floors(), height: volume.height }, same);
-  if (floorPicker.at() === null) enterFloor(null, "whole");
+  if (floorPicker.at() !== null) return;
+  readRooms(null);
+  enterFloor(null, "whole");
+}
+
+/** Plain blocks to build with, which say nothing about what a room is for. */
+const isPlainBlock = (state: string) => /^(solid|concrete_powder|glass|leaves)$/.test(shapeOf(swapBlocks.familyOf.get(baseName(state))));
+
+/** Measure the rooms of the plan looked at, again when its blocks changed. */
+function readRooms(plan: FloorPlan | null): void {
+  if (!plan || !loaded || !house) planned = null;
+  else {
+    const key = `${house.key}|${plan.base}`;
+    planned = { plan, key, rooms: measureRooms(plan, loaded.volume, isPlainBlock), selected: planned?.key === key ? planned.selected : 0 };
+  }
+  showRooms();
+}
+
+/** The Rooms tab, and while it is open the rooms on the plan. */
+function showRooms(): void {
+  if (!planned || !loaded || !house) {
+    hud?.setRooms(null);
+    return inside.showRooms(null, 0);
+  }
+  const { plan, key, rooms, selected } = planned;
+  const { width, palette } = loaded.volume;
+  const names = roomNames(rooms, givenNames[house.key] ?? [], plan.base, width);
+  hud?.setRooms({
+    key,
+    selected,
+    rooms: rooms.map((room, i) => {
+      const { wide, long, square, cells, open, headroom, lowest, ways, windows } = room;
+      const items = new Map<string, number>();
+      for (const [kind, count] of room.holds) items.set(itemIdFromState(palette[kind]), (items.get(itemIdFromState(palette[kind])) ?? 0) + count);
+      const blocks = (n: number) => `${n} ${n === 1 ? "block" : "blocks"}`;
+      return {
+        name: names[i],
+        named: names[i] !== `Room ${i + 1}`,
+        color: `#${SPACE_COLORS[i % SPACE_COLORS.length].toString(16).padStart(6, "0")}`,
+        size: `${wide} × ${long}`,
+        facts: [
+          ["Size", square ? `${wide} × ${long}` : `${blocks(cells.length)}, within ${wide} × ${long}`],
+          ["Open floor", open === cells.length ? "all of it" : `${open} of ${blocks(cells.length)}`],
+          ["Headroom", headroom ? `${blocks(headroom)}${lowest < headroom ? `, ${lowest} at the lowest` : ""}` : "none"],
+          ["Doors and ways in", String(ways)],
+          ["Windows", String(windows)],
+        ],
+        holds: [...items].map(([id, count]) => ({ id, name: itemName(id), count })).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name)),
+      };
+    }),
+  });
+  inside.showRooms(listView === "rooms" ? rooms.map(({ cells }, i) => ({ cells, name: names[i] })) : null, selected);
+}
+
+function pickRoom(room: number): void {
+  if (!planned?.rooms[room]) return;
+  planned.selected = room;
+  showRooms();
+}
+
+function giveRoomName(room: number, name: string): void {
+  if (!planned?.rooms[room] || !house || !loaded) return;
+  givenNames[house.key] = nameRoom(givenNames[house.key] ?? [], planned.rooms[room], name, planned.plan.base, loaded.volume.width);
+  if (!givenNames[house.key].length) delete givenNames[house.key];
+  writeRoomNames(givenNames);
+  showRooms();
+}
+
+/** The room under the pointer while the Rooms tab is open, or null. */
+function roomUnder(): number | null {
+  if (!planned || !loaded || listView !== "rooms") return null;
+  const place = inside.placeAt(raycaster);
+  const room = place === null ? -1 : roomOwners(planned.rooms, planned.plan.room.length)[place];
+  return room < 0 ? null : room;
 }
 
 /** The right panel follows what is looked at: a floor, or the whole build. */
@@ -744,6 +824,7 @@ function lookInside(floors: Floor[], at: number | null, flat: boolean): void {
   const { center, min } = loaded.mesh;
   rulers.set({ ...loaded.volume, center, min, ...(plan && { floor: plan.base, height: plan.top - plan.base }) });
   enterFloor(plan && { key: `${plan.base}-${plan.top}`, name: floorTitle(floors[at!].name), cells: floorCells(plan, loaded.volume.height) }, !plan ? "whole" : flat ? "plan" : "inside");
+  readRooms(flat ? plan : null);
   if (plan) {
     const xs: number[] = [];
     const zs: number[] = [];
@@ -930,6 +1011,7 @@ function onListView(view: ListView): void {
   listView = view;
   const stamp = hud?.selected();
   if (other && floorHere && stamp && stamp.id === viewingId) showLists(stamp);
+  if (other && planned) showRooms();
   showSettingsOutline();
   paintBlockPicture();
 }
@@ -1016,7 +1098,9 @@ function onPointerMove(event: PointerEvent): void {
   const floor = floorUnder(event);
   inside.point(floor);
   inside.measure(inside.active() ? raycaster : null);
-  ctx.renderer.domElement.style.cursor = floor === null ? "" : "pointer";
+  const room = inside.active() ? roomUnder() : null;
+  inside.pointRoom(room);
+  ctx.renderer.domElement.style.cursor = floor === null && (room === null || room === planned?.selected) ? "" : "pointer";
   if (heldBlock) return;
   const hit = blockAt(event);
   if (hit) showBlock(hit);
@@ -1027,6 +1111,8 @@ function onPointerMove(event: PointerEvent): void {
 function onViewClick(event: PointerEvent, button: "main" | "second"): void {
   const floor = button === "main" ? floorUnder(event) : null;
   if (floor !== null) return floorPicker.goTo(floor);
+  const room = button === "main" && inside.active() ? roomUnder() : null;
+  if (room !== null && room !== planned?.selected) return pickRoom(room);
   const hit = blockAt(event);
   const next = button === "main" ? hit : null;
   if (!next && !heldBlock) return;
@@ -1091,6 +1177,7 @@ async function viewStamp(stamp: Stamp): Promise<void> {
     clearSteps();
     ({ sources, swaps, textures, parts, built } = drawn!);
     floorHere = null;
+    planned = null;
     hiddenPalette = hiddenStates(next.volume.palette, blockFilter);
     if (initial !== assetsReady) void refreshAppearance().catch(console.warn);
     viewingId = stamp.id;
@@ -1245,6 +1332,7 @@ async function main(): Promise<void> {
     { pick: pickSwap, held: holdSwap, texture: setTexture, cells: savedCells, scope: setFloorOnly },
     { onSave: saveShown, onUndo: undoChanges },
     listPictures.html,
+    { pick: pickRoom, point: (room) => inside.pointRoom(room), name: giveRoomName },
   );
   hud.mountBackForward(cameraRoot);
   const startButton = document.createElement("button");
@@ -1284,6 +1372,7 @@ async function main(): Promise<void> {
   document.addEventListener("pointermove", (event) => {
     if (event.target !== ctx.renderer.domElement) {
       inside.measure(null);
+      if (!(event.target as HTMLElement).closest?.("#hud-rooms")) inside.pointRoom(null);
       clearHover();
     }
   });

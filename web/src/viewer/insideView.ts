@@ -11,6 +11,7 @@ import { spreadLight, type LightGrid } from "../schem/light";
 import { buildSchematicMesh, idxXyz, type McAssets, type MeshArrays, type VoxelHidden } from "../schem/meshBuild";
 import { gameLit, LAND, POP, POUR } from "./daylight";
 import { CORNERS, SIDES, spaceAt, type FloorPlan, type Opening, type Space } from "./floors";
+import { roomOwners } from "./rooms";
 import { reducedMotion } from "./panelMotion";
 import { geometryFromArrays, lightGround, type LoadedSchematic } from "./schematicMesh";
 
@@ -32,7 +33,8 @@ const FACING = { sinks: 0.38, rises: 0.28 };
 const FRAME: Record<Opening["kind"], number> = { window: 0x9fdcff, door: 0xffc861 };
 const CAP = 0x20263f;
 /** Clear stretches of floor on a plan, told apart by these. */
-const SPACE_COLORS = [0x7fc8ff, 0xffc27a, 0x9be39b, 0xe5a5ff, 0xff9c94, 0x7fe3d6];
+/** Of spaces and rooms on a plan. */
+export const SPACE_COLORS = [0x7fc8ff, 0xffc27a, 0x9be39b, 0xe5a5ff, 0xff9c94, 0x7fe3d6];
 /** On a plan these would hide the floor. */
 const CLUTTER = /_trapdoor(\[|$)/;
 /** What hangs on a wall and goes with it. */
@@ -51,6 +53,12 @@ export type InsideView = {
   point: (floor: number | null) => void;
   /** On a plan, show the roomiest clear space where the pointer is; null for none. */
   measure: (ray: THREE.Raycaster | null) => void;
+  /** Mark these rooms on a plan, with the open floor of one, or with null all of the open floor. */
+  showRooms: (rooms: RoomMark[] | null, selected: number) => void;
+  /** Point out one of the rooms marked, or none. */
+  pointRoom: (room: number | null) => void;
+  /** The place on a plan under the pointer, by z * width + x, or null. */
+  placeAt: (ray: THREE.Raycaster) => number | null;
   /** The upper floor whose name is under the pointer, or null. */
   floorAt: (ray: THREE.Raycaster) => number | null;
   /** Whether a block is lifted off or in a wall that is down. */
@@ -60,6 +68,15 @@ export type InsideView = {
   /** Forget the build: another one opens. */
   clear: () => void;
 };
+
+/** A room as marked on a plan: its places, by z * width + x. */
+export type RoomMark = { cells: number[]; name: string };
+
+/** How strongly a room is colored, and one pointed at. */
+const ROOM_FILL = 0.28;
+const ROOM_POINTED = 0.5;
+/** From the edge of the chosen room to the middle of its name, in blocks. */
+const NAME_AWAY = 1.7;
 
 /** Line ends round the marked columns, at one height. */
 function outlineOf(marks: Uint8Array, width: number, length: number, y: number): number[] {
@@ -118,6 +135,14 @@ export function createInsideView(scene: THREE.Scene, renderer: THREE.WebGLRender
   let sizes: { label: THREE.Sprite; space: Space }[] = [];
   /** The roomiest space where the pointer is on a plan. */
   let measured: { space: Space; group: THREE.Group } | null = null;
+  /** The open floor or the rooms marked on a plan, and the plan they are of. */
+  let marks: { group: THREE.Group; of: FloorPlan } | null = null;
+  let rooms: RoomMark[] | null = null;
+  let chosen = 0;
+  let owners: Int16Array = new Int16Array(0);
+  let fillsOf: THREE.Mesh[] = [];
+  /** The name of the chosen room, and half the size of the room. */
+  let chosenName: { label: THREE.Sprite; middle: THREE.Vector3; half: [number, number] } | null = null;
   /** Outlines of the upper floors by their number. */
   const outlines = new Map<number, THREE.Object3D>();
   let last = 0;
@@ -134,13 +159,14 @@ export function createInsideView(scene: THREE.Scene, renderer: THREE.WebGLRender
   planLines.depthTest = false;
   const spaceLines = SPACE_COLORS.map((color) => line(color, 2, 0.9));
   const measureLines = line(0xffffff, 3, 1);
-  for (const each of [...spaceLines, measureLines]) each.depthTest = false;
+  const roomLines = line(0xf2d489, 4, 1);
+  for (const each of [...spaceLines, measureLines, roomLines]) each.depthTest = false;
 
   function line(color: number, linewidth: number, opacity: number): LineMaterial {
     return new LineMaterial({ color, linewidth, transparent: true, opacity, depthWrite: false, toneMapped: false });
   }
   const syncResolution = () => {
-    for (const each of [frameLines.window, frameLines.door, upperLines, planLines, measureLines, ...spaceLines]) each.resolution.set(renderer.domElement.clientWidth, renderer.domElement.clientHeight);
+    for (const each of [frameLines.window, frameLines.door, upperLines, planLines, measureLines, roomLines, ...spaceLines]) each.resolution.set(renderer.domElement.clientWidth, renderer.domElement.clientHeight);
   };
   window.addEventListener("resize", syncResolution);
 
@@ -176,7 +202,13 @@ export function createInsideView(scene: THREE.Scene, renderer: THREE.WebGLRender
 
   /** Write sizes as they are seen: across, then down. */
   function nameSizes(): void {
-    const [right, , into] = camera.matrixWorld.elements;
+    const [right, , into, , upX, , upZ] = camera.matrixWorld.elements;
+    if (chosenName) {
+      // Beyond the wall at the top of the screen, so it hides no door and none of the sizes in the room.
+      const { label, middle, half } = chosenName;
+      const beyond = Math.abs(upX) > Math.abs(upZ) ? [Math.sign(upX) * (half[0] + NAME_AWAY), 0] : [0, Math.sign(upZ) * (half[1] + NAME_AWAY)];
+      label.position.set(middle.x + beyond[0], middle.y, middle.z + beyond[1]);
+    }
     const turned = Math.abs(into) > Math.abs(right);
     for (const { label, space } of sizes) label.material = labelOf(turned ? `${space.length} × ${space.width}` : `${space.width} × ${space.length}`, "size");
   }
@@ -264,6 +296,9 @@ export function createInsideView(scene: THREE.Scene, renderer: THREE.WebGLRender
     names = [];
     sizes = [];
     measured = null;
+    marks = null;
+    fillsOf = [];
+    chosenName = null;
     outlines.clear();
   }
 
@@ -452,7 +487,7 @@ export function createInsideView(scene: THREE.Scene, renderer: THREE.WebGLRender
   }
 
   /** On a plan the walls are cut through and filled in, with windows and doors in them, and each clear stretch of floor says its size. */
-  function addPlan({ base, wall, openings, spaces }: FloorPlan, loaded: LoadedSchematic): void {
+  function addPlan({ base, wall, openings }: FloorPlan, loaded: LoadedSchematic): void {
     origin = { x: loaded.mesh.center[0], y: loaded.mesh.min[1], z: loaded.mesh.center[2] };
     const { width, length } = loaded.volume;
     const { center, min } = loaded.mesh;
@@ -486,17 +521,98 @@ export function createInsideView(scene: THREE.Scene, renderer: THREE.WebGLRender
       flatPiece(...box(0), 1.05, kind === "window" ? 0xeaf6ff : CAP, 1, 5);
       flatPiece(...box(kind === "window" ? 0.3 : 0.12), 1.06, FRAME[kind], 1, 6);
     }
+    addMarks();
+  }
+
+  /** The open floor cut into spaces, or the rooms with the spaces of the chosen one. */
+  function addMarks(): void {
+    if (!plan) return;
+    const { base } = plan;
+    marks = { group: new THREE.Group(), of: plan };
+    group.add(marks.group);
+    if (rooms) addRooms(rooms, base, marks.group);
+    const spaces = rooms ? plan.spaces.filter(({ x, z }) => owners[z * size.width + x] === chosen) : plan.spaces;
     // Neighbors get different colors.
     const touch = (a: Space, b: Space) => a.x <= b.x + b.width && b.x <= a.x + a.width && a.z <= b.z + b.length && b.z <= a.z + a.length;
     const colors: number[] = [];
     spaces.forEach((space, i) => {
       const taken = new Set(colors.filter((_, other) => touch(space, spaces[other])));
       colors.push(Math.max(0, SPACE_COLORS.findIndex((_, color) => !taken.has(color))));
-      const label = addSpace(group, space, base, SPACE_COLORS[colors[i]], spaceLines[colors[i]], 0);
+      const label = addSpace(marks!.group, space, base, SPACE_COLORS[colors[i]], spaceLines[colors[i]], 0);
       sizes.push({ label, space });
       // One block says so by itself.
       label.visible = space.width * space.length > 1;
     });
+  }
+
+  function addRooms(all: RoomMark[], base: number, into: THREE.Group): void {
+    const { width, length } = size;
+    const y = base + 1.03 - origin.y;
+    all.forEach(({ cells, name }, i) => {
+      const color = i % SPACE_COLORS.length;
+      const own = new Uint8Array(width * length);
+      const corners: number[] = [];
+      for (const cell of cells) {
+        own[cell] = 1;
+        const [x, z] = [(cell % width) - origin.x, Math.floor(cell / width) - origin.z];
+        corners.push(x, y, z, x, y, z + 1, x + 1, y, z + 1, x, y, z, x + 1, y, z + 1, x + 1, y, z);
+      }
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute("position", new THREE.BufferAttribute(new Float32Array(corners), 3));
+      const fill = new THREE.Mesh(geometry, flatFill(SPACE_COLORS[color], i === chosen ? 0 : ROOM_FILL));
+      fill.renderOrder = 2;
+      fillsOf.push(fill);
+      const edges = outlineOf(own, width, length, base + 1.05).map((n, at) => n - [origin.x, origin.y, origin.z][at % 3]);
+      const lines = new LineSegments2(new LineSegmentsGeometry().setPositions(edges), i === chosen ? roomLines : spaceLines[color]);
+      lines.frustumCulled = false;
+      lines.renderOrder = i === chosen ? 9 : 7;
+      const label = textLabel(name, i === chosen ? "floor" : "size");
+      const [xs, zs] = [cells.map((cell) => cell % width), cells.map((cell) => Math.floor(cell / width))];
+      const mean = (of: number[]) => of.reduce((sum, n) => sum + n, 0) / of.length + 0.5;
+      label.scale.set(4.4, 1.1, 1);
+      label.position.set(mean(xs) - origin.x, y + 1, mean(zs) - origin.z);
+      if (i === chosen) {
+        const [x0, x1, z0, z1] = [Math.min(...xs), Math.max(...xs) + 1, Math.min(...zs), Math.max(...zs) + 1];
+        chosenName = { label, middle: new THREE.Vector3((x0 + x1) / 2 - origin.x, y + 1, (z0 + z1) / 2 - origin.z), half: [(x1 - x0) / 2, (z1 - z0) / 2] };
+      }
+      into.add(fill, lines, label);
+    });
+  }
+
+  function showRooms(next: RoomMark[] | null, selected: number): void {
+    if (!next && !rooms) return;
+    rooms = next;
+    chosen = selected;
+    owners = next ? roomOwners(next, plan?.room.length ?? 0) : new Int16Array(0);
+    // Of another plan than the one drawn: they come with that.
+    if (!marks || marks.of !== plan) return;
+    measure(null);
+    marks.group.traverse((each) => (each as THREE.Sprite).isSprite || (each as THREE.Mesh).geometry?.dispose());
+    group.remove(marks.group);
+    sizes = [];
+    fillsOf = [];
+    chosenName = null;
+    addMarks();
+    nameSizes();
+    syncResolution();
+    redraw();
+  }
+
+  function pointRoom(room: number | null): void {
+    let changed = false;
+    fillsOf.forEach((fill, i) => {
+      const next = flatFill(SPACE_COLORS[i % SPACE_COLORS.length], i === chosen ? 0 : i === room ? ROOM_POINTED : ROOM_FILL);
+      changed ||= fill.material !== next;
+      fill.material = next;
+    });
+    if (changed) redraw();
+  }
+
+  function placeAt(ray: THREE.Raycaster): number | null {
+    const spot = plan && flat && !moving ? ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), origin.y - plan.base), new THREE.Vector3()) : null;
+    if (!spot) return null;
+    const [x, z] = [Math.floor(spot.x + origin.x), Math.floor(spot.z + origin.z)];
+    return x < 0 || z < 0 || x >= size.width || z >= size.length ? null : z * size.width + x;
   }
 
   let origin = { x: 0, y: 0, z: 0 };
@@ -520,8 +636,8 @@ export function createInsideView(scene: THREE.Scene, renderer: THREE.WebGLRender
   }
 
   function measure(ray: THREE.Raycaster | null): void {
-    const spot = ray && plan && flat && !moving ? ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), origin.y - plan.base), new THREE.Vector3()) : null;
-    const space = spot && spaceAt(plan!.level, size.width, Math.floor(spot.x + origin.x), Math.floor(spot.z + origin.z));
+    const place = ray && placeAt(ray);
+    const space = place === null || (rooms && owners[place] !== chosen) ? null : spaceAt(plan!.level, size.width, place % size.width, Math.floor(place / size.width));
     const was = measured?.space;
     if (!space && !was) return;
     if (space && was && (["x", "z", "width", "length"] as const).every((each) => space[each] === was[each])) return;
@@ -604,6 +720,9 @@ export function createInsideView(scene: THREE.Scene, renderer: THREE.WebGLRender
       if (changed) redraw();
     },
     measure,
+    showRooms,
+    pointRoom,
+    placeAt,
     floorAt(ray) {
       const hit = moving ? undefined : ray.intersectObjects(names, false)[0];
       return hit ? (hit.object.userData.floor as number) : null;
