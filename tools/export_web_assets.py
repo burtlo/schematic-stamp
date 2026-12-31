@@ -37,9 +37,10 @@ from item_icons import (
     export_item_icons,
 )
 from mc_block_models import DEFAULT_JAR, MinecraftAssets, load_assets
+from armor_stand import CARTS, FACINGS
 from recipes import recipe_items, recipe_payload
 from render_ingame_preview import atlas_mips, base_name, iter_library_schems, pack_atlas
-from schem_io import CATALOGS, EMPTY_BLOCKS, load_schem, parse_state
+from schem_io import CATALOGS, EMPTY_BLOCKS, load_schem, load_stands, parse_state
 from solid_blocks import drawn_states, solid_blocks
 from stamp_cache import StampCache
 from swap_blocks import LOOKS_ONLY, SwapBlocks, drawn_combinations, state_text, swap_blocks, wall_form
@@ -59,11 +60,13 @@ def _round_list(values: list[float], digits: int = 5) -> list[float]:
 
 
 def collect_states(library: Path, category: str | None) -> list[str]:
-    found: set[str] = set()
-    paths = iter_library_schems(library, category)
-    with StampCache("schem-states") as cache:
+    # Carts any way round and on any slope, as an imported schematic may have them.
+    found = {f"minecraft:{kind}[rotation={turn}{slope}]" for kind in CARTS.values() for turn in range(8) for slope in ("", *(f",uphill={way}" for way in FACINGS[::2]))}
+    paths = [file for schem in iter_library_schems(library, category)
+             for file in (schem, *sorted(schem.parent.glob("steps/*.schem")))]
+    with StampCache("schem-states", version=4) as cache:
         for i, schem in enumerate(paths, start=1):
-            found.update(cache.get(schem.resolve().as_posix(), [schem], lambda: sorted(load_schem(schem)[4].values())))
+            found.update(cache.get(schem.resolve().as_posix(), [schem], lambda: sorted({*load_schem(schem)[4].values(), *(stand.state for stand in load_stands(schem))})))
             if i % 2000 == 0:
                 print(f"scanned {i}/{len(paths)} schematics ({len(found)} states)")
         print(f"schematics: {cache.summary()}")

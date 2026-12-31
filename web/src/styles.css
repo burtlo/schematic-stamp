@@ -2519,3 +2519,46 @@ button.page-over:hover { background: rgba(12, 20, 38, 0.85); }
 .design-patterns canvas { width: 45px; height: 45px; max-width: 90%; border-radius: 4px; image-rendering: pixelated; }
 .design-slider { display: grid; grid-template-columns: 6rem 1fr; align-items: center; gap: 0.5rem; min-height: 1.7rem; font-size: 0.82rem; }
 .design-slider:has(input:disabled) { opacity: 0.45; }
+
+/* Build steps: a bar at the foot of the gap between the two columns. */
+#steps-bar {
+  position: absolute;
+  bottom: 0.75rem;
+  left: calc(var(--left-width) + 1.5rem);
+  right: calc(var(--right-width) + 1.5rem);
+  z-index: 3;
+  display: flex;
+  align-items: stretch;
+  gap: 0.6rem;
+  max-width: 40rem;
+  margin: 0 auto;
+  padding: 0.6rem;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: var(--text);
+}
+#steps-bar[hidden] { display: none; }
+#steps-bar button { background: transparent; border: 1px solid var(--line); border-radius: 8px; color: var(--text); font: inherit; cursor: pointer; }
+#steps-bar button:hover:not(:disabled) { border-color: var(--gold); color: var(--gold); }
+#steps-bar button:disabled { opacity: 0.35; cursor: default; }
+#steps-bar .step-move { flex: none; padding: 0 0.6rem; }
+#steps-bar .step-start { border-color: var(--gold); background: rgba(var(--accent-rgb), 0.18); color: var(--gold); }
+.step-body { flex: 1; min-width: 0; }
+.step-body p, .step-body ul { margin: 0 0 0.3rem; }
+.step-title { font-weight: 700; }
+.step-title span { color: var(--gold); margin-right: 0.35rem; }
+.step-note { color: var(--muted); font-size: 0.9rem; }
+.step-work { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 0.15rem 1rem; font-size: 0.9rem; }
+.step-place b { color: #5ee08a; }
+.step-remove b { color: #ff6b6b; }
+.step-set b { color: #ffb347; }
+.step-auto b { color: #b79bff; }
+:root[data-theme="bright"] .step-place b { color: #14713a; }
+:root[data-theme="bright"] .step-remove b { color: #b3261e; }
+:root[data-theme="bright"] .step-set b { color: #8a4b00; }
+:root[data-theme="bright"] .step-auto b { color: #5b3cc4; }
+.step-dots { display: flex; flex-wrap: wrap; gap: 0.25rem; }
+#steps-bar .step-dots button { min-width: 1.7rem; padding: 0.1rem 0.4rem; font-size: 0.85rem; }
+#steps-bar .step-dots .auto { border-style: dashed; }
+#steps-bar .step-dots [aria-current] { background: var(--gold); border-color: var(--gold); color: rgb(var(--panel-rgb)); font-weight: 700; }

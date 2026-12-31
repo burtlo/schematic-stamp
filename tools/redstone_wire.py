@@ -96,3 +96,35 @@ def connect_wires(states: np.ndarray) -> None:
         props = {d: sides.get(d, "none") for d in ("east", "north", "south", "west")}
         props["power"] = power
         states[y, z, x] = f"{WIRE}[" + ",".join(f"{k}={props[k]}" for k in sorted(props)) + "]"
+
+
+NOT_FULL = ("_slab", "_stairs", "_trapdoor", "_door", "_fence", "_fence_gate", "_wall", "_pane", "_carpet", "_button", "_plate", "_sign", "_banner", "_bed",
+            "_candle", "_torch", "_rod", "_head", "_skull", "_chain", "_lantern", "_leaves", "_shelf", "_rail", "_sapling", "_hook", "_cauldron", "_bars")
+NOT_FULL_NAMES = frozenset(f"minecraft:{name}" for name in (
+    "air", "water", "lava", "lever", "ladder", "lantern", "torch", "campfire", "soul_campfire", "candle", "cauldron", "hopper", "flower_pot", "chest", "snow",
+    "redstone_wire", "redstone_torch", "carved_pumpkin", "pumpkin", "melon", "bubble_column", "piston_head", "piston", "sticky_piston", "vine", "lectern",
+    "item_frame", "composter", "anvil", "bell", "chain", "iron_bars", "barrier"))
+
+
+def _joins(state: str, other: str) -> bool:
+    """Whether a fence, a wall or a pane reaches for this neighbour."""
+    base, to = base_name(state), base_name(other)
+    if to.endswith("_fence"):
+        return base.endswith("_fence") and ("nether" in base) == ("nether" in to)
+    if to.endswith(("_wall", "_pane", "_bars")) or to == "minecraft:iron_bars":
+        return not base.endswith("_fence")
+    return to not in NOT_FULL_NAMES and not to.endswith(NOT_FULL) and not to.startswith("minecraft:potted_")
+
+
+def connect_fences(states: np.ndarray) -> None:
+    """Fill in the sides of fences, panes and bars given without them, in place; states is (y, z, x) of str."""
+    height, length, width = states.shape
+    drawn = states.copy()
+    for (y, z, x), state in np.ndenumerate(drawn):
+        if "[" in state or not (state.endswith(("_fence", "_pane", "_bars")) or state == "minecraft:iron_bars"):
+            continue
+        sides = {}
+        for d, (dx, dz) in STEP.items():
+            inside = 0 <= x + dx < width and 0 <= z + dz < length
+            sides[d] = str(inside and _joins(state, drawn[y, z + dz, x + dx])).lower()
+        states[y, z, x] = f"{state}[" + ",".join(f"{d}={sides[d]}" for d in sorted(sides)) + ",waterlogged=false]"

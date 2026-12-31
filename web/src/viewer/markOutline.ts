@@ -7,6 +7,7 @@ import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
 import { baseName, type McAssets, type MeshArrays } from "../schem/meshBuild";
+import { standBox, type Stand } from "../schem/armorStand";
 import type { SchematicVolume } from "../schem/parseSchem";
 import { blockAabb, voxelWorldOrigin, type Aabb } from "./blockBounds";
 import { shapeEdges, type OutlineBox } from "./shapeOutline";
@@ -17,8 +18,8 @@ const BEHIND = 0.4;
 const BEHIND_LINES = 500;
 
 export type MarkOutline = {
-  /** Outline these block indices; an empty list clears the marks. */
-  set(cells: number[], volume: SchematicVolume | null, assets: McAssets | null, mesh: MeshArrays | null): void;
+  /** Outline these block indices and armour stands; none of either clears the marks. */
+  set(cells: number[], volume: SchematicVolume | null, assets: McAssets | null, mesh: MeshArrays | null, stands?: Stand[]): void;
 };
 
 /** x, y, z of a block index in a volume. */
@@ -28,6 +29,15 @@ export function cellXyz(cell: number, width: number, length: number): [number, n
   const rest = cell - y * layer;
   const z = Math.floor(rest / width);
   return [rest - z * width, y, z];
+}
+
+/** The twelve edges of the space a stand takes up, as line ends. */
+function standEdges(stand: Stand): number[] {
+  const { min, max } = standBox(stand);
+  const corner = (bits: number) => [0, 1, 2].map((i) => (bits & (1 << i) ? max[i] + PAD : min[i] - PAD));
+  const out: number[] = [];
+  for (let from = 0; from < 8; from++) for (const bit of [1, 2, 4]) if (!(from & bit)) out.push(...corner(from), ...corner(from | bit));
+  return out;
 }
 
 /** The block indices among these that are not hidden. */
@@ -71,8 +81,8 @@ export function createMarkOutline(
   window.addEventListener("resize", syncResolution);
 
   return {
-    set(cells, volume, assets, mesh) {
-      const key = cells.length && volume ? `${volume.blocks.length}|${cells.join(",")}` : "";
+    set(cells, volume, assets, mesh, stands = []) {
+      const key = (cells.length || stands.length) && volume ? `${volume.blocks.length}|${cells.join(",")}|${stands.map(({ x, y, z }) => `${x} ${y} ${z}`).join()}` : "";
       if (key === lastKey) return;
       lastKey = key;
       if (!key || !volume || !mesh) {
@@ -87,7 +97,7 @@ export function createMarkOutline(
         boxOf.set(state, box);
         return { x, y, z, box, kind: baseName(state) };
       });
-      const positions = shapeEdges(boxes, PAD);
+      const positions = [...shapeEdges(boxes, PAD), ...stands.flatMap(standEdges)];
       const origin = voxelWorldOrigin(0, 0, 0, mesh);
       for (let i = 0; i < positions.length; i++) positions[i] += origin[i % 3];
       material.opacity = opacity * BEHIND * Math.min(1, BEHIND_LINES / (positions.length / 6));

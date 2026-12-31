@@ -27,14 +27,16 @@ public final class Schem {
 	private final String[] palette;
 	private final int[] blocks;
 	private final List<CompoundTag> blockEntities;
+	public final List<StandSpot> stands;
 
-	private Schem(int width, int height, int length, String[] palette, int[] blocks, List<CompoundTag> blockEntities) {
+	private Schem(int width, int height, int length, String[] palette, int[] blocks, List<CompoundTag> blockEntities, List<StandSpot> stands) {
 		this.width = width;
 		this.height = height;
 		this.length = length;
 		this.palette = palette;
 		this.blocks = blocks;
 		this.blockEntities = blockEntities;
+		this.stands = stands;
 	}
 
 	public static Schem read(Path file) throws IOException {
@@ -62,11 +64,21 @@ public final class Schem {
 		List<CompoundTag> entities = new ArrayList<>();
 		ListTag list = container.getListOrEmpty("BlockEntities");
 		for (int i = 0; i < list.size(); i++) entities.add(list.getCompoundOrEmpty(i));
-		return new Schem(width, height, length, palette, blocks, entities);
+		return new Schem(width, height, length, palette, blocks, entities, StandSpot.read(container.contains("Entities") ? container.getListOrEmpty("Entities") : root.getListOrEmpty("Entities")));
 	}
 
 	public String stateAt(int x, int y, int z) {
 		return palette[blocks[(y * length + z) * width + x]];
+	}
+
+	/** Every block as the game reads it, in the order x, then z, then y. */
+	public BlockState[] states(ServerLevel level) throws CommandSyntaxException {
+		HolderLookup<Block> lookup = level.registryAccess().lookupOrThrow(Registries.BLOCK);
+		BlockState[] read = new BlockState[palette.length];
+		for (int i = 0; i < palette.length; i++) if (palette[i] != null) read[i] = BlockStateParser.parseForBlock(lookup, palette[i], true).blockState();
+		BlockState[] out = new BlockState[blocks.length];
+		for (int i = 0; i < blocks.length; i++) out[i] = read[blocks[i]];
+		return out;
 	}
 
 	public void forceChunks(ServerLevel level, BlockPos origin) {

@@ -124,6 +124,15 @@ def stamp_facts(stamp_dir: Path) -> list[list[str]]:
     return [[str(row[0]), str(row[1])] for row in rows if isinstance(row, list) and len(row) == 2]
 
 
+def step_count(stamp_dir: Path) -> int:
+    """How many steps the build is made in, from stamp.json "steps"; 0 for one that can be built in any order."""
+    try:
+        data = json.loads((stamp_dir / "stamp.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return 0
+    return len(data.get("steps") or [])
+
+
 def made_from(stamp_dir: Path) -> str:
     """The stamp this one was saved from in the viewer (other solid blocks, or only some layers), else ""."""
     try:
@@ -330,6 +339,8 @@ def slim_record(record: dict, details: bool = False) -> dict:
         slim["madeFrom"] = record["madeFrom"]
     if details and record.get("facts"):
         slim["facts"] = record["facts"]
+    if details and record.get("steps"):
+        slim["steps"] = record["steps"]
     return slim
 
 
@@ -505,6 +516,7 @@ def stamp_record(guides_dir: Path, category: str, stamp_dir: Path, jar: Path) ->
         "summary": stamp_summary(stamp_dir),
         "facts": stamp_facts(stamp_dir),
         "madeFrom": made_from(stamp_dir),
+        "steps": step_count(stamp_dir),
         "size": f"{width}×{height}×{length}",
         "previews": [preview_href(guides_dir, stamp_dir, index) for index in range(PREVIEW_COUNT)],
         "schem": Path(os.path.relpath(stamp_dir / "schematic.schem", start=guides_dir)).as_posix(),
@@ -567,7 +579,7 @@ def main() -> None:
     categories = library_categories(args.library) if args.all else [args.category]
     summary: list[tuple[str, int]] = []
     records: list[dict] = []
-    with StampCache("guide-records", version=4) as cache:
+    with StampCache("guide-records", version=5) as cache:
         for category in categories:
             category_records = process_category(args.library, guides_dir, category, args.jar, cache)
             if category_records:

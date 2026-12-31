@@ -1,0 +1,169 @@
+name: Food Stall
+category: details
+sourceId: ours
+id: steps-food-stall
+tags: stall, market, shop, minecart, cart, powered rail, barrel, tilted, garden, street, food, fruit, vendor, item frame
+description: A market stall with food in tilted minecarts. Each cart leans on a sloped powered rail with no power, which holds it like a brake, and the food is in an item frame, held in front of the cart by a chain from the barrel behind. Build it facing east or west: on a north or south slope, carts side by side push each other down.
+legend:
+  F minecraft:polished_diorite
+  W minecraft:spruce_planks
+  O minecraft:stripped_oak_wood[axis=y]
+  s minecraft:oak_slab[type=bottom,waterlogged=false]
+  t minecraft:spruce_trapdoor[facing=east,half=bottom,open=true,powered=false,waterlogged=false]
+  b minecraft:barrel[facing=east,open=false]
+  i minecraft:spruce_fence[east=false,north=false,south=false,west=false,waterlogged=false]
+  L minecraft:oak_leaves[distance=7,persistent=true,waterlogged=false]
+  l minecraft:lantern[hanging=true,waterlogged=false]
+  T minecraft:rail[shape=east_west,waterlogged=false]
+  P minecraft:powered_rail[powered=false,shape=ascending_west,waterlogged=false]
+  1 minecraft:potted_oak_sapling
+  2 minecraft:cake[bites=0]
+  c minecraft:iron_chain[axis=x,waterlogged=false]
+step: Build the counter, the wall and the posts
+layer 0:
+  FFFFF
+  FFFFF
+  FFFFF
+  FFFFF
+  FFFFF
+  FFFFF
+  FFFFF
+  FFFFF
+layer 1:
+  L...i
+  WOOOt
+  WOOOt
+  WOOOt
+  WOOOt
+  WOOOt
+  WOOOt
+  L...i
+layer 2:
+  L...i
+  WOss.
+  WO.s.
+  WO.s.
+  WO.s.
+  WO.s.
+  WOss.
+  L...i
+layer 3:
+  L...i
+  W....
+  W....
+  W....
+  W....
+  W....
+  W....
+  L...i
+layer 4:
+  L...i
+  W....
+  W....
+  W....
+  W....
+  W....
+  W....
+  L...i
+layer 5:
+  L...i
+  W....
+  W....
+  W....
+  W....
+  W....
+  W....
+  L...i
+step: Put two rails on the back ledge, with a gap between them
+note: They are only there to tilt the next ones, and come away again.
+layer 3:
+  L...i
+  W....
+  W....
+  WT...
+  W....
+  WT...
+  W....
+  L...i
+step: Put a powered rail in front of each
+note: Stand in front and face the wall. It slopes up to the rail behind it.
+layer 2:
+  L...i
+  WOss.
+  WO.s.
+  WOPs.
+  WO.s.
+  WOPs.
+  WOss.
+  L...i
+step: Move the two rails over to the gaps
+layer 3:
+  L...i
+  W....
+  WT...
+  W....
+  WT...
+  W....
+  W....
+  L...i
+step: Put a powered rail in front of those
+layer 2:
+  L...i
+  WOss.
+  WOPs.
+  WOPs.
+  WOPs.
+  WOPs.
+  WOss.
+  L...i
+step: Take the two rails away, and put barrels on the ledge with cakes and pots on them
+note: Click the front of a barrel to put a chain on it, pointing at you. The food hangs on these.
+layer 3:
+  L...i
+  Wb...
+  Wbc..
+  Wbc..
+  Wbc..
+  Wbc..
+  Wb...
+  L...i
+layer 4:
+  L...i
+  W1...
+  W....
+  W2...
+  W2...
+  W....
+  W1...
+  L...i
+step: Put a minecart on each powered rail
+note: A powered rail without power is a brake, so the carts stay on the slope. It has to run east to west, or carts side by side push each other down.
+cart c0: 2.5 2.5625 5.5 facing=south
+cart c1: 2.5 2.5625 4.5 facing=south
+cart c2: 2.5 2.5625 3.5 facing=south
+cart c3: 2.5 2.5625 2.5 facing=south
+step: Hang an item frame with food on the end of each chain
+frame f0: 3 3 5 facing=east item=apple
+frame f1: 3 3 4 facing=east item=carrot
+frame f2: 3 3 3 facing=east item=bread
+frame f3: 3 3 2 facing=east item=melon_slice
+step: Put the roof on
+layer 6:
+  sssss
+  sssss
+  sssss
+  sssss
+  sssss
+  sssss
+  sssss
+  sssss
+step: Hang two lanterns under it
+layer 5:
+  L...i
+  W....
+  W..l.
+  W....
+  W....
+  W..l.
+  W....
+  L...i

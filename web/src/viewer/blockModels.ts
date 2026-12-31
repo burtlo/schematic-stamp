@@ -1,5 +1,6 @@
 import { baseName, type BakedState, type McAssets } from "../schem/meshBuild";
 import { parseState } from "../schem/itemId";
+import type { SchematicVolume } from "../schem/parseSchem";
 
 /** Every state of one block, from mc-assets/blocks, with each face stored once and named by its place in `quads`. */
 type BlockFile = { quads: BakedState["quads"]; states: Record<string, Omit<BakedState, "quads"> & { quads: number[] }> };
@@ -33,6 +34,9 @@ export function matchingState(states: string[], state: string): string | undefin
   const { props } = parseState(state);
   return states.find((key) => Object.entries(parseState(key).props).every(([name, value]) => (props[name] ?? value) === value));
 }
+
+/** All there is to draw in a build: its blocks, and the carts, cushions and armour stands among them. */
+export const drawnStates = ({ palette, stands = [] }: Pick<SchematicVolume, "palette" | "stands">): string[] => [...palette, ...stands.map(({ state }) => state)];
 
 /** Read the models of any states the page has none for yet, so they can be drawn. */
 export async function loadModels(assets: McAssets, states: string[]): Promise<void> {

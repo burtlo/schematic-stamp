@@ -25,7 +25,8 @@ from PIL import Image
 
 import stamp_config
 from mc_block_models import DEFAULT_JAR, MinecraftAssets, load_assets, missing_texture
-from schem_io import EMPTY_BLOCKS, library_categories, generated_dir, idx_xyz, load_schem
+from schem_io import EMPTY_BLOCKS, library_categories, generated_dir, idx_xyz, load_schem, load_stands
+from armor_stand import Stand
 
 SKY = (0.47, 0.65, 1.0, 1.0)
 
@@ -156,11 +157,24 @@ def build_ingame_mesh(
     idx_to_name: dict[int, str],
     assets: MinecraftAssets,
     uv_map: dict[str, tuple[float, float, float, float]],
+    stands: list[Stand] = [],
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     verts: list[tuple[float, float, float]] = []
     uvs: list[tuple[float, float]] = []
     cols: list[tuple[float, float, float]] = []
     tris = ((0, 1, 2), (0, 2, 3))
+
+    def add(quad: dict, x: float, y: float, z: float) -> None:
+        u0, v0, u1, v1 = uv_map[quad["tex"]]
+        ru, rv = u1 - u0, v1 - v0
+        color = tuple(channel * quad["shade"] for channel in quad["tint"])
+        for corners in tris:
+            for k in corners:
+                px, py, pz = quad["verts"][k]
+                uu, vv = quad["uvs"][k]
+                verts.append((px + x, py + y, pz + z))
+                uvs.append((u0 + (uu / 16.0) * ru, v0 + (vv / 16.0) * rv))
+                cols.append(color)
 
     for z in range(length):
         for y in range(height):
@@ -182,20 +196,10 @@ def build_ingame_mesh(
                         assets,
                     ):
                         continue
-                    u0, v0, u1, v1 = uv_map[quad["tex"]]
-                    ru, rv = u1 - u0, v1 - v0
-                    shade = quad["shade"]
-                    tr, tg, tb = quad["tint"]
-                    color = (tr * shade, tg * shade, tb * shade)
-                    q_uvs = []
-                    for uu, vv in quad["uvs"]:
-                        q_uvs.append((u0 + (uu / 16.0) * ru, v0 + (vv / 16.0) * rv))
-                    q_verts = [(px + x, py + y, pz + z) for px, py, pz in quad["verts"]]
-                    for a, b, c in tris:
-                        for k in (a, b, c):
-                            verts.append(q_verts[k])
-                            uvs.append(q_uvs[k])
-                            cols.append(color)
+                    add(quad, x, y, z)
+    for stand in stands:
+        for quad in assets.bake_quads(stand.state):
+            add(quad, stand.x - 0.5, stand.y, stand.z - 0.5)
 
     if not verts:
         raise ValueError("No geometry (empty schematic?)")
@@ -317,8 +321,10 @@ def render_schematic_ingame(
                     continue
                 for quad in assets.bake_quads(state):
                     used.append(quad["tex"])
+    stands = load_stands(schem_path)
+    used += [quad["tex"] for stand in stands for quad in assets.bake_quads(stand.state)]
     atlas, uv_map = pack_atlas(used, assets)
-    pos, uv, col = build_ingame_mesh(width, height, length, arr, idx_to_name, assets, uv_map)
+    pos, uv, col = build_ingame_mesh(width, height, length, arr, idx_to_name, assets, uv_map, stands)
     eyes = camera_preset()
     imgs = viewer.render(pos, uv, col, atlas, eyes)
     out_dir = generated_dir(out_dir, create=True)

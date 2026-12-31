@@ -1,3 +1,4 @@
+import type { Stand } from "./armorStand";
 import { lightNumbers, spreadLight, type LightGrid, type LightNumbers } from "./light";
 
 export type Quad = {
@@ -116,7 +117,7 @@ function neighborOk(
 }
 
 /** Clear blocks that hide the faces they share with the same block, as glass and water do in game. */
-const SELF_CULLING = /^minecraft:(water|ice|frosted_ice|slime_block|honey_block|glass|tinted_glass|[a-z_]+_stained_glass)$/;
+const SELF_CULLING = /^minecraft:(water|bubble_column|ice|frosted_ice|slime_block|honey_block|glass|tinted_glass|[a-z_]+_stained_glass)$/;
 
 const OPPOSITE: Record<string, string> = { east: "west", west: "east", up: "down", down: "up", south: "north", north: "south" };
 
@@ -259,6 +260,15 @@ export function quadLight(quad: Quad, x: number, y: number, z: number, grid: Lig
   }));
 }
 
+/** The one light a cart, a cushion or an armour stand is drawn in, as in the game: that of the open cell it is in, or the one above. */
+function standLight(stand: Stand, grid: LightGrid): { block: number; sky: number; tone: ArrayLike<number> } {
+  const within = (v: number, size: number) => Math.min(size, Math.max(-1, Math.floor(v)));
+  const [x, y, z] = [within(stand.x, grid.width), within(stand.y + 0.5, grid.height), within(stand.z, grid.length)];
+  const own = grid.cell(x, y, z);
+  const at = grid.solid[own] ? grid.cell(x, within(y + 1, grid.height), z) : own;
+  return { block: grid.block[at], sky: grid.sky[at], tone: grid.tones ? grid.tones.subarray(at * 3, at * 3 + 3) : grid.tone };
+}
+
 /** Least gap, in blocks, between a face and the neighbour's surface behind it; any closer and the two flicker from afar. */
 const FACE_GAP = 0.004;
 
@@ -280,7 +290,7 @@ export function liftedVerts(verts: number[][]): number[][] {
 }
 
 /** Blocks drawn after everything solid, without writing depth, so they never hide what is behind them. */
-const TRANSLUCENT = /(?:^|[:_])(?:glass|glass_pane)$|^(?:minecraft:)?(?:ice|frosted_ice|slime_block|honey_block|nether_portal|water)$/;
+const TRANSLUCENT = /(?:^|[:_])(?:glass|glass_pane)$|^(?:minecraft:)?(?:ice|frosted_ice|slime_block|honey_block|nether_portal|water|bubble_column)$/;
 
 /** Clear surfaces, by how they reflect. */
 export const WATER = 1;
@@ -294,6 +304,7 @@ export function buildSchematicMesh(
   palette: string[],
   assets: McAssets,
   hidden?: VoxelHidden,
+  stands: Stand[] = [],
 ): MeshArrays {
   const empty = new Set(assets.empty);
   const opaque = { positions: [] as number[], uvs: [] as number[], colors: [] as number[], lights: [] as number[], surfaces: [] as number[], tones: [] as number[] };
@@ -342,6 +353,24 @@ export function buildSchematicMesh(
             }
           }
         }
+      }
+    }
+  }
+
+  for (const stand of stands) {
+    // A stand goes with the layer it stands in.
+    if (hidden?.(Math.floor(stand.x), Math.floor(stand.y), Math.floor(stand.z))) continue;
+    const { block, sky, tone } = standLight(stand, grid);
+    for (const quad of assets.states[stand.state]?.quads ?? []) {
+      const glow = quad.glow ?? 0;
+      for (const k of TRIANGLES.flat()) {
+        const [px, py, pz] = quad.verts[k];
+        opaque.positions.push(px + stand.x - 0.5, py + stand.y, pz + stand.z - 0.5);
+        opaque.uvs.push(quad.uvs[k][0], quad.uvs[k][1]);
+        opaque.colors.push(...quad.tint.map((channel) => channel * quad.shade));
+        opaque.lights.push(Math.max(block, glow), Math.max(sky, glow));
+        opaque.surfaces.push(glow, 0);
+        opaque.tones.push(tone[0], tone[1], tone[2], 0);
       }
     }
   }

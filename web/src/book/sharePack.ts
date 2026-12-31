@@ -1,4 +1,5 @@
 import { zip, type Zippable } from "fflate";
+import { readSteps } from "../viewer/buildSteps";
 
 /** How a stamp's source lets you use it; written to catalog.json by tools/stamp_origin.py. */
 export type LicenceKind = "bought" | "ours" | "private" | "unlicensed";
@@ -81,7 +82,14 @@ export async function buildPack(
       if (json) {
         files[`${dir}/stamp.json`] = new TextEncoder().encode(json);
         try {
-          infos.set(stamp.id, JSON.parse(json));
+          const info = JSON.parse(json);
+          infos.set(stamp.id, info);
+          // The last step is schematic.schem itself, already in the pack.
+          const steps = readSteps(info.steps).filter((step) => step.schem !== "schematic.schem");
+          await Promise.all(steps.map(async (step) => {
+            const res = await fetch(stamp.schem.replace(/schematic\.schem$/, step.schem));
+            if (res.ok) files[`${dir}/${step.schem}`] = [new Uint8Array(await res.arrayBuffer()), { level: 0 }];
+          }));
         } catch {
           /* credits without author */
         }

@@ -1,0 +1,186 @@
+name: Bakery Stall
+category: details
+sourceId: ours
+id: steps-bakery-stall
+tags: stall, market, shop, bakery, baker, bread, wheat, food, vendor, minecart, cart, powered rail, barrel, tilted, item frame, flower pot, street
+description: A baker's market stall. Bread, a cookie and a pumpkin pie lie in item frames on the counter, potted plants stand in tilted minecarts behind them, and ripe wheat grows at the back. The carts lean on sloped powered rails with no power, which hold them like a brake. Build it facing east or west: on a north or south slope, carts side by side push each other down. The wheat needs no water once it is planted.
+legend:
+  F minecraft:polished_diorite
+  W minecraft:spruce_planks
+  O minecraft:stripped_oak_wood[axis=y]
+  s minecraft:oak_slab[type=bottom,waterlogged=false]
+  t minecraft:spruce_trapdoor[facing=east,half=bottom,open=true,powered=false,waterlogged=false]
+  b minecraft:barrel[facing=east,open=false]
+  i minecraft:spruce_fence[east=false,north=false,south=false,west=false,waterlogged=false]
+  L minecraft:oak_leaves[distance=7,persistent=true,waterlogged=false]
+  l minecraft:lantern[hanging=true,waterlogged=false]
+  T minecraft:rail[shape=east_west,waterlogged=false]
+  P minecraft:powered_rail[powered=false,shape=ascending_west,waterlogged=false]
+  D minecraft:dirt
+  d minecraft:farmland[moisture=0]
+  w minecraft:wheat[age=7]
+  c minecraft:cake[bites=0]
+  1 minecraft:potted_dandelion
+  2 minecraft:potted_dead_bush
+  3 minecraft:potted_fern
+step: Build the counter, the wall and the posts
+layer 0:
+  FFFFF
+  FFFFF
+  FFFFF
+  FFFFF
+  FFFFF
+  FFFFF
+  FFFFF
+  FFFFF
+layer 1:
+  L...i
+  WOOOt
+  WO.Ot
+  WO.Ot
+  WO.Ot
+  WO.Ot
+  WOOOt
+  L...i
+layer 2:
+  L...i
+  W....
+  W....
+  W....
+  W....
+  W....
+  W....
+  L...i
+layer 3:
+  L...i
+  W....
+  W....
+  W....
+  W....
+  W....
+  W....
+  L...i
+layer 4:
+  L...i
+  W....
+  W....
+  W....
+  W....
+  W....
+  W....
+  L...i
+step: Put two rails on the back ledge, with a gap between them
+note: They are only there to tilt the next ones, and come away again.
+layer 2:
+  L...i
+  W....
+  W....
+  WT...
+  W....
+  WT...
+  W....
+  L...i
+step: Put a powered rail in front of each
+note: Stand in front and face the wall. It slopes up to the rail behind it.
+layer 1:
+  L...i
+  WOOOt
+  WO.Ot
+  WOPOt
+  WO.Ot
+  WOPOt
+  WOOOt
+  L...i
+step: Move the two rails over to the gaps
+layer 2:
+  L...i
+  W....
+  WT...
+  W....
+  WT...
+  W....
+  W....
+  L...i
+step: Put a powered rail in front of those
+layer 1:
+  L...i
+  WOOOt
+  WOPOt
+  WOPOt
+  WOPOt
+  WOPOt
+  WOOOt
+  L...i
+step: Take the two rails away, and put two barrels and four blocks of dirt on the ledge
+layer 2:
+  L...i
+  Wb...
+  WD...
+  WD...
+  WD...
+  WD...
+  Wb...
+  L...i
+step: Hang a pot in front of each block of dirt, with a plant in it
+note: Click the front of the dirt to hang a pot in the air above the rail. This comes before the carts, which would be in the way.
+layer 2:
+  L...i
+  Wb...
+  WD1..
+  WD2..
+  WD3..
+  WD1..
+  Wb...
+  L...i
+step: Hoe the dirt and plant wheat on it, and put a cake on each barrel
+note: Plant right after hoeing, as bare dry farmland turns back into dirt. Bone meal ripens the wheat quickly.
+layer 2:
+  L...i
+  Wb...
+  Wd1..
+  Wd2..
+  Wd3..
+  Wd1..
+  Wb...
+  L...i
+layer 3:
+  L...i
+  Wc...
+  Ww...
+  Ww...
+  Ww...
+  Ww...
+  Wc...
+  L...i
+step: Put a minecart on each powered rail
+note: A powered rail without power is a brake, so the carts stay on the slope. It has to run east to west, or carts side by side push each other down.
+cart c0: 2.5 1.5625 5.5 facing=south
+cart c1: 2.5 1.5625 4.5 facing=south
+cart c2: 2.5 1.5625 3.5 facing=south
+cart c3: 2.5 1.5625 2.5 facing=south
+step: Lay an item frame on the counter in front of each cart
+note: Right-click what is in a frame to turn it. Six times here, so it faces the customer.
+frame f0: 3 2 5 facing=up item=bread turn=6
+frame f1: 3 2 4 facing=up item=cookie turn=6
+frame f2: 3 2 3 facing=up item=pumpkin_pie turn=6
+frame f3: 3 2 2 facing=up item=bread turn=6
+step: Put the roof on
+layer 5:
+  sssss
+  sssss
+  sssss
+  sssss
+  sssss
+  sssss
+  sssss
+  sssss
+step: Hang two lanterns under it
+layer 4:
+  L...i
+  W....
+  W..l.
+  W....
+  W....
+  W..l.
+  W....
+  L...i

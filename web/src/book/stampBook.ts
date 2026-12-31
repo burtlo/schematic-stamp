@@ -44,6 +44,7 @@ import { mountPictureOutlines } from "./pictureOutline";
 import { cardTile, indexShapes, onePerShape, shapeIndex } from "./shapes";
 import { isDialogOpen } from "../viewer/overlays";
 import type { Texture } from "../viewer/texture";
+import { readSteps, type BuildStep, type StepItem } from "../viewer/buildSteps";
 import { swapMaterials, type SwappedCells, type SwappedRow } from "../viewer/blockSwap";
 
 /** How strictly a block must match: absent means exactly this block. */
@@ -134,6 +135,11 @@ export type Stamp = {
   facts?: [string, string][];
   /** The stamp this was saved from, with other solid blocks or only some of its layers. */
   madeFrom?: string;
+  /** How many steps it is built in, from catalog.json, and what they are once stamp.json has arrived. */
+  steps?: number;
+  stepList?: BuildStep[];
+  /** Blocks used on the way that are not in the finished build. */
+  extras?: StepItem[];
   /** The first stamp with this build: stamps that share it are the same build in other blocks. */
   shape?: string;
   /** Photos from the real game, shown in place of the drawn pictures. */
@@ -147,9 +153,14 @@ function listRows(stamp: Stamp): ListRow[] {
   return blockList(shownMaterials(stamp), stamp.blockKinds);
 }
 
-/** What to gather for what is shown: the stamp's own, with swapped blocks in place. */
+/** The List's rows to gather: a piston's head comes out of the piston, so there is none to find. */
+function gatherRows(stamp: Stamp): ListRow[] {
+  return listRows(stamp).filter((row) => row.id !== "minecraft:piston_head");
+}
+
+/** What to gather for what is shown: the stamp's own with swapped blocks in place, and any blocks only used on the way. */
 export function shownMaterials(stamp: Stamp): MaterialRow[] {
-  return swapMaterials(stamp.materials ?? [], stamp.swapped ?? []);
+  return [...swapMaterials(stamp.materials ?? [], stamp.swapped ?? []), ...(stamp.extras ?? [])];
 }
 
 type StampJson = {
@@ -157,19 +168,20 @@ type StampJson = {
   author?: unknown;
   source?: unknown;
   setup?: unknown;
+  steps?: unknown;
   blockNotes?: { x: number; y: number; z: number; note: string }[];
   circuit?: { ports?: { name: string; x: number; y: number; z: number; description?: string }[] };
 };
 
 /** Description, setup lines and per-block notes from a stamp's stamp.json. */
-export function stampInfo(data: StampJson): Pick<Stamp, "description" | "setup" | "blockNotes" | "author" | "source"> {
+export function stampInfo(data: StampJson): Pick<Stamp, "description" | "setup" | "blockNotes" | "author" | "source" | "stepList"> {
   const setup = Array.isArray(data.setup) ? data.setup.filter((line): line is string => typeof line === "string") : [];
   const notes: StampBlockNote[] = (data.blockNotes ?? []).filter((n) => typeof n.note === "string");
   for (const port of data.circuit?.ports ?? []) {
     if (port.description) notes.push({ x: port.x, y: port.y, z: port.z, note: `Port ${port.name}: ${port.description}` });
   }
   const text = (value: unknown) => (typeof value === "string" && value.trim() ? value.trim() : undefined);
-  return { description: typeof data.description === "string" ? data.description : "", setup, blockNotes: notes, author: text(data.author), source: text(data.source) };
+  return { description: typeof data.description === "string" ? data.description : "", setup, blockNotes: notes, author: text(data.author), source: text(data.source), stepList: readSteps(data.steps) };
 }
 
 export type Catalog = {
@@ -181,7 +193,7 @@ export type Catalog = {
 /** Slim index entry as written to catalog.json. */
 export type CatalogEntry = Pick<
   Stamp,
-  "id" | "category" | "name" | "tags" | "size" | "blocks" | "main" | "summary" | "src" | "kinds" | "fit" | "added" | "facts" | "madeFrom" | "shape" | "photos"
+  "id" | "category" | "name" | "tags" | "size" | "blocks" | "main" | "summary" | "src" | "kinds" | "fit" | "added" | "facts" | "madeFrom" | "steps" | "shape" | "photos"
 >;
 
 export const PREVIEW_COUNT = 4;
@@ -358,6 +370,8 @@ export type StampHudHandle = {
   setSettings: (stampId: string, rows: SettingsRow[], blockKinds: BlockRow[]) => void;
   /** Say which of the open stamp's blocks can be swapped, and follow its swaps in the lists. */
   setSwaps: (stampId: string, info: SwapInfo | null, swapped: SwappedRow[]) => void;
+  /** Add blocks only used on the way to a stamp's List. */
+  setExtras: (stampId: string, extras: StepItem[]) => void;
   /** Say which of the open stamp's blocks can be textured, and how they are. */
   setDesign: (info: DesignInfo | null) => void;
   /** Work on one of the stamp's own blocks in the Design tab. */
@@ -550,7 +564,7 @@ export function sortStamps(stamps: Stamp[], sort: LibrarySort): Stamp[] {
 export function rowDetail(stamp: Stamp): string {
   const size = stamp.fit ? stamp.fit.join("×") : stamp.size;
   const facts = [size, stamp.blocks ? `${stamp.blocks} blocks` : ""].filter(Boolean).join(" · ");
-  if (stamp.summary) return stamp.summary;
+  if (stamp.summary) return stamp.steps ? `${stamp.steps} steps · ${stamp.summary}` : stamp.summary;
   const main = stamp.main?.length ? stamp.main.join(", ") : "";
   return [facts, main].filter(Boolean).join(" · ");
 }
@@ -1024,7 +1038,7 @@ export function mountStampHud(
     const raw = rawOf(stamp);
     const rows = raw
       ? sortRows(raw.rows, listSort, (row) => isDone(stamp, `r:${row.id}`)).map((row) => rawRowHtml(stamp, row))
-      : sortRows(listRows(stamp), listSort, (row) => isDone(stamp, `m:${row.id}`)).map(materialRow);
+      : sortRows(gatherRows(stamp), listSort, (row) => isDone(stamp, `m:${row.id}`)).map(materialRow);
     list.innerHTML = rows.join("") || "<li>No materials</li>";
     renderGathering(raw);
     renderVisibility(stamp);
@@ -1039,7 +1053,7 @@ export function mountStampHud(
   function rawOf(stamp: Stamp): { rows: ListedRaw[]; fuel: number; cut: boolean } | null {
     if (!gatherRaw || !recipes) return null;
     const copies = buildsOf(stamp);
-    const blocks = listRows(stamp).filter((row) => !row.noItem).map(({ id, count }) => ({ id, count: count * copies }));
+    const blocks = gatherRows(stamp).filter((row) => !row.noItem).map(({ id, count }) => ({ id, count: count * copies }));
     const raw = rawResources(blocks, recipes);
     return { ...raw, rows: raw.rows.map((row) => ({ ...row, name: titleCaseId(row.id) })) };
   }
@@ -1235,7 +1249,7 @@ export function mountStampHud(
     tools.hidden = view === "visibility" || view === "design" || (view === "settings" && !stamp.settings?.length);
     if (tools.hidden) return;
     const keys = view === "shopping"
-      ? rawOf(stamp)?.rows.map((row) => `r:${row.id}`) ?? listRows(stamp).map((row) => `m:${row.id}`)
+      ? rawOf(stamp)?.rows.map((row) => `r:${row.id}`) ?? gatherRows(stamp).map((row) => `m:${row.id}`)
       : (stamp.settings || []).map((row) => `s:${row.label}`);
     const done = keys.filter((key) => isDone(stamp, key)).length;
     const copies = buildsOf(stamp);
@@ -2436,6 +2450,12 @@ export function mountStampHud(
       if (stamp) stamp.swapped = swapped;
       swapInfo = info;
       swapPicker.update(info);
+    },
+    setExtras(stampId, extras) {
+      const stamp = byId.get(stampId);
+      if (!stamp) return;
+      stamp.extras = extras;
+      if (state.selectedId === stampId) renderMaterials();
     },
     setDesign(info) {
       designInfo = info;

@@ -50,6 +50,15 @@ const cube: McAssets = {
 };
 
 describe("buildSchematicMesh", () => {
+  it("lights what stands among the blocks, with every list as long as the corners drawn", () => {
+    const stand = { x: 0.5, y: 0, z: 0.5, state: "minecraft:oak_planks" };
+    const mesh = buildSchematicMesh(1, 1, 1, Uint16Array.from([0]), ["minecraft:air"], cube, undefined, [stand]);
+    const corners = mesh.positions.length / 3;
+    assert.equal(corners, 12);
+    assert.deepEqual([mesh.lights.length, mesh.surfaces.length, mesh.tones.length], [corners * 2, corners * 2, corners * 4]);
+    assert.ok(mesh.lights.every((level, i) => i % 2 === 0 || level === 15));
+  });
+
   it("emits visible faces and culls against opaque neighbors", () => {
     const width = 2;
     const height = 1;

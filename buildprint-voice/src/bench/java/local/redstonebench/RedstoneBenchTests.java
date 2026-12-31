@@ -51,7 +51,7 @@ public final class RedstoneBenchTests {
 
 	/** True when this run was started for a manifest (stamp test), which leaves out the wire scenarios. */
 	public static boolean manifestRun() {
-		return !System.getProperty("redstonebench.manifest", "").isEmpty();
+		return !System.getProperty("redstonebench.manifest", "").isEmpty() || StepBenchTests.requested();
 	}
 
 	private static List<Entry> entries(Path library, String only) throws IOException {
@@ -80,6 +80,10 @@ public final class RedstoneBenchTests {
 
 	@GameTest(maxTicks = 24000)
 	public void library(GameTestHelper helper) {
+		if (StepBenchTests.requested()) {
+			helper.succeed();
+			return;
+		}
 		ServerLevel level = helper.getLevel();
 		Path library = Path.of(System.getProperty("redstonebench.library", "../library/redstone"));
 		Path report = Path.of(System.getProperty("redstonebench.report", "report.json"));
