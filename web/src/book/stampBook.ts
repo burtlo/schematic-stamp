@@ -1,4 +1,6 @@
 import { picturesOf, type PhotoInfo } from "./photos";
+import { mountGameMenu } from "./gameMenu";
+import { mountPhotoButton, type PhotoButton } from "./photos";
 import { mountKeepIn, paintKeepButton, type KeepIn } from "./keepIn";
 import { mountRenameTitle } from "./renameTitle";
 import { createStampHistory, mountBackForward } from "./stampHistory";
@@ -52,6 +54,8 @@ export type MaterialRow = { id: string; name: string; count: number; role?: Mate
 const BLOCK_INFO_HINT = `<p class="meta">Point at a block in the view, or at a row above. Click a block to keep it here and edit how it is set.</p>`;
 
 /** At the top of each list of blocks. */
+/** Rows and pictures whose block the foot of the panel names. */
+const NAMED_ROWS = "#hud-visible-list > li, #hud-design-blocks > li, #hud-materials-list > li";
 const swapButton = `<button type="button" class="swap-mode" data-swap-mode aria-pressed="false" title="Swap blocks for others (X)">${icon("swap", 15)}<span>Swap</span></button>`;
 const swapHint = `<p class="meta swap-hint">Click ${icon("swap", 14)} on a block to show another in its place.</p>`;
 
@@ -275,10 +279,10 @@ export function stackText(count: number, size: number): string {
   return `${stacks} stack${stacks === 1 ? "" : "s"}${rest ? ` + ${rest}` : ""}`;
 }
 
-/** The count on a picture: full stacks behind their symbol, then what is left. */
+/** The count on a picture, read as "3 stacks + 59": full stacks before their symbol, then what is left. */
 export function stackPillHtml(count: number, size: number): string {
   const { stacks, rest } = stackParts(count, size);
-  const full = stacks ? `<b>${icon("layers", 12)}${stacks}</b>` : "";
+  const full = stacks ? `<b>${stacks}${icon("layers", 12)}</b>` : "";
   const left = rest || !stacks ? `<span>${stacks ? "<i>+</i>" : ""}${rest}</span>` : "";
   return `<span class="stack-pill">${full}${left}</span>`;
 }
@@ -975,7 +979,11 @@ export function mountStampHud(
     clearTimeout(pendingTimer);
     panel.classList.remove("pending");
     shownId = stamp.id;
-    if (filteredId !== shownId) blockFilter.clear();
+    askGame();
+    if (filteredId !== shownId) {
+      blockFilter.clear();
+      gameMenu.close();
+    }
     filteredId = shownId;
     showPanel(panel);
     title.show(stamp);
@@ -1011,8 +1019,7 @@ export function mountStampHud(
       const stackHtml = stacks ? `<small class="stacks">${stacks}</small>` : "";
       const free = !row.role ? "" : row.free === row.count ? "Any solid block works" : `${row.free * copies} can be any solid block`;
       const freeHtml = row.role ? `<small class="free" title="${esc(ROLE_HINTS[row.role])}">${free}</small>` : "";
-      const action = swapMode ? (swapSources(row.id).length ? "Click to swap" : "This can't be swapped") : "Click to tick off";
-      return `<li class="${hover}${done}${swapClass(row.id)}" data-item="${esc(row.id)}" data-find="${esc(`${row.name} ${row.id}`)}" title="${esc([countLine(row.name, count, stacks), row.role && free, action].filter(Boolean).join("\n"))}">${iconHtml}${stackPillHtml(count, size)}<span class="count">${count}</span><span class="item-name">${esc(row.name)}${stackHtml}${freeHtml}${wasHtml(row.id)}</span>${undoHtml(row.id)}<span class="tick" aria-hidden="true"></span>${swapIcon}</li>`;
+      return `<li class="${hover}${done}${swapClass(row.id)}" data-item="${esc(row.id)}" data-find="${esc(`${row.name} ${row.id}`)}">${iconHtml}${stackPillHtml(count, size)}<span class="count">${count}</span><span class="item-name">${esc(row.name)}${stackHtml}${freeHtml}${wasHtml(row.id)}</span>${undoHtml(row.id)}<span class="tick" aria-hidden="true"></span>${swapIcon}</li>`;
     };
     const raw = rawOf(stamp);
     const rows = raw
@@ -1025,10 +1032,8 @@ export function mountStampHud(
     renderListTools(stamp);
     paintMaterialIcons();
     applyMaterialHover();
+    paintNameLine();
   }
-
-  /** The first line of a row's tooltip, which is all that names a picture. */
-  const countLine = (name: string, count: number, stacks: string) => `${name}, ${count}${stacks ? ` (${stacks})` : ""}`;
 
   /** What to gather for the open stamp, when the List shows that. */
   function rawOf(stamp: Stamp): { rows: ListedRaw[]; fuel: number; cut: boolean } | null {
@@ -1044,7 +1049,7 @@ export function mountStampHud(
     const stacks = stackText(count, size);
     const uses = into.map((block) => titleCaseId(block));
     const few = uses.length > INTO_SHOWN ? `${uses.slice(0, INTO_SHOWN).join(", ")} and ${uses.length - INTO_SHOWN} more` : uses.join(", ");
-    return `<li class="${isDone(stamp, `r:${id}`) ? "done" : ""}" data-raw="${esc(id)}" data-find="${esc([name, id, ...uses].join(" "))}" title="${esc([countLine(name, count, stacks), uses.length && `For ${uses.join(", ")}`, "Click to tick off"].filter(Boolean).join("\n"))}">${listIconHtml(id)}${stackPillHtml(count, size)}<span class="count">${count}</span><span class="item-name">${esc(name)}${stacks ? `<small class="stacks">${stacks}</small>` : ""}${few ? `<small class="free">For ${esc(few)}</small>` : ""}</span><span class="tick" aria-hidden="true"></span></li>`;
+    return `<li class="${isDone(stamp, `r:${id}`) ? "done" : ""}" data-raw="${esc(id)}" data-find="${esc([name, id, ...uses].join(" "))}">${listIconHtml(id)}${stackPillHtml(count, size)}<span class="count">${count}</span><span class="item-name">${esc(name)}${stacks ? `<small class="stacks">${stacks}</small>` : ""}${few ? `<small class="free">For ${esc(few)}</small>` : ""}</span><span class="tick" aria-hidden="true"></span></li>`;
   }
 
   /** The switch between blocks and raw resources, and what the raw counts leave out. */
@@ -1054,7 +1059,6 @@ export function mountStampHud(
     head.querySelector<HTMLElement>(".hud-slices-title")!.hidden = Boolean(recipes);
     head.querySelectorAll<HTMLButtonElement>("[data-gather]").forEach((button) => button.setAttribute("aria-pressed", String((button.dataset.gather === "raw") === Boolean(raw))));
     head.querySelector<HTMLElement>("[data-swap-mode]")!.hidden = Boolean(raw);
-    placeNameLine();
     const box = head.querySelector<HTMLInputElement>(".block-filter")!;
     box.placeholder = box.ariaLabel = raw ? "Filter resources" : "Filter blocks";
     box.title = raw ? "Finds what something is for, too: fence shows the logs for the fences" : "";
@@ -1111,8 +1115,8 @@ export function mountStampHud(
 
   function itemIconHtml(itemId: string): string {
     return itemAtlas && itemAtlas.icons[itemId]
-      ? `<canvas class="item-icon" data-item-icon="${esc(itemId)}" title="${esc(itemId)}" width="${ITEM_ICON_DISPLAY}" height="${ITEM_ICON_DISPLAY}"></canvas>`
-      : `<span class="item-icon item-icon-missing" title="${esc(itemId)}"></span>`;
+      ? `<canvas class="item-icon" data-item-icon="${esc(itemId)}" width="${ITEM_ICON_DISPLAY}" height="${ITEM_ICON_DISPLAY}"></canvas>`
+      : `<span class="item-icon item-icon-missing"></span>`;
   }
 
   const listIconHtml = (itemId: string): string => pictured(itemId, itemIconHtml(itemId));
@@ -1124,7 +1128,7 @@ export function mountStampHud(
     list.innerHTML = listRows(stamp)
       .filter((row) => kinds.has(row.id))
       .map(({ id, name, count }) =>
-        `<li class="${swapClass(id)}" data-block="${esc(id)}" data-name="${esc(name)}, ${count}" role="checkbox" tabindex="0" aria-label="${esc(name)}">${listIconHtml(id)}<span class="count">${count}</span><span class="item-name">${esc(name)}${wasHtml(id)}</span>${undoHtml(id)}${swapIcon}<span class="eye">${icon("eye", 18)}${icon("eyeOff", 18)}</span></li>`)
+        `<li class="${swapClass(id)}" data-block="${esc(id)}" role="checkbox" tabindex="0" aria-label="${esc(name)}">${listIconHtml(id)}<span class="count">${count}</span><span class="item-name">${esc(name)}${wasHtml(id)}</span>${undoHtml(id)}${swapIcon}<span class="eye">${icon("eye", 18)}${icon("eyeOff", 18)}</span></li>`)
       .join("");
     blockFilter.apply();
     syncVisibility();
@@ -1140,7 +1144,6 @@ export function mountStampHud(
     root.querySelectorAll<HTMLButtonElement>("[data-blocks-layout]").forEach((btn) => {
       if (inList(btn) === forList) btn.setAttribute("aria-pressed", String(btn.dataset.blocksLayout === layout));
     });
-    placeNameLine();
   }
 
   function storedBlocksLayout(key: string): string {
@@ -1166,9 +1169,7 @@ export function mountStampHud(
       row.classList.toggle("off", !shown);
       if (swapMode) row.removeAttribute("aria-checked");
       else row.setAttribute("aria-checked", String(shown));
-      const can = swapMode && swapSources(row.dataset.block!).length > 0;
       row.setAttribute("role", swapMode ? "button" : "checkbox");
-      row.title = swapMode ? `${row.dataset.name}\n${can ? "Click to swap" : "This can't be swapped"}` : `${row.dataset.name}\nClick to ${shown ? "hide" : "show"}, drag for several, Alt+click for only this block`;
     });
     const here = kinds.filter((row) => !filter.shown(row.id)).length;
     const elsewhere = filter.hidden().filter((id) => !kinds.some((row) => row.id === id));
@@ -1291,18 +1292,37 @@ export function mountStampHud(
       if (comes) fadeIn(element);
     }
     comeAndGo("#hud-info", view === "settings" && Boolean(selectedStamp()));
-    placeNameLine();
+    paintNameLine();
     placeDesign();
   }
 
-  /** Pictures have no names, and raw resources are not the blocks pointed at, so a line under them says which block it is. */
-  function placeNameLine(): void {
-    const list = { visibility: "#hud-visible-list", design: "#hud-design-blocks", shopping: "#hud-materials-list", settings: "" }[currentListView()];
-    const pictures = Boolean(list && root.querySelector(list)?.classList.contains("gallery"));
+  /** The block shown in 3D or described, and whether it is selected. */
+  let named = { name: "", held: false };
+  /** The row under the pointer or the keyboard, which goes first. */
+  let namedRow: HTMLElement | null = null;
+
+  /** The foot of the panel names a block and says how many there are, as pictures have no names. */
+  function paintNameLine(): void {
     const line = root.querySelector("#hud-block-name") as HTMLElement;
-    const comes = pictures || Boolean(currentListView() === "shopping" && gatherRaw && recipes);
-    if (comes && line.hidden) queueMicrotask(() => fadeIn(line));
-    line.hidden = !comes;
+    // Drawn again under the pointer, it is another element.
+    if (namedRow && !namedRow.isConnected) namedRow = listsPanel.querySelector(`:is(${NAMED_ROWS}):hover`);
+    const row = namedRow;
+    const text = (selector: string) => row?.querySelector(selector)?.textContent ?? "";
+    const stamp = selectedStamp();
+    const shown = !row && stamp ? listRows(stamp).find(({ name }) => name === named.name) : undefined;
+    const name = row ? row.querySelector(".item-name")?.firstChild?.textContent ?? "" : named.name;
+    const count = row ? text(".count") : shown ? String(shown.count * (currentListView() === "shopping" ? buildsOf(stamp!) : 1)) : "";
+    const more = row ? (row.classList.contains("fixed") ? "can't be swapped" : text(".free")) : named.held ? "selected" : "";
+    line.innerHTML = name
+      ? `<b>${esc(name)}</b>${count ? ` <span>${esc(count)}</span>` : ""}${more ? ` · ${esc(more)}` : ""}`
+      : "Point at a block to see its name";
+    line.title = !row && named.held ? "Right-click, or click empty space, to let go" : "";
+  }
+
+  function nameRow(row: HTMLElement | null): void {
+    if (row === namedRow) return;
+    namedRow = row;
+    paintNameLine();
   }
 
   /** Panels that belong to a tab grow in and shrink away, and the ones around them follow. */
@@ -1764,7 +1784,11 @@ export function mountStampHud(
       </section>
       <ol id="hud-settings-list" data-motion="settings" hidden></ol>
       <div class="hud-design design-ui" id="hud-design" hidden></div>
-      <p class="block-name" id="hud-block-name" aria-live="polite" hidden></p>
+      <div class="panel-foot">
+        <p class="block-name" id="hud-block-name" aria-live="polite"></p>
+        <button type="button" class="foot-photos" id="hud-photos" hidden></button>
+        <button type="button" class="hud-share-toggle" id="hud-game" title="Minecraft: put it in the game, or take photos" aria-label="Minecraft" hidden>${icon("cube", 18)}</button>
+      </div>
       </div>
       <section class="swap-screen" id="hud-swap-screen" aria-label="Choose a block"></section>
       </div>
@@ -1875,6 +1899,19 @@ export function mountStampHud(
     /* starts with the blocks */
   }
   let recipes: Recipes | null = null;
+  let canPut = false;
+  /** Beside the Minecraft button, only while photos are being taken. */
+  let panelPhotos: PhotoButton | null = null;
+
+  /** Asks once what the game can do here, when there is a stamp to do it with. */
+  function askGame(): void {
+    if (panelPhotos) return;
+    panelPhotos = mountPhotoButton(root.querySelector<HTMLButtonElement>("#hud-photos")!, () => showGame());
+    void hasGame().then((has) => {
+      canPut = has;
+      showGame();
+    });
+  }
 
   keepIn = mountKeepIn({
     button: () => document.querySelector<HTMLButtonElement>(".book-view [data-keep-open]") ?? root.querySelector("#hud-keep")!,
@@ -1901,6 +1938,21 @@ export function mountStampHud(
   root.querySelector("#hud-keep")!.addEventListener("click", () => {
     const stamp = selectedStamp();
     if (stamp) keepIn?.press(stamp.id);
+  });
+  const gameButton = root.querySelector<HTMLButtonElement>("#hud-game")!;
+  const gameMenu = mountGameMenu({
+    button: () => document.querySelector<HTMLButtonElement>(".book-view [data-game]") ?? gameButton,
+    put: (stamp) => putInGame(stamp.category, stamp.id),
+    canPut: () => canPut,
+    photos: () => book?.photos() ?? panelPhotos,
+  });
+  const showGame = () => {
+    gameButton.hidden = !gameMenu.ready();
+    book?.refreshPage();
+  };
+  gameButton.addEventListener("click", () => {
+    const stamp = selectedStamp();
+    if (stamp) gameMenu.press(stamp);
   });
   book = mountBookView({
     stamps: () => (showingCategories() ? onePerShape(sortStamps(catalog.stamps, state.sort), state.selectedId) : gridStamps),
@@ -1950,8 +2002,8 @@ export function mountStampHud(
     },
     rename,
     describeAs: (id, text) => describe(id, "description", text),
-    putInGame: (stamp) => putInGame(stamp.category, stamp.id),
-    hasGame,
+    game: gameMenu,
+    onClose: () => panelPhotos?.check(),
     isStarred: (id) => state.favorites.includes(id),
     toggleStar: (id) => setKept("favorites", id, !state.favorites.includes(id)),
     collectionsOf: (id) => collectionsHolding(collections, id).map((item) => item.name),
@@ -2045,6 +2097,11 @@ export function mountStampHud(
     rowKey = key;
     onRowHover(row);
   };
+  for (const type of ["pointerover", "focusin"]) {
+    listsPanel.addEventListener(type, (event) => nameRow((event.target as HTMLElement).closest<HTMLElement>(NAMED_ROWS)));
+  }
+  listsPanel.addEventListener("focusout", () => nameRow(null));
+  listsPanel.addEventListener("pointerleave", () => nameRow(null));
   listsPanel.addEventListener("pointerover", (event) => {
     const li = (event.target as HTMLElement).closest<HTMLElement>("li[data-item], li[data-block], li[data-shown], li[data-setting]");
     if (!li) return emitRow(null);
@@ -2128,7 +2185,7 @@ export function mountStampHud(
     if (swapMode) swapPicker.open(kind.dataset.block!);
     else changeBlock(kind.dataset.block!, event.altKey);
   });
-  root.querySelector("#hud-block-name")!.textContent = "Point at a block to see its name";
+  paintNameLine();
   setBlocksLayout(storedBlocksLayout(BLOCKS_LAYOUT_KEY), false);
   setBlocksLayout(storedBlocksLayout(LIST_LAYOUT_KEY), true);
   const listSorter = root.querySelector("#hud-list-sort") as HTMLSelectElement;
@@ -2352,9 +2409,8 @@ export function mountStampHud(
         if (at !== null) body.querySelectorAll<HTMLElement>("button, select")[at]?.focus({ preventScroll: true });
         paintMaterialIcons(body);
       }
-      const line = root.querySelector("#hud-block-name") as HTMLElement;
-      line.innerHTML = name ? `<b>${esc(name)}</b>${held ? " selected" : ""}` : "Point at a block to see its name";
-      line.title = held ? "Right-click, or click empty space, to let go" : "";
+      named = { name, held };
+      paintNameLine();
     },
     renameOpen: () => title.start(),
     toggleCollections() {

@@ -45,7 +45,6 @@ export function createListPictures(root: HTMLElement, pictures: BlockPictures, r
       picture = document.createElement("span");
       picture.className = "item-icon list-picture";
       picture.dataset.picture = element.dataset.picture;
-      if (element.title) picture.title = element.title;
       element.replaceWith(picture);
     }
     picture.style.backgroundImage = `url("${url}")`;
@@ -126,7 +125,7 @@ export function createListPictures(root: HTMLElement, pictures: BlockPictures, r
     html(id, icon) {
       const picture = drawn.get(key(id));
       if (picture === null) return icon;
-      if (picture) return `<span class="item-icon list-picture" data-picture="${attribute(id)}" title="${attribute(id)}" style="background-image:url(${picture.src})"></span>`;
+      if (picture) return `<span class="item-icon list-picture" data-picture="${attribute(id)}" style="background-image:url(${picture.src})"></span>`;
       return icon.replace(/^<\w+/, (tag) => `${tag} data-picture="${attribute(id)}"`);
     },
     refresh,

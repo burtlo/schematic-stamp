@@ -39,6 +39,8 @@ export type PhotoButton = {
   ready: () => boolean;
   /** Photos can be taken here, and none are being taken now. */
   free: () => boolean;
+  /** Ask again how it goes: photos may have been started or stopped elsewhere. */
+  check: () => void;
   close: () => void;
 };
 
@@ -112,6 +114,7 @@ export function mountPhotoButton(button: HTMLButtonElement, onChange: () => void
     take,
     ready: () => Boolean(status.ready),
     free: () => Boolean(status.ready) && !working(),
+    check: () => void ask(),
     close: () => {
       closed = true;
       clearTimeout(timer);

@@ -291,13 +291,16 @@ test("pointing at rows never moves the end of the list", async ({ page }) => {
   const line = page.locator("#hud-block-name");
   for (const layout of ["list", "gallery"]) {
     await page.locator(`#hud-visibility [data-blocks-layout="${layout}"]`).click();
-    // Only pictures need the name spelled out.
-    await expect(line).toBeVisible({ visible: layout === "gallery" });
     await page.waitForTimeout(300);
     const before = await room();
+    if (layout === "gallery") await expect(list.locator("li").last().locator(".count")).toBeHidden();
     for (const row of await list.locator("li").all()) {
       await row.hover();
-      await expect(line).toHaveText((await row.getAttribute("aria-label"))!);
+      // The foot names it and counts it; over a picture the count shows as well.
+      const count = (await row.locator(".count").textContent())!;
+      await expect(line).toHaveText(`${await row.getAttribute("aria-label")} ${count}`);
+      await expect(row.locator(".count")).toBeVisible();
+      expect(await row.getAttribute("title")).toBeNull();
       expect(await room()).toEqual(before);
     }
   }
@@ -2200,12 +2203,12 @@ test("list: filter, sort and pictures with stack counts, for blocks and raw reso
   }
 
   // A resource is found by what it is for.
-  const forWhat = (await rows.filter({ hasText: "For " }).first().getAttribute("title"))!.match(/For ([^,\n]+)/)![1];
+  const forWhat = (await rows.locator(".free", { hasText: "For " }).first().textContent())!.match(/For ([^,]+)/)![1].replace(/ and \d+ more$/, "");
   await box.fill(forWhat);
   await expect(rows.first()).toBeVisible();
   await box.fill("");
 
-  // Pictures: the count is in stacks and what is left, the name in the tooltip. Visibility keeps its own choice.
+  // Pictures: the count is in stacks and what is left, the name and the whole count under them. Visibility keeps its own choice.
   await page.locator('#hud-list [data-blocks-layout="gallery"]').click();
   await expect(list).toHaveClass(/gallery/);
   await expect(page.locator("#hud-visible-list")).not.toHaveClass(/gallery/);
@@ -2216,7 +2219,10 @@ test("list: filter, sort and pictures with stack counts, for blocks and raw reso
   const count = inOneStack * 20;
   const [stacks, rest] = [Math.floor(count / 64), count % 64];
   await expect(first.locator(".stack-pill")).toHaveText(`${stacks || ""}${stacks && rest ? "+" : ""}${rest || ""}`);
-  expect(await first.getAttribute("title")).toContain(`, ${count}`);
+  // Read as "3 stacks + 5": the number, then what it counts.
+  if (stacks) expect(await first.locator(".stack-pill b").evaluate((full) => full.firstChild!.nodeType === Node.TEXT_NODE && full.lastElementChild!.tagName === "svg")).toBe(true);
+  await first.hover();
+  await expect(page.locator("#hud-block-name span")).toHaveText(String(count));
   const tile = (await first.boundingBox())!;
   const pill = (await first.locator(".stack-pill").boundingBox())!;
   expect(pill.x).toBeGreaterThanOrEqual(tile.x);
@@ -2449,13 +2455,61 @@ test("book page: the description, tags, setup notes and blocks open in place, an
   expect(errors.filter((text) => !text.startsWith("Failed to load resource"))).toEqual([]);
 });
 
+test("game: the button at the foot of the stamp's panel puts it in the game and takes photos, counting along beside it", async ({ page }) => {
+  const errors = watchErrors(page);
+  let status: object = { ready: true };
+  const asked: { ids?: string[]; stop?: boolean }[] = [];
+  await page.route("**/photos", (route) => {
+    const body = route.request().postDataJSON();
+    if (body) asked.push(body);
+    if (body?.ids) status = { state: "running", done: 0, total: 1, ready: true };
+    return route.fulfill({ json: status });
+  });
+  await page.route("**/import/game", (route) => route.fulfill({ json: { ready: true } }));
+  await page.route("**/import/send", (route) => route.fulfill({ status: 400, json: { error: "Not in a test." } }));
+  await openLoaded(page, `/#/redstone/${andGate.id}`);
+  const button = page.locator("#hud-game");
+  const game = page.locator(".game-menu");
+  const photos = page.locator("#hud-photos");
+  // It is there on every tab.
+  for (const tab of ["design", "settings", "shopping", "visibility"]) {
+    await page.locator(`[data-list="${tab}"]`).click();
+    await expect(button).toBeVisible();
+  }
+  await expect(photos).toBeHidden();
+  await button.click();
+  // It grows up out of the button and stays in the window, also with more to tell.
+  await game.locator("[data-put]").click();
+  await expect(game.locator(".game-said")).toHaveText("Not in a test.");
+  await expect.poll(async () => {
+    const [menu, own] = [(await game.boundingBox())!, (await button.evaluate((el) => el.getBoundingClientRect().bottom))];
+    return Math.abs(menu.y + menu.height - own) < 1.5 && menu.y > 0;
+  }).toBe(true);
+  await game.locator("[data-photo]").click();
+  await expect(game).toBeHidden();
+  await expect(photos).toHaveText("Photos 0 of 1");
+  expect(asked).toEqual([{ ids: [andGate.id] }]);
+  await photos.click();
+  await expect.poll(() => asked[1]).toEqual({ stop: true });
+  status = { state: "done", ready: true };
+  await expect(photos).toBeHidden({ timeout: 8000 });
+  await button.click();
+  await expect(game).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(game).toBeHidden();
+  await expect(button).toBeFocused();
+  expect(errors.filter((text) => !text.startsWith("Failed to load resource"))).toEqual([]);
+});
+
 test("book page: without a game set up there is no Minecraft button", async ({ page }) => {
   await page.route("**/photos", (route) => route.fulfill({ json: { ready: false } }));
   await page.route("**/import/game", (route) => route.fulfill({ json: { ready: false } }));
-  await openLoaded(page, `/#/redstone/${andGate.id}`);
   const asked = page.waitForResponse("**/import/game");
-  await page.keyboard.press("o");
+  await openLoaded(page, `/#/redstone/${andGate.id}`);
   await asked;
+  await expect(page.locator("#hud-block-name")).toBeVisible();
+  await expect(page.locator("#hud-game")).toBeHidden();
+  await page.keyboard.press("o");
   await expect(page.locator(".book-facing [data-keep-open]")).toBeVisible();
   await expect(page.locator(".book-facing [data-game]")).toBeHidden();
 });

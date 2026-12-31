@@ -3,10 +3,9 @@
  * palettes, what it takes and what is like it. Everything opens in place; only "Open" leaves for the 3D view.
  */
 import { icon } from "../icons/icons";
-import { popOut } from "../viewer/popOut";
 import { animateResize } from "../viewer/panelMotion";
 import { paintKeepButton } from "./keepIn";
-import type { PhotoButton } from "./photos";
+import type { GameMenu } from "./gameMenu";
 import { mountRenameTitle } from "./renameTitle";
 import { similarBuilds, tellingTags } from "./similar";
 import type { ListRow, Stamp } from "./stampBook";
@@ -42,10 +41,8 @@ export type PageSource = {
   toggleTag: (tag: string) => void;
   rename: (id: string, name: string) => Promise<void>;
   describeAs: (id: string, text: string) => Promise<void>;
-  /** Copy the stamp to the game's schematics; returns what to tell. */
-  putInGame: (stamp: Stamp) => Promise<string>;
-  /** Game folders are set for that. */
-  hasGame: () => Promise<boolean>;
+  /** What the game can do with the stamp. */
+  game: GameMenu;
 };
 
 export type PageActions = {
@@ -56,14 +53,12 @@ export type PageActions = {
   onVisit: (stamp: Stamp) => void;
   /** A block in the list was clicked: narrow the gallery to it, or widen it again. */
   onBlock: (target: HTMLElement) => void;
-  photos: () => PhotoButton | null;
 };
 
 export type BuildPage = {
   el: HTMLElement;
   /** Show a stamp. As a palette of the one shown it keeps the picture's angle, and new blocks are marked. */
   show: (stamp: Stamp | null, as?: "palette" | "visit") => void;
-  close: () => void;
 };
 
 const esc = (text: string) => text.replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch]!);
@@ -134,8 +129,6 @@ export function mountBuildPage(source: PageSource, actions: PageActions): BuildP
   let opened = new Set<string>();
   let similar: { id: string; found: Stamp[] } = { id: "", found: [] };
   let similarTimer: ReturnType<typeof setTimeout> | undefined;
-  let game = false;
-  let askedGame = false;
   let columns = 4;
 
   const title = mountRenameTitle($(".page-head h2"), $(".head-actions"), source.rename);
@@ -169,7 +162,7 @@ export function mountBuildPage(source: PageSource, actions: PageActions): BuildP
     const { id, author, source: from } = stamp!;
     title.show(stamp!);
     paintKeepButton($("[data-keep-open]"), source.keptIn(id));
-    gameButton.hidden = !game && !actions.photos()?.ready();
+    gameButton.hidden = !source.game.ready();
     const lic = source.licence(stamp!);
     const link = from && /^https?:\/\//.test(from) ? `<a href="${esc(from)}" target="_blank" rel="noopener noreferrer">source</a>` : from ? esc(from) : "";
     const size = stamp!.fit ? stamp!.fit.join("×") : stamp!.size;
@@ -308,7 +301,7 @@ export function mountBuildPage(source: PageSource, actions: PageActions): BuildP
   function show(next: Stamp | null, as?: "palette" | "visit"): void {
     const last = stamp;
     if (next?.id !== last?.id) {
-      menu?.close(false);
+      source.game.close();
       if (as === "palette") before = last;
       else {
         before = null;
@@ -321,13 +314,6 @@ export function mountBuildPage(source: PageSource, actions: PageActions): BuildP
       }
     }
     stamp = next;
-    if (next && !askedGame) {
-      askedGame = true;
-      void source.hasGame().then((has) => {
-        game = has;
-        if (stamp) paintHead();
-      });
-    }
     paint();
     if (!next || next.id === last?.id) return;
     revealPalette();
@@ -342,19 +328,13 @@ export function mountBuildPage(source: PageSource, actions: PageActions): BuildP
     paintPalettes();
   }
 
-  const menu = mountGameMenu(gameButton, {
-    stamp: () => stamp,
-    put: source.putInGame,
-    canPut: () => game,
-    photos: actions.photos,
-  });
   el.addEventListener("click", (event) => {
     const target = event.target as HTMLElement;
     const at = <K extends string>(name: K) => target.closest<HTMLElement>(`[data-${name}]`);
     if (!stamp) return;
     if (at("open")) return actions.open(stamp);
     if (at("keep-open")) return source.pressKeep(stamp.id);
-    if (at("game")) return menu.open();
+    if (at("game")) return source.game.press(stamp);
     if (at("turn")) return turn(Math.min(shot, stamp.previews.slice(0, SHOTS).length - 1) + Number(at("turn")!.dataset.turn));
     if (at("shot")) return turn(Number(at("shot")!.dataset.shot));
     if (at("back")) {
@@ -406,79 +386,5 @@ export function mountBuildPage(source: PageSource, actions: PageActions): BuildP
     if (similar.id === stamp.id) paintSimilar();
   }).observe(el);
 
-  return { el, show, close: () => menu.close(false) };
-}
-
-type GameMenu = { open: () => void; close: (refocus?: boolean) => void };
-
-/** What the game can do with a stamp, in a panel that grows out of the button: get a copy of it, or photograph it. */
-function mountGameMenu(button: HTMLButtonElement, { stamp, put, canPut, photos }: { stamp: () => Stamp | null; put: PageSource["putInGame"]; canPut: () => boolean; photos: PageActions["photos"] }): GameMenu {
-  const pop = document.createElement("section");
-  pop.className = "pop-out game-menu";
-  pop.setAttribute("aria-label", "Minecraft");
-  pop.innerHTML = `
-    <button type="button" class="pop-head" aria-label="Close"><h3>Minecraft</h3>${icon("cube", 18)}</button>
-    <button type="button" class="game-do" data-put>${icon("download", 18)}<span>Put in the game<small>Copies it to your schematics folder</small></span></button>
-    <button type="button" class="game-do" data-photo>${icon("camera", 18)}<span></span></button>
-    <p class="game-said" role="status" hidden></p>`;
-  document.body.append(pop);
-  const head = pop.querySelector<HTMLButtonElement>(".pop-head")!;
-  const putButton = pop.querySelector<HTMLButtonElement>("[data-put]")!;
-  const photoButton = pop.querySelector<HTMLButtonElement>("[data-photo]")!;
-  const said = pop.querySelector<HTMLElement>(".game-said")!;
-
-  const panel = popOut({
-    button,
-    pop,
-    mayClose: () => true,
-    place(rect) {
-      const width = Math.min(290, window.innerWidth - 16);
-      pop.style.width = `${width}px`;
-      pop.style.left = `${Math.max(8, rect.right - width)}px`;
-      head.style.height = `${rect.height - 1}px`;
-      head.style.setProperty("--button", `${rect.width}px`);
-      pop.style.top = `${Math.max(8, Math.min(rect.top, window.innerHeight - 8 - pop.offsetHeight))}px`;
-    },
-  });
-
-  function tell(text: string): void {
-    const from = pop.offsetHeight;
-    said.textContent = text;
-    said.hidden = !text;
-    animateResize(pop, from);
-  }
-
-  function paintPhotos(): void {
-    const taker = photos();
-    photoButton.hidden = !taker?.ready();
-    photoButton.disabled = !taker?.free();
-    photoButton.querySelector("span")!.innerHTML = `${stamp()?.photos ? "Take its photos again" : "Take photos"}<small>${taker?.free() ? "In the real game, with your shaders" : "Photos are being taken now"}</small>`;
-  }
-
-  head.addEventListener("click", () => panel.close());
-  putButton.addEventListener("click", async () => {
-    const one = stamp();
-    if (!one) return;
-    putButton.disabled = true;
-    tell("Copying…");
-    const text = await put(one).catch((error: unknown) => (error instanceof Error ? error.message : String(error)));
-    putButton.disabled = false;
-    if (stamp()?.id === one.id && panel.isOpen()) tell(text);
-  });
-  photoButton.addEventListener("click", () => {
-    const one = stamp();
-    if (one) photos()?.take([one]);
-    panel.close();
-  });
-
-  return {
-    open() {
-      said.hidden = true;
-      putButton.hidden = !canPut();
-      paintPhotos();
-      panel.open();
-      pop.querySelector<HTMLElement>(".game-do:not([hidden], :disabled)")?.focus({ preventScroll: true });
-    },
-    close: (refocus) => panel.close(refocus),
-  };
+  return { el, show };
 }

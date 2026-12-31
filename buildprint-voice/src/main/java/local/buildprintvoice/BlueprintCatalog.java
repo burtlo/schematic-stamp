@@ -33,6 +33,8 @@ final class BlueprintCatalog {
     private final Map<String, List<Entry>> byName = new HashMap<>();
     private final Map<String, List<Entry>> byFamily = new HashMap<>();
     private final Map<String, List<Entry>> byCategory = new HashMap<>();
+    /** Names without their spaces: speech hears "water wheel" where the stamp is called "waterwheel". */
+    private final Map<String, List<Entry>> byJoined = new HashMap<>();
 
     private BlueprintCatalog(List<Entry> entries) {
         this.entries = entries;
@@ -45,7 +47,12 @@ final class BlueprintCatalog {
             var keys = new java.util.LinkedHashSet<String>();
             keys.add(normalize(e.stem()));
             for (String nick : List.of(e.nickname(), e.originalNickname())) keys.addAll(nicknameKeys(e, nick));
-            for (String key : keys) byName.computeIfAbsent(key, k -> new ArrayList<>()).add(e);
+            var joined = new java.util.LinkedHashSet<String>();
+            for (String key : keys) {
+                byName.computeIfAbsent(key, k -> new ArrayList<>()).add(e);
+                joined.add(joined(key));
+            }
+            for (String key : joined) byJoined.computeIfAbsent(key, k -> new ArrayList<>()).add(e);
             String family = SpokenNumbers.family(normalize(e.nickname()));
             if (!family.equals(normalize(e.nickname()))) {
                 for (String key : nicknameKeys(e, family)) byFamily.computeIfAbsent(key, k -> new ArrayList<>()).add(e);
@@ -153,6 +160,8 @@ final class BlueprintCatalog {
             // House families: "calm mountain" (no variant number) opens a book of every variant.
             var family = byFamily.getOrDefault(query, List.of());
             if (!family.isEmpty()) return new Lookup(title(SpokenNumbers.family(family.getFirst().nickname())), List.copyOf(family), true);
+            // Last, so a name that matches as it was spoken always comes first.
+            matches = byJoined.getOrDefault(joined(query), List.of());
         }
         return new Lookup(query, List.copyOf(matches), matches.size() > 1);
     }
@@ -221,6 +230,8 @@ final class BlueprintCatalog {
         String stem = EXTENSION.matcher(value.toLowerCase(Locale.ROOT)).replaceFirst("");
         return NON_WORD.matcher(stem).replaceAll(" ").strip();
     }
+
+    static String joined(String name) { return name.replace(" ", ""); }
 
     static String title(String value) {
         return java.util.Arrays.stream(value.replace('_', ' ').split(" +"))

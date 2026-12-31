@@ -96,10 +96,10 @@ describe("stampHud", () => {
 
   it("shows a count on a picture as full stacks and what is left", () => {
     const pill = (count: number, size: number) => stackPillHtml(count, size).replace(/<svg.*?<\/svg>/g, "#").replace(/<[^>]+>/g, "");
-    assert.equal(pill(486, 64), "#7+38");
-    assert.equal(pill(128, 64), "#2");
+    assert.equal(pill(486, 64), "7#+38");
+    assert.equal(pill(128, 64), "2#");
     assert.equal(pill(63, 64), "63");
-    assert.equal(pill(20, 16), "#1+4");
+    assert.equal(pill(20, 16), "1#+4");
     assert.equal(pill(70, 1), "70");
   });
 

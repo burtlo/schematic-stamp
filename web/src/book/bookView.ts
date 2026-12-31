@@ -38,6 +38,8 @@ export type BookSource = PageSource & {
   isStarred: (id: string) => boolean;
   toggleStar: (id: string) => void;
   closeKeep: () => void;
+  /** The book is on its way out. */
+  onClose: () => void;
   /** One line under the name in the list layout. */
   describe: (stamp: Stamp) => string;
 };
@@ -46,6 +48,10 @@ export type BookView = {
   open: () => void;
   close: () => void;
   isOpen: () => boolean;
+  /** Draw the page beside the gallery again, leaving the gallery alone. */
+  refreshPage: () => void;
+  /** What takes photos while the book is open. */
+  photos: () => PhotoButton | null;
   /** The panel's stamps or filters changed: redraw if open. */
   refresh: () => void;
 };
@@ -147,7 +153,6 @@ export function mountBookView(source: BookSource): BookView {
     onPalette: choosePalette,
     onVisit: visit,
     onBlock: (target) => source.onFilterClick(target),
-    photos: () => photos,
   });
 
   function build(): HTMLElement {
@@ -541,12 +546,13 @@ export function mountBookView(source: BookSource): BookView {
     const node = el;
     el = null;
     gallery = null;
-    page.close();
+    source.game.close();
     photos?.close();
     photos = null;
     window.removeEventListener("keydown", onKey, true);
     window.removeEventListener("resize", onResize);
     source.closeKeep();
+    source.onClose();
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return node.remove();
     node.style.pointerEvents = "none";
     node.animate([{ opacity: 1 }, { opacity: 0, transform: "scale(0.985)" }], { duration: 160, easing: "ease-in" }).finished.then(
@@ -555,5 +561,5 @@ export function mountBookView(source: BookSource): BookView {
     );
   }
 
-  return { open, close, isOpen: () => !!el, refresh };
+  return { open, close, isOpen: () => !!el, refresh, refreshPage: () => void (el && renderFacing()), photos: () => photos };
 }
