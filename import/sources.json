@@ -236,6 +236,21 @@
       }
     },
     {
+      "id": "flight-rings",
+      "name": "Flight rings, made with Claude",
+      "licence": "CC0",
+      "paid": false,
+      "format": "own",
+      "folder": "rings",
+      "import": false,
+      "note": "Our own designs, free to use with no attribution. Each ring names this source with sourceId in its stamp.json.",
+      "marker": "rings/ring-plain-large",
+      "fetch": {
+        "kind": "manual",
+        "steps": "Our own designs; nothing to download."
+      }
+    },
+    {
       "id": "computational-redstone",
       "name": "Computational redstone component library",
       "author": "Rektoooooo",
