@@ -1,6 +1,8 @@
 /**
  * Category / library HUD over a Three.js world. Picking a stamp loads it in 3D.
  */
+import { abort, arriving, land, setFlightField } from "./viewer/flight";
+import { pictureLook } from "./viewer/pictureAngle";
 import * as THREE from "three";
 import { hydrateCatalog, loadMaterials, mountStampHud, shownMaterials, type ListRowHover, type ListView, type Stamp } from "./book/stampBook";
 import type { StampChanges } from "./book/saveOffer";
@@ -105,6 +107,26 @@ const camera = mountCameraToolbar(cameraRoot, ctx.camera, ctx.controls, {
   onRulersToggle(on) {
     rulers.setEnabled(on);
     localStorage.setItem(RULERS_KEY, on ? "on" : "off");
+  },
+});
+/** How much of the 3D view's height a build takes up when it opens, until its own size is known. */
+const LANDING = 0.75;
+setFlightField({
+  landing() {
+    const { left, top, width, height } = world.getBoundingClientRect();
+    return { x: left + width / 2, y: top + height / 2, size: Math.min(width, height) * LANDING };
+  },
+  standing() {
+    const box = world.getBoundingClientRect();
+    if (!loaded || !box.width || document.documentElement.hasAttribute("data-start")) return null;
+    const { min, max } = loaded.mesh;
+    const at = (axis: 0 | 1 | 2, end: number) => (end ? max[axis] : min[axis]) - (axis === 1 ? min[1] : (min[axis] + max[axis]) / 2);
+    ctx.camera.updateMatrixWorld();
+    const corners = Array.from({ length: 8 }, (_, n) => new THREE.Vector3(at(0, n & 1), at(1, n & 2), at(2, n & 4)).project(ctx.camera));
+    const xs = corners.map(({ x }) => box.left + ((x + 1) / 2) * box.width);
+    const ys = corners.map(({ y }) => box.top + ((1 - y) / 2) * box.height);
+    const [left, right, top, bottom] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+    return { id: viewingId, spot: { x: (left + right) / 2, y: (top + bottom) / 2, size: Math.max(right - left, bottom - top) } };
   },
 });
 ctx.onResize = () => {
@@ -850,6 +872,7 @@ function letGo(): void {
 
 async function viewStamp(stamp: Stamp): Promise<void> {
   if (viewingId === stamp.id && loaded) {
+    land(stamp.id);
     if (!loadingId) return;
     // Back on the one still in the view: whatever was on its way must not take its place.
     loadingId = "";
@@ -902,9 +925,14 @@ async function viewStamp(stamp: Stamp): Promise<void> {
     rulers.set({ ...next.volume, center: next.mesh.center, min: next.mesh.min });
     const focus = schematicFocus(next.mesh);
     sizeStage(ctx, focus.center, focus.extent);
-    if (framed) camera.setSubject(focus.center, focus.extent);
+    camera.setHome(pictureLook(stamp.front, stamp.size));
+    // Opened from its picture, the build stands as the picture shows it.
+    const picture = arriving(stamp.id);
+    if (picture !== null) camera.setFit(focus.center, focus.extent, pictureLook(stamp.front, stamp.size, picture));
+    else if (framed) camera.setSubject(focus.center, focus.extent);
     else camera.setFit(focus.center, focus.extent);
     framed = true;
+    land(stamp.id);
     setStatus("");
     readSteps(stamp, gen);
     if (import.meta.env.DEV) {
@@ -913,6 +941,7 @@ async function viewStamp(stamp: Stamp): Promise<void> {
     }
   } catch (error) {
     if (gen !== loadGen) return;
+    abort();
     console.error(error);
     setStatus(error instanceof Error ? error.message : "Failed to load schematic");
   }

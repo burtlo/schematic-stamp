@@ -3,6 +3,8 @@
  * Each row keeps to one line and shows as many as fit; on a phone it scrolls sideways.
  */
 import { icon } from "../icons/icons";
+import { returnTo } from "../viewer/flight";
+import { fadePage } from "../viewer/panelMotion";
 import { outlineOf } from "./pictureOutline";
 import type { Stamp } from "./stampBook";
 
@@ -19,7 +21,8 @@ export type StartPageOptions = {
   recent: () => Stamp[];
   favorites: () => Stamp[];
   label: (category: string) => string;
-  open: (stamp: Stamp) => void;
+  /** `picture` is the one that was clicked, or that stands for the build. */
+  open: (stamp: Stamp, picture?: HTMLImageElement | null) => void;
   openFavorites: () => void;
 };
 
@@ -108,19 +111,29 @@ export function mountStartPage(options: StartPageOptions): StartPage {
     const button = (event.target as HTMLElement).closest<HTMLElement>("button");
     if (!button) return;
     const stamp = button.dataset.open ? byId.get(button.dataset.open) : undefined;
-    if (stamp) options.open(stamp);
+    if (stamp) options.open(stamp, button.closest(".start-card, .start-hero")!.querySelector("img"));
     else if (button.matches("[data-surprise]")) surprise();
     else if (button.matches("[data-favorites]")) options.openFavorites();
   });
 
   let drawn = "";
+  /** Asked for, also while it still fades. */
+  let shown = false;
   return {
     show(on) {
       if (on) {
         const next = html();
         if (next !== drawn) root.innerHTML = drawn = next;
       }
-      root.hidden = !on;
+      if (on === shown) return;
+      shown = on;
+      const hero = root.querySelector<HTMLElement>(".start-big");
+      // Before the 3D view makes way for the page: its build goes back to its picture.
+      if (on) {
+        root.hidden = false;
+        if (hero) returnTo(hero.dataset.open!, hero.querySelector("img"));
+      }
+      fadePage(root, on, () => (root.hidden = !on));
       document.documentElement.toggleAttribute("data-start", on);
     },
     surprise,

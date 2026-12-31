@@ -2432,7 +2432,7 @@ test("a house in many palettes is one stamp, and Design switches between them", 
   await expect(tile.locator(".cards")).toHaveClass(/stacked/);
   // A drawn picture has a line around the build, from a filter that is in the page.
   if (!first.photos) await expect(tile.locator(".card img")).toHaveCSS("filter", /picture-outline-\d/);
-  await expect(page.locator("#picture-outlines filter")).toHaveCount(3);
+  await expect(page.locator("#picture-outlines [id^=picture-outline-]")).toHaveCount(3);
   expect(new Set(await cardShare(".book-tile .cards")).size).toBe(1);
 });
 
@@ -2798,4 +2798,63 @@ test("every drawn picture of a build has a line around it, and no photo does", a
   await page.keyboard.press("h");
   await expect(page.locator(".start-big .traced")).toHaveCSS("filter", /picture-outline-3/);
   expect(await wrong("#start-page")).toEqual([]);
+});
+
+test("a build's picture flies into the 3D view and back to its tile, and leaves nothing behind", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto("/#/redstone");
+  await expect(page.locator("#start-page")).toBeVisible();
+  // What goes on is noted as it happens: a flight takes half a second.
+  await page.evaluate(() => {
+    const seen: string[] = ((window as unknown as { flights: string[] }).flights = []);
+    new MutationObserver((all) => all.forEach(({ addedNodes }) => addedNodes.forEach((node) => (node as HTMLElement).matches?.(".flight") && seen.push((node as HTMLElement).querySelector("img")!.src)))).observe(document.body, { childList: true });
+  });
+  const flights = () => page.evaluate(() => (window as unknown as { flights: string[] }).flights.length);
+  const over = async () => {
+    await expect(page.locator(".flight, .in-flight")).toHaveCount(0);
+    await expect(page.locator("html[data-flying]")).toHaveCount(0);
+  };
+  const tile = page.locator("#hud-library-grid .hud-thumb").first();
+  await expect.poll(() => tile.locator("img").evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+  await tile.click();
+  expect(await flights()).toBe(1);
+  await expect(page.locator("#start-page")).toBeHidden();
+  await page.waitForFunction(() => (window as unknown as { __stampDebug: { snapshot(): { vertices: number } } }).__stampDebug.snapshot().vertices > 0);
+  await over();
+  await expect(page.locator("#world canvas").first()).toHaveCSS("opacity", "1");
+  // Into the book and out again, without choosing another.
+  await page.keyboard.press("o");
+  await expect.poll(flights).toBe(2);
+  await over();
+  await page.keyboard.press("Escape");
+  await expect.poll(flights).toBe(3);
+  await expect(page.locator(".book-view")).toHaveCount(0);
+  await over();
+  // To the start page, where it is the last one opened.
+  await page.keyboard.press("h");
+  await expect.poll(flights).toBe(4);
+  await over();
+  // The same one again is still in the view, so it is there as soon as its picture is.
+  await page.locator(".start-big").click();
+  expect(await flights()).toBe(5);
+  await expect(page.locator("#world canvas").first()).toHaveCSS("opacity", "1", { timeout: 2000 });
+  await over();
+  // Turning around halfway ends where it was asked to.
+  await page.evaluate(() => {
+    const press = (selector: string) => document.querySelector<HTMLElement>(selector)!.click();
+    press(".stamp-nav button");
+    press(".start-big");
+    press(".stamp-nav button");
+  });
+  await page.waitForTimeout(600);
+  await expect(page.locator("#start-page")).toBeVisible();
+  await expect(page.locator("#start-page")).toHaveCSS("pointer-events", "auto");
+  await over();
+  const flown = await flights();
+  // With motion turned off nothing flies.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.locator(".start-big").click();
+  await expect(page.locator("#start-page")).toBeHidden();
+  expect(await flights()).toBe(flown);
+  expect(errors).toEqual([]);
 });

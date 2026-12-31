@@ -6,8 +6,8 @@ The library grids show thousands of tiles; full 512px previews (~150 KB each)
 saturate the browser's connections and delay the schematic the user just
 clicked. A 128px WebP is a few KB.
 
-Both show the build from the side its front door is on, cut close around it, so a house fills its tile and
-shows its face. <n> is which of the four previews that is.
+Both are the first preview, the one of the front (picture_angle.py), cut close around the build so that it fills its tile. <n> is
+the side that is the front, in quarter turns from the south: the 3D view opens looking at it.
 
   node scripts/python.mjs tools/make_thumbs.py            # every stamp, only missing/stale
   node scripts/python.mjs tools/make_thumbs.py --force    # rebuild all
@@ -15,48 +15,23 @@ shows its face. <n> is which of the four previews that is.
 from __future__ import annotations
 
 import argparse
-import math
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 from PIL import Image, ImageChops
 
-from schem_io import generated, generated_dir, load_schem, parse_state
+from picture_angle import VIEWS, front_side
+from schem_io import generated, generated_dir, load_schem
 
 THUMB_SIZE = 128
 THUMB_NAME = "thumb.webp"
 COVER_SIZE = 384
 DEFAULT_LIBRARY = Path(__file__).resolve().parent.parent / "library"
 
-# Where each preview looks from, as x and z (render_ingame_preview.camera_preset).
-VIEWS = ((1.15, 1.05), (-1.0, 0.55), (0.35, -1.12), (1.05, -0.62))
 # Empty room kept around the build, as a share of the picture.
 MARGIN = 0.05
 # The least of a preview a picture shows, so that a tiny build is not blown up into a blur.
 CLOSEST = 0.55
-
-
-def front_view(schem: Path) -> int:
-    """The preview that shows the front door: the door nearest the outside. The first one when there is none."""
-    width, _, length, blocks, states = load_schem(schem)
-    doors = {}
-    for number, state in states.items():
-        base, props = parse_state(state)
-        if base.endswith("_door") and props.get("half") == "lower":
-            doors[number] = props.get("facing", "north")
-    best, facing = 0.0, None
-    if doors:
-        for i, number in enumerate(blocks):
-            if number not in doors:
-                continue
-            x, z = (i % width + 0.5) * 2 / width - 1, (i // width % length + 0.5) * 2 / length - 1
-            # A door stands across the way it faces, so it opens outward on that line, on the side it is on.
-            out = (x, 0.0) if doors[number] in ("east", "west") else (0.0, z)
-            if abs(out[0] + out[1]) > best:
-                best, facing = abs(out[0] + out[1]), out
-    if facing is None:
-        return 0
-    return max(range(len(VIEWS)), key=lambda n: (facing[0] * VIEWS[n][0] + facing[1] * VIEWS[n][1]) / math.hypot(*VIEWS[n]))
 
 
 def close_up(im: Image.Image) -> Image.Image:
@@ -72,15 +47,17 @@ def close_up(im: Image.Image) -> Image.Image:
 
 
 def cover_of(stamp_dir: Path) -> int | None:
-    """Which preview a stamp's cover shows, or None when it has no cover."""
-    for view in range(len(VIEWS)):
-        if generated(stamp_dir, f"cover_{view}.webp").is_file():
-            return view
+    """Which side a stamp's cover shows, in quarter turns from the south, or None when it has no cover."""
+    for side in range(VIEWS):
+        if generated(stamp_dir, f"cover_{side}.webp").is_file():
+            return side
     return None
 
 
-def write_thumb(stamp_dir: Path, force: bool = False) -> bool:
-    """Create/refresh the stamp's thumb.webp and cover from its previews. Returns True if written."""
+def write_thumb(stamp_dir: Path, force: bool = False, side: int | None = None) -> bool:
+    """Create/refresh the stamp's thumb.webp and cover from its first preview. Returns True if written.
+
+    `side` is the front in degrees, for a caller that has it at hand."""
     first = generated(stamp_dir, "preview_0.png")
     dst = generated(stamp_dir, THUMB_NAME)
     if not first.is_file():
@@ -88,16 +65,16 @@ def write_thumb(stamp_dir: Path, force: bool = False) -> bool:
     old = cover_of(stamp_dir)
     if not force and old is not None and dst.is_file() and dst.stat().st_mtime >= first.stat().st_mtime:
         return False
-    schem = stamp_dir / "schematic.schem"
-    view = front_view(schem) if schem.is_file() else 0
-    if not generated(stamp_dir, f"preview_{view}.png").is_file():
-        view = 0
-    with Image.open(generated(stamp_dir, f"preview_{view}.png")) as im:
+    with Image.open(first) as im:
         near = close_up(im.convert("RGB"))
-    for left_over in range(len(VIEWS)):
-        if left_over != view:
-            generated(stamp_dir, f"cover_{left_over}.webp").unlink(missing_ok=True)
-    near.resize((COVER_SIZE, COVER_SIZE), Image.LANCZOS).save(generated(stamp_dir, f"cover_{view}.webp"), "WEBP", quality=84, method=4)
+    if side is None:
+        width, _, length, cells, palette = load_schem(stamp_dir / "schematic.schem")
+        side = front_side(width, length, cells, palette)
+    front = side // 90
+    for other in range(VIEWS):
+        if other != front:
+            generated(stamp_dir, f"cover_{other}.webp").unlink(missing_ok=True)
+    near.resize((COVER_SIZE, COVER_SIZE), Image.LANCZOS).save(generated(stamp_dir, f"cover_{front}.webp"), "WEBP", quality=84, method=4)
     near.resize((THUMB_SIZE, THUMB_SIZE), Image.LANCZOS).save(dst, "WEBP", quality=80, method=4)
     return True
 

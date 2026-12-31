@@ -62,7 +62,7 @@ does not update them. `npm run stamp -- doctor` says when a build is due. If an 
 
 ## Viewer
 
-With no stamp open, the start page fills the view: the last stamps you had open, your favorites, photos from the game, what is new, and **Surprise me**, which opens any build. The house button (or `H`) goes back to it.
+With no stamp open, the start page fills the view: the last stamps you had open, your favorites, photos from the game, what is new, and **Surprise me**, which opens any build. The house button (or `H`) goes back to it. A build opens facing its front, the way its picture shows it, and **Reset** (`R`) brings that view back.
 
 On a phone the build has the top of the screen and one panel the bottom: tabs along the edge pick the stamps, the open build's lists, or the view alone, and **More** gives the panel the whole screen. Turn the build with one finger, zoom and slide with two.
 

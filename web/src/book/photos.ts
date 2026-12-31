@@ -18,12 +18,11 @@ type PhotoStatus = { ready?: boolean; state?: string; done?: number; total?: num
 
 /**
  * A stamp's pictures: its photos with the first drawn one after them, or the drawn ones when it has no photos.
- * `front` is the drawn one that shows the front door; it comes first, and has a cover cut close around the build.
+ * `front` is the side that is the front, in quarter turns from the south; the cover, cut close around the build, is named for it.
  */
 export function picturesOf(base: string, drawn: number, photos?: PhotoInfo, front?: number): Pick<Stamp, "previews" | "thumb" | "cover"> {
   if (!photos) {
-    const order = Array.from({ length: drawn }, (_, i) => ((front ?? 0) + i) % drawn);
-    const previews = order.map((i) => `${base}/preview_${i}.png`);
+    const previews = Array.from({ length: drawn }, (_, i) => `${base}/preview_${i}.png`);
     return { previews, thumb: `${base}/thumb.webp`, ...(front === undefined ? {} : { cover: `${base}/cover_${front}.webp` }) };
   }
   const [count, taken] = photos;

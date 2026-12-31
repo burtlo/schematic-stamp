@@ -4,6 +4,7 @@
  */
 import * as THREE from "three";
 import type { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { USUAL_LOOK, type Look } from "./pictureAngle";
 import { stepBack, tiltWithin } from "./stage";
 import { icon, type IconName } from "../icons/icons";
 
@@ -15,8 +16,10 @@ const ZOOM_SCALE: [number, number, number, number] = [0.55, 0.8, 1.15, 1.65];
 export type CameraAction = "left" | "right" | "up" | "down" | "in" | "out" | "recenter";
 
 export type CameraHandle = {
-  /** Frame a model: move the camera to the default view of it. */
-  setFit: (center: THREE.Vector3, extent: number) => void;
+  /** Frame a model: move the camera to its own view, or to `look`. */
+  setFit: (center: THREE.Vector3, extent: number, look?: Look) => void;
+  /** Where the view of this model starts, and Recenter brings it back to. */
+  setHome: (look: Look) => void;
   /**
    * Swap the model without moving the camera, so the stage stays put between stamps.
    * Zoom steps and Recenter follow the new model's size.
@@ -78,6 +81,7 @@ export function mountCameraToolbar(
   let subjectRadius = 18;
   /** The usual distance to a build, farther back in a tall, narrow view so its sides fit. */
   const fitRadius = () => subjectRadius * stepBack(camera.aspect, camera.fov);
+  let home = USUAL_LOOK;
   let fitTarget = new THREE.Vector3(0, 2, 0);
   let focus: THREE.Vector3 | null = null;
   let distance = camera.position.distanceTo(controls.target);
@@ -168,8 +172,8 @@ export function mountCameraToolbar(
 
   function recenter(): void {
     // The short way round, however many turns were made.
-    const turns = Math.round((currentSpherical().theta - 0.7) / (2 * Math.PI));
-    tweenTo({ radius: ZOOM_SCALE[2] * fitRadius(), phi: 1.05, theta: 0.7 + turns * 2 * Math.PI }, fitTarget);
+    const turns = Math.round((currentSpherical().theta - home.theta) / (2 * Math.PI));
+    tweenTo({ radius: ZOOM_SCALE[2] * fitRadius(), phi: home.phi, theta: home.theta + turns * 2 * Math.PI }, fitTarget);
   }
 
   /** Make a button that stays pressed work, starting as `on`; returns what flips it. */
@@ -242,13 +246,14 @@ export function mountCameraToolbar(
   }
 
   return {
-    setFit(center, extent) {
+    setHome: (look) => (home = look),
+    setFit(center, extent, look = home) {
       setSubject(center, extent);
       stopMove();
       controls.minDistance = Math.max(1, subjectRadius * 0.25);
       controls.maxDistance = fitRadius() * 6;
       controls.target.copy(fitTarget);
-      const s = new THREE.Spherical(ZOOM_SCALE[2] * fitRadius(), 1.05, 0.7);
+      const s = new THREE.Spherical(ZOOM_SCALE[2] * fitRadius(), look.phi, look.theta);
       applySpherical(s);
     },
     setSubject,
