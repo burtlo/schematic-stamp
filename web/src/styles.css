@@ -2961,3 +2961,7 @@ button.page-over:hover { background: rgba(12, 20, 38, 0.85); }
 :root[data-phone] #floor-picker { bottom: calc(var(--tabs) + 0.6rem); max-width: calc(100vw - 1rem); }
 :root[data-phone]:not([data-pane="view"]) #floor-picker { display: none; }
 :root[data-phone] .floor-row button > span { display: none; }
+
+/* Which book this is, when its folder has a name: a line along the top edge with a tag on it (bookLabel.server.ts). */
+#book-label { position: fixed; inset: 0 0 auto; z-index: 400; height: 3px; background: var(--label); pointer-events: none; }
+#book-label b { position: absolute; top: 0; left: 50%; translate: -50%; max-width: 90vw; padding: 0 0.6rem 1px; overflow: hidden; border-radius: 0 0 6px 6px; background: var(--label); color: #14110a; font: 700 10px/12px system-ui, sans-serif; white-space: nowrap; text-overflow: ellipsis; }

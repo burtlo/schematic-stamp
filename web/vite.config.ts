@@ -3,6 +3,7 @@ import path from "node:path";
 import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
 import { defineConfig, type Plugin } from "vite";
+import { bookLabel, showBookLabel } from "./bookLabel.server";
 import { importStamps } from "./import.server";
 
 const root = path.dirname(fileURLToPath(import.meta.url));
@@ -110,12 +111,16 @@ function announceExports(): Plugin {
   };
 }
 
+const label = bookLabel(repo);
+
 export default defineConfig({
   root,
   publicDir: "public",
   server: {
-    port: 5174,
+    port: label.port ?? 5174,
+    // A port that was chosen is kept or not used at all: on another one, this would be taken for a different book.
+    strictPort: label.port !== null,
     fs: { allow: [root, repo] },
   },
-  plugins: [serveLibrary(), zipLists(), announceExports(), importStamps(repo)],
+  plugins: [showBookLabel(label), serveLibrary(), zipLists(), announceExports(), importStamps(repo)],
 });

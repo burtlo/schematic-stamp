@@ -16,6 +16,7 @@ Copy `stamp.config.example.json` to `stamp.config.json` and set:
 - `minecraftJar`: the client jar the tools read block models, textures and item names from. Your own copy; it is never committed. Without it the newest jar in the usual launcher folders is used.
 - `gameProfile` (optional): the game folder holding `mods/` and `schematics/`. Used to install the mod and read item icons the mod dumps in game.
 - `voiceProfiles` (optional): the game folders that also get every stamp made with **Save as**, with its picture and a spoken name for BuildPrint Voice.
+- `viewer` (optional): what this folder's viewer is called (`name`), the port it always has (`port`) and its `color`. See [Two books side by side](local-viewer.md#two-books-side-by-side).
 - `sources` (optional): paths for sources kept outside `import/`.
 
 `npm run stamp -- doctor` checks all of this, and says when a build is due (after a pull, for example).
