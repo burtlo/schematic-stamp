@@ -3,7 +3,7 @@ import { mountKeepIn, paintKeepButton, type KeepIn } from "./keepIn";
 import { mountRenameTitle } from "./renameTitle";
 import { createStampHistory, mountBackForward } from "./stampHistory";
 import { mountDescription, mountSetupSteps, stepsHtml } from "./stampNotes";
-import { createCategory, describeStamp, mountImport, putInGame, renameStamp, reopenAt, saveSwapped, type KeptLayers } from "./importStamps";
+import { createCategory, describeStamp, hasGame, mountImport, putInGame, renameStamp, reopenAt, saveSwapped, type KeptLayers } from "./importStamps";
 import { ITEM_ICON_DISPLAY, itemSpriteHtml, loadItemAtlas, loadItemSheet, paintItemIcon, reloadItems, type ItemAtlas } from "./itemIcons";
 import { createThumbLoader } from "./thumbLoader";
 import { swapTile } from "./pictureFade";
@@ -253,6 +253,14 @@ export function stackSize(itemId: string): number {
   if (/(_sign|_hanging_sign|_banner)$/.test(id)) return 16;
   if (/^(bucket|ender_pearl|snowball|egg|honey_bottle|armor_stand)$/.test(id)) return 16;
   return 64;
+}
+
+/** What a build takes to carry: each kind of block fills its own slots, and 27 of them fill a shulker box. */
+export function effortText(rows: Pick<ListRow, "id" | "count" | "noItem">[]): string {
+  const slots = rows.reduce((sum, { id, count, noItem }) => sum + (noItem ? 0 : Math.ceil(count / stackSize(id))), 0);
+  if (!slots) return "";
+  const boxes = Math.ceil(slots / 27);
+  return `${slots.toLocaleString("en-US")} ${slots === 1 ? "stack" : "stacks"}${boxes > 1 ? ` · ${boxes.toLocaleString("en-US")} shulker boxes` : ""} to bring`;
 }
 
 /** A count as full slots and what is left; things that don't stack are all left over. */
@@ -1801,12 +1809,13 @@ export function mountStampHud(
   });
   /** Kept to draw again once the block pictures arrive. */
   let designInfo: DesignInfo | null = null;
-  const title = mountRenameTitle(root.querySelector("#hud-materials-title")!, root.querySelector(".hud-materials-head .head-actions")!, async (id, name) => {
+  async function rename(id: string, name: string): Promise<void> {
     const stamp = byId.get(id);
     if (!stamp) return;
     stamp.name = await renameStamp(stamp.category, id, name);
     showNewNames();
-  });
+  }
+  const title = mountRenameTitle(root.querySelector("#hud-materials-title")!, root.querySelector(".hud-materials-head .head-actions")!, rename);
   const showDescription = mountDescription(root.querySelector("#hud-description")!, root.querySelector("#hud-describe")!, (id, text) => describe(id, "description", text));
   const steps = mountSetupSteps(root.querySelector("#hud-settings-list")!, selectedStamp, (id, setup) => describe(id, "setup", setup), () => {
     const stamp = selectedStamp();
@@ -1868,7 +1877,7 @@ export function mountStampHud(
   let recipes: Recipes | null = null;
 
   keepIn = mountKeepIn({
-    button: () => document.querySelector<HTMLButtonElement>(".book-actions [data-keep-open]") ?? root.querySelector("#hud-keep")!,
+    button: () => document.querySelector<HTMLButtonElement>(".book-view [data-keep-open]") ?? root.querySelector("#hud-keep")!,
     openStamp: () => state.selectedId,
     places: (id) => {
       const pictureFor = (ids: string[]) => {
@@ -1918,9 +1927,31 @@ export function mountStampHud(
     selectedId: () => state.selectedId,
     palettes: (stamp) => (grouped() ? shapes.palettesOf(stamp).length : 1),
     open: (stamp) => {
-      if (!gridStamps.some((item) => item.id === stamp.id)) openCategory(stamp.category);
+      const here = grouped() ? shapeIndex(gridStamps, stamp) >= 0 : gridStamps.some((item) => item.id === stamp.id);
+      // One stop on the way back, not one for the category and one for the stamp.
+      if (!here) Object.assign(state, { tab: stamp.category, search: (searchBox().value = ""), blocks: [] });
       pickStamp(stamp);
     },
+    all: () => catalog.stamps,
+    palettesOf: shapes.palettesOf,
+    blocks: (stamp) => blockList(stamp.materials),
+    effort: effortText,
+    filtering: (id) => state.blocks.includes(id),
+    toggleTag(tag) {
+      const on = state.search.trim().toLowerCase() !== tag.toLowerCase();
+      const count = (tab: string) => shapes.count(filterStamps(catalog.stamps, tab, tag, state.favorites, { members: collectionOf(tab)?.ids }));
+      state.search = searchBox().value = on ? tag : "";
+      if (on) {
+        state.blocks = [];
+        // Alone here: look everywhere.
+        if (state.tab && count(state.tab) < 2) state.tab = "";
+      }
+      render();
+    },
+    rename,
+    describeAs: (id, text) => describe(id, "description", text),
+    putInGame: (stamp) => putInGame(stamp.category, stamp.id),
+    hasGame,
     isStarred: (id) => state.favorites.includes(id),
     toggleStar: (id) => setKept("favorites", id, !state.favorites.includes(id)),
     collectionsOf: (id) => collectionsHolding(collections, id).map((item) => item.name),

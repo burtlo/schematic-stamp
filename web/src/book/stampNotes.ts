@@ -24,10 +24,10 @@ export function withStep(steps: string[], index: number, text: string): string[]
 
 /**
  * The description under the title: one line of it, with a quiet "more" after it when there is more, so it never pushes
- * the lists far down.
+ * the lists far down. With room for more `lines` styles.css shows that many.
  * Without one there is only `add`, a few words on the line above.
  */
-export function mountDescription(row: HTMLElement, add: HTMLButtonElement, save: (id: string, text: string) => Promise<void>): (stamp: Described) => void {
+export function mountDescription(row: HTMLElement, add: HTMLButtonElement, save: (id: string, text: string) => Promise<void>, lines = 1): (stamp: Described) => void {
   row.className = "about-text";
   row.innerHTML = `<p class="about-words type-over" role="button" tabindex="0"></p><button type="button" class="about-more" aria-expanded="false" hidden>more</button>`;
   const text = row.querySelector<HTMLElement>(".about-words")!;
@@ -38,7 +38,7 @@ export function mountDescription(row: HTMLElement, add: HTMLButtonElement, save:
   /** "more" only when there is more. */
   function measure(): void {
     if (row.classList.contains("open") || typing || !row.clientWidth) return;
-    more.hidden = text.scrollWidth <= text.clientWidth + 1 && !text.textContent!.includes("\n");
+    more.hidden = lines > 1 ? text.scrollHeight <= text.clientHeight + 2 : text.scrollWidth <= text.clientWidth + 1 && !text.textContent!.includes("\n");
   }
 
   function open(on: boolean): void {

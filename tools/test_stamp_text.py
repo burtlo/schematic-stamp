@@ -1,4 +1,6 @@
 """Changing what a stamp says from the viewer: python -m unittest discover -s tools -p "test_*.py"."""
+import contextlib
+import io
 import json
 import tempfile
 import unittest
@@ -8,6 +10,25 @@ from unittest import mock
 import add_stamps
 from extract_library import write_stamp_files
 from litematic_to_schem import save_stamp
+
+
+class GameFoldersTests(unittest.TestCase):
+    """Whether the viewer offers to put stamps in the game."""
+
+    def test_ready_only_with_a_schematics_folder(self) -> None:
+        def ready(profiles: list[Path]) -> bool:
+            said = io.StringIO()
+            with mock.patch.object(add_stamps, "voice_profiles", return_value=profiles), \
+                    mock.patch("sys.argv", ["add_stamps.py", "--game"]), contextlib.redirect_stdout(said):
+                self.assertEqual(add_stamps.main(), 0)
+            return json.loads(said.getvalue())["ready"]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            game = Path(tmp)
+            self.assertFalse(ready([]))
+            self.assertFalse(ready([game]))
+            (game / "schematics").mkdir()
+            self.assertTrue(ready([game]))
 
 
 class RenameTests(unittest.TestCase):

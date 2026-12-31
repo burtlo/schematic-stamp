@@ -66,7 +66,7 @@ def new_category(title: str) -> str:
     The catalog gets the category straight away, so the viewer can show it before anything is imported.
     """
     name = re.sub(r"[^a-z0-9]+", "_", title.strip().lower()).strip("_")
-    if not re.fullmatch(r"[a-z0-9]+(?:_[a-z0-9]+)*", name) or len(name) > 40 or name in ("favorites", "category", "info", "swap", "send", "rename", "describe"):
+    if not re.fullmatch(r"[a-z0-9]+(?:_[a-z0-9]+)*", name) or len(name) > 40 or name in ("favorites", "category", "info", "swap", "send", "rename", "describe", "game"):
         raise ValueError("Use letters and numbers for the category name.")
     if name in categories():
         raise ValueError(f"There is already a category called {title.strip()}.")
@@ -330,6 +330,7 @@ def main() -> int:
     parser.add_argument("--swap", action="store_true", help="read a JSON swap request from stdin")
     parser.add_argument("--send", action="store_true", help="read the stamp to put in the game folders from stdin")
     parser.add_argument("--rename", action="store_true", help="read a stamp and its new name from stdin")
+    parser.add_argument("--game", action="store_true", help="tell whether there are game folders to put stamps in")
     parser.add_argument("--describe", action="store_true", help="read a stamp and its new description or setup notes from stdin")
     parser.add_argument("--new-category", metavar="TITLE", help="make an empty category")
     args = parser.parse_args()
@@ -342,6 +343,10 @@ def main() -> int:
         except (ValueError, OSError) as error:
             print(json.dumps({"error": str(error)}), flush=True)
             return 1
+    if args.game:
+        profiles = voice_profiles()
+        print(json.dumps({"ready": bool(profiles) and all((profile / "schematics").is_dir() for profile in profiles)}))
+        return 0
     if args.rename or args.describe:
         try:
             # Someone is waiting at the title, so it does not wait for a long import to end.

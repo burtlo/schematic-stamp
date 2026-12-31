@@ -1746,7 +1746,7 @@ test("add to: one button puts a stamp in Favorites, and lists where else it can 
   await expect(button).toHaveAttribute("title", "In Favorites. Change it (C)");
   await expect(list).toBeHidden();
   await page.locator("#hud-book-open").click();
-  const inBook = page.locator(".book-actions [data-keep-open]");
+  const inBook = page.locator(".book-facing [data-keep-open]");
   await expect(inBook).toHaveClass(/active/);
   await inBook.click();
   // Near the foot of the window it moves up to fit, and still does when it grows; its mark is in the middle of the first row.
@@ -1932,25 +1932,33 @@ test("book: takes photos of the stamps shown, counts along, and shows them as th
 
   // A stamp with photos leads with them and keeps one drawn picture at the end.
   await book.locator(`[data-index][title="${redstone[0].name}"]`).first().click();
-  await expect(book.locator(".book-shot img")).toHaveAttribute("src", /photo_0\.webp\?v=7$/);
-  await expect(book.locator(".book-shots img")).toHaveCount(4);
-  await expect(book.locator(".book-shots img").last()).toHaveAttribute("src", /preview_0\.png$/);
+  await expect(book.locator(".page-shot img")).toHaveAttribute("src", /photo_0\.webp\?v=7$/);
+  await expect(book.locator(".page-dots button")).toHaveCount(4);
+  await book.locator(".page-shot").hover();
+  await book.locator('[data-turn="-1"]').click();
+  await expect(book.locator(".page-shot img")).toHaveAttribute("src", /preview_0\.png$/);
 
   await button.click();
   await expect(button).toHaveText(`Photos 1 of ${redstone.length - 1}`);
   expect(asked[0].ids).toHaveLength(redstone.length - 1);
   expect(asked[0].ids).not.toContain(redstone[0].id);
-  await expect(book.locator("[data-photo]")).toHaveCount(0);
+  const game = page.locator(".game-menu");
+  await book.locator("[data-game]").click();
+  await expect(game.locator("[data-photo]")).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await expect(game).toBeHidden();
   await button.click();
   await expect(button).toHaveText("Stopping…");
   await expect.poll(() => asked[1]).toEqual({ stop: true });
   photographed = true;
   status = { state: "done", ready: true };
-  await expect(book.locator("[data-photo]")).toBeVisible({ timeout: 8000 });
+  await expect(button).toHaveText(/^Take photos/, { timeout: 8000 });
+  await book.locator("[data-game]").click();
+  await expect(game.locator("[data-photo]")).toBeEnabled();
   await reload(page);
   await expect(page.locator("#hud-slice-list .hud-slice").first()).toBeVisible({ timeout: 20_000 });
   await page.keyboard.press("o");
-  await expect(book.locator(".book-shot img")).toHaveAttribute("src", /photo_0\.webp\?v=8$/);
+  await expect(book.locator(".page-shot img")).toHaveAttribute("src", /photo_0\.webp\?v=8$/);
   await expect(button).toBeHidden();
 });
 
@@ -2308,4 +2316,146 @@ test("a house in many palettes is one stamp, and Design switches between them", 
   if (!first.photos) await expect(tile.locator(".card img")).toHaveCSS("filter", /picture-outline-\d/);
   await expect(page.locator("#picture-outlines filter")).toHaveCount(3);
   expect(new Set(await cardShare(".book-tile .cards")).size).toBe(1);
+});
+
+test("book page: palettes keep the picture's angle and mark new blocks; similar builds come and go in place", async ({ page }) => {
+  const errors = watchErrors(page);
+  const byShape = new Map<string, Stamp[]>();
+  for (const stamp of catalog.stamps as Stamp[]) if (stamp.shape) byShape.set(stamp.shape, [...(byShape.get(stamp.shape) ?? []), stamp]);
+  // Drawn pictures only: photos have angles of their own.
+  const house = [...byShape.values()].find((all) => all.length > 7 && all.every((stamp) => !stamp.photos));
+  test.skip(!house, "No build with palettes in the library");
+  const [first, , third] = house!;
+  await openLoaded(page, `/#/${first.category}/${first.id}`);
+  await page.keyboard.press("o");
+  const about = page.locator(".book-facing");
+  const picture = about.locator(".page-shot img");
+  await expect(about.locator("h2")).toHaveText(first.name);
+  await expect(about.locator("[data-palette]")).toHaveCount(house!.length);
+  await expect(about.locator(".page-effort")).toHaveText(/stacks? .*to bring/);
+  await expect(about.locator(".page-block").first()).toBeVisible();
+  await expect(about.locator(".page-block.new")).toHaveCount(0);
+
+  // The pager only shows with the pointer on the picture.
+  await page.mouse.move(5, 5);
+  await expect(about.locator(".page-pager")).toHaveCSS("opacity", "0");
+  await about.locator(".page-shot").hover();
+  await expect(about.locator(".page-pager")).toHaveCSS("opacity", "1");
+  await about.locator('[data-shot="1"]').click();
+  await expect(picture).toHaveAttribute("src", /preview_1\.png$/);
+  await expect(about.locator("[data-palette] img").first()).toHaveAttribute("src", /preview_1\.png$/);
+  await expect(about.locator("[data-palette]").first()).toHaveClass(/outlined/);
+
+  // Another palette: the same angle, the same place in the gallery, and still the book.
+  await about.locator(`[data-palette="${third.id}"]`).click();
+  await expect(about.locator("h2")).toHaveText(third.name);
+  await expect(picture).toHaveAttribute("src", new RegExp(`${third.id}/preview_1\\.png$`));
+  await expect(about.locator('[data-palette][aria-pressed="true"]')).toHaveAttribute("data-palette", third.id);
+  await expect(about.locator(".page-block.new").first()).toBeVisible();
+  await expect(page.locator(".book-tile.focus")).toHaveCount(1);
+
+  // A similar build is another build: the first picture, nothing new, and a way back.
+  const like = about.locator("[data-visit]").first();
+  const name = await like.getAttribute("aria-label");
+  await like.click();
+  await expect(about.locator("h2")).toHaveText(name!);
+  await expect(picture).toHaveAttribute("src", /(preview_0\.png|photo_0\.webp.*)$/);
+  await expect(about.locator(".page-block").first()).toBeVisible();
+  await expect(about.locator(".page-block.new")).toHaveCount(0);
+  await about.locator("[data-back]").click();
+  await expect(about.locator("h2")).toHaveText(third.name);
+  await expect(about.locator("[data-back]")).toBeHidden();
+
+  // Open is the way out, on the palette shown.
+  await about.locator("[data-open]").click();
+  await expect(about).toHaveCount(0);
+  await expect(page.locator("#hud-materials-title")).toHaveText(third.name);
+  expect(errors.filter((text) => !text.startsWith("Failed to load resource"))).toEqual([]);
+});
+
+test("book page: the description, tags, setup notes and blocks open in place, and the game's menu", async ({ page }) => {
+  const errors = watchErrors(page);
+  const kept = { description: Array.from({ length: 12 }, (_, i) => `Line ${i + 1} of what it does.`).join("\n"), author: "Ada", source: "https://example.com/build", setup: ["Fill the hopper.", "Press the button."] };
+  // Tags that several stamps here share, so that one can be looked for.
+  const shared = "test wiring";
+  const stamps = (catalog.stamps as Stamp[]).map((stamp) => (stamp.id === andGate.id ? { ...stamp, tags: [shared, "a", "b", "c", "d"] } : stamp.id === redstone[3].id ? { ...stamp, tags: [shared] } : stamp));
+  await page.route("**/catalog.json", (route) => route.fulfill({ json: { ...catalog, stamps } }));
+  await page.route(`**/${andGate.id}/stamp.json`, (route) => route.fulfill({ json: { id: andGate.id, ...kept } }));
+  await page.route("**/photos", (route) => route.fulfill({ json: { ready: false } }));
+  await page.route("**/import/game", (route) => route.fulfill({ json: { ready: true } }));
+  await page.route("**/import/send", (route) => route.fulfill({ status: 400, json: { error: "Not in a test." } }));
+  await page.route("**/import/describe", (route) => route.fulfill({ json: { value: route.request().postDataJSON().value, summary: "Short." } }));
+  await openLoaded(page, `/#/redstone/${andGate.id}`);
+  await page.keyboard.press("o");
+  const book = page.locator(".book-view");
+  const about = book.locator(".book-facing");
+  await expect(about.locator(".page-credit")).toContainText("By Ada · source · Redstone");
+
+  // Three lines, then all of it, moving the rest down.
+  const words = about.locator(".about-words");
+  const tall = async () => (await words.boundingBox())!.height;
+  await expect(words).toContainText("Line 12");
+  const short = await tall();
+  const more = about.locator(".about-text .about-more");
+  await more.click();
+  await expect(more).toHaveText("less");
+  await expect.poll(tall).toBeGreaterThan(short * 3);
+  await more.click();
+  await expect.poll(tall).toBeLessThan(short + 2);
+
+  // The keys belong to the typing: Enter saves, and none of them moves the gallery or opens the stamp.
+  await words.click({ position: { x: 20, y: 8 } });
+  await expect(words).toHaveAttribute("contenteditable", /.+/);
+  await page.keyboard.press("Control+A");
+  await page.keyboard.type("bcf / Now short.");
+  await page.keyboard.press("Home");
+  await page.keyboard.press("ArrowRight");
+  await about.locator(".type-save").click();
+  await expect(words).toHaveText("bcf / Now short.");
+  await expect(more).toBeHidden();
+  await expect(about.locator("h2")).toHaveText(andGate.name);
+
+  await expect(about.locator(".page-steps")).toBeHidden();
+  await about.locator('[data-more="setup"]').click();
+  await expect(about.locator(".page-steps li")).toHaveText(kept.setup);
+  await expect(about.locator(".page-tag")).toHaveCount(4);
+  await about.locator('[data-more="tags"]').click();
+  await expect(about.locator(".page-tag")).toHaveCount(5);
+
+  // A block narrows the gallery once, and again widens it; the page stays.
+  const block = about.locator(".page-block").first();
+  await block.click();
+  await expect(book.locator(".book-filters .block-chip.on")).toHaveCount(1);
+  await expect(block).toHaveAttribute("aria-pressed", "true");
+  await expect(about.locator("h2")).toHaveText(andGate.name);
+  await block.click();
+  await expect(book.locator(".block-chip.on")).toHaveCount(0);
+  await expect(book.locator(".book-count")).toHaveText(`${redstone.length} stamps`);
+  await about.locator(`[data-tag="${shared}"]`).click();
+  await expect(book.locator(".book-count")).toHaveText("2 stamps");
+  await expect(about.locator(`[data-tag="${shared}"]`)).toHaveAttribute("aria-pressed", "true");
+  await about.locator(`[data-tag="${shared}"]`).click();
+  await expect(book.locator(".book-count")).toHaveText(`${redstone.length} stamps`);
+
+  // Only what this computer can do is in the menu, and it tells how it went.
+  await about.locator("[data-game]").click();
+  const game = page.locator(".game-menu");
+  await expect(game.locator("[data-photo]")).toBeHidden();
+  await game.locator("[data-put]").click();
+  await expect(game.locator(".game-said")).toHaveText("Not in a test.");
+  await page.keyboard.press("Escape");
+  await expect(game).toBeHidden();
+  await expect(book).toBeVisible();
+  expect(errors.filter((text) => !text.startsWith("Failed to load resource"))).toEqual([]);
+});
+
+test("book page: without a game set up there is no Minecraft button", async ({ page }) => {
+  await page.route("**/photos", (route) => route.fulfill({ json: { ready: false } }));
+  await page.route("**/import/game", (route) => route.fulfill({ json: { ready: false } }));
+  await openLoaded(page, `/#/redstone/${andGate.id}`);
+  const asked = page.waitForResponse("**/import/game");
+  await page.keyboard.press("o");
+  await asked;
+  await expect(page.locator(".book-facing [data-keep-open]")).toBeVisible();
+  await expect(page.locator(".book-facing [data-game]")).toBeHidden();
 });

@@ -35,6 +35,8 @@ export type PhotoButton = {
   update: (stamps: Stamp[]) => void;
   /** Photograph these, whether or not they have photos. */
   take: (stamps: Stamp[]) => void;
+  /** Photos can be taken on this computer. */
+  ready: () => boolean;
   /** Photos can be taken here, and none are being taken now. */
   free: () => boolean;
   close: () => void;
@@ -108,6 +110,7 @@ export function mountPhotoButton(button: HTMLButtonElement, onChange: () => void
       draw();
     },
     take,
+    ready: () => Boolean(status.ready),
     free: () => Boolean(status.ready) && !working(),
     close: () => {
       closed = true;

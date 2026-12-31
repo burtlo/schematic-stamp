@@ -118,6 +118,16 @@ export async function describeStamp<T extends string | string[]>(category: strin
   return { value: kept.value as T, summary: String(kept.summary ?? "") };
 }
 
+/** Whether game folders are set to put stamps in. */
+export async function hasGame(): Promise<boolean> {
+  try {
+    const response = await fetch("/import/game");
+    return response.headers.get("Content-Type")?.includes("json") ? Boolean((await response.json()).ready) : false;
+  } catch {
+    return false;
+  }
+}
+
 /** Put a library stamp in the game's schematics folders; returns what to tell. */
 export async function putInGame(category: string, id: string): Promise<string> {
   const { say, added } = await post("/import/send", JSON.stringify({ category, id }), true);

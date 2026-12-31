@@ -58,6 +58,8 @@ class Viewer(SimpleHTTPRequestHandler):
             return self.events()
         if self.path == "/photos":
             return self.reply(*run_tool(["--web"], tool="photos.py"))
+        if self.path == "/import/game":
+            return self.reply(*run_tool(["--game"]))
         if self.path.startswith("/import/info"):
             return self.info()
         return super().do_GET()
