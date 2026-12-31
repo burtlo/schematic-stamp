@@ -484,30 +484,6 @@ class MinecraftAssets:
                     return color
         return None
 
-    def _bed_color(self, base: str) -> str | None:
-        if not base.endswith("_bed"):
-            return None
-        color = base[: -len("_bed")].split(":", 1)[-1]
-        dye_colors = {
-            "white",
-            "orange",
-            "magenta",
-            "light_blue",
-            "yellow",
-            "lime",
-            "pink",
-            "gray",
-            "light_gray",
-            "cyan",
-            "purple",
-            "blue",
-            "brown",
-            "green",
-            "red",
-            "black",
-        }
-        return color if color in dye_colors else "red"
-
     def _special_bake_quads(self, state: str) -> list[dict] | None:
         base, props = parse_state(state)
 
@@ -530,10 +506,6 @@ class MinecraftAssets:
 
         if base in ("minecraft:item_frame", "minecraft:glow_item_frame"):
             return self._item_frame_quads(base, props)
-
-        bed_color = self._bed_color(base)
-        if bed_color is not None:
-            return self._cube_quads((0.0, 0.0, 0.0), (16.0, 9.0, 16.0), f"block/{bed_color}_wool")
 
         # A piston head has a block model of its own; mob heads and skulls do not.
         if base.endswith(("_head", "_skull")) and base != "minecraft:piston_head":

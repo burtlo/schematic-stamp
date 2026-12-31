@@ -118,24 +118,45 @@ function neighborOk(
 /** Clear blocks that hide the faces they share with the same block, as glass and water do in game. */
 const SELF_CULLING = /^minecraft:(water|ice|frosted_ice|slime_block|honey_block|glass|tinted_glass|[a-z_]+_stained_glass)$/;
 
-const DOOR = /_door\[/;
+const OPPOSITE: Record<string, string> = { east: "west", west: "east", up: "down", down: "up", south: "north", north: "south" };
 
-const doorCaps = new WeakMap<BakedState, Quad | null>();
+/** Which way the other half of a door or bed is. */
+function otherHalf(state: string): string | undefined {
+  if (/_door\[/.test(state)) return state.includes("half=upper") ? "down" : "up";
+  if (!/_bed\[/.test(state)) return undefined;
+  const facing = /facing=(\w+)/.exec(state)?.[1] ?? "north";
+  return state.includes("part=head") ? OPPOSITE[facing] : facing;
+}
 
-/** The face that closes a door half where the other half goes. Models leave it out, so a half alone looks hollow. */
-function doorCap(state: string, baked: BakedState): Quad | null {
-  if (!DOOR.test(state)) return null;
-  let cap = doorCaps.get(baked);
+const caps = new WeakMap<BakedState, Quad | null>();
+
+/** The face that closes half a door or bed where the other half goes. Models leave it out, so a half alone looks hollow. */
+function halfCap(state: string, baked: BakedState): Quad | null {
+  let cap = caps.get(baked);
   if (cap === undefined) {
-    const upper = state.includes("half=upper");
-    const end = baked.quads.find((quad) => quad.cull === (upper ? "up" : "down"));
-    // The door's outer end turned over; its corners go the other way round to face outward.
-    cap = end
-      ? { ...end, verts: end.verts.map(([x, y, z]) => [x, 1 - y, z]).reverse(), uvs: [...end.uvs].reverse(), shade: upper ? 0.5 : 1, cull: upper ? "down" : "up" }
-      : null;
-    doorCaps.set(baked, cap);
+    cap = madeCap(baked.quads, otherHalf(state));
+    caps.set(baked, cap);
   }
   return cap;
+}
+
+function madeCap(quads: Quad[], toward: string | undefined): Quad | null {
+  if (!toward) return null;
+  const axis = CULL_DELTA[toward].findIndex((n) => n !== 0);
+  const side = CULL_DELTA[toward][axis] > 0 ? 1 : 0;
+  const lying = (at: number) => quads.filter((quad) => quad.verts.every((v) => Math.abs(v[axis] - at) < 1e-3));
+  if (lying(side).length) return null;
+  const size = ({ verts }: Quad) => [0, 1, 2].reduce((sum, i) => sum + Math.max(...verts.map((v) => v[i])) - Math.min(...verts.map((v) => v[i])), 0);
+  // The outer end turned over, without a bed's legs; its corners go the other way round to face outward.
+  const end = lying(1 - side).sort((a, b) => size(b) - size(a))[0];
+  if (!end) return null;
+  return {
+    ...end,
+    verts: end.verts.map((v) => v.map((n, i) => (i === axis ? 1 - n : n))).reverse(),
+    uvs: [...end.uvs].reverse(),
+    shade: toward === "up" ? 1 : toward === "down" ? 0.5 : end.shade,
+    cull: toward,
+  };
 }
 
 /** How much light a face corner keeps by how many of the cells around it are open (Minecraft's smooth lighting). */
@@ -294,9 +315,9 @@ export function buildSchematicMesh(
         const { positions, uvs, colors, lights, surfaces, tones } = clear ? glass : opaque;
         const given = lightNumbers(state, assets)[0];
         const made = block === "minecraft:water" ? WATER : clear ? GLASS : 0;
-        const cap = hidden && doorCap(state, baked);
-        const capped = cap && hidden(x, y + CULL_DELTA[cap.cull!][1], z);
-        for (const quad of capped ? [...baked.quads, cap] : baked.quads) {
+        const cap = hidden && halfCap(state, baked);
+        const [dx, dy, dz] = cap ? CULL_DELTA[cap.cull!] : [0, 0, 0];
+        for (const quad of cap && hidden(x + dx, y + dy, z + dz) ? [...baked.quads, cap] : baked.quads) {
           if (quad.cull && !neighborOk(quad.cull, x, y, z, width, height, length, stateAt, assets, empty, hidden)) {
             continue;
           }
