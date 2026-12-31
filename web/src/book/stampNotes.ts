@@ -1,7 +1,7 @@
 import { icon } from "../icons/icons";
 import { animateResize } from "../viewer/panelMotion";
 import { oneLine } from "./renameTitle";
-import { settle, startsTyping, typeOver, type Typing } from "./typeOver";
+import { settle, startsTyping, typeOver, type StartedAt, type Typing } from "./typeOver";
 
 /** As many as tools/add_stamps.py takes. */
 const MAX_DESCRIPTION = 5000;
@@ -77,12 +77,12 @@ export function mountDescription(row: HTMLElement, add: HTMLButtonElement, save:
         if (shown.id === id) shown = { ...shown, description: next };
       },
       place: (choice, problem) => row.append(choice, problem),
-      done: (saved) => {
+      done: (saved, here) => {
         typing = null;
         row.classList.remove("typing");
         paint();
         open(wasOpen);
-        settle(row.hidden ? add : text, saved && !row.hidden);
+        if (here) settle(row.hidden ? add : text, saved && !row.hidden);
       },
     });
   }
@@ -127,12 +127,20 @@ export type SetupSteps = {
 export function mountSetupSteps(list: HTMLElement, open: () => Described | null, save: (id: string, steps: string[]) => Promise<void>, redraw: () => void): SetupSteps {
   let typing: Typing | null = null;
   let typingId = "";
+  let saving = false;
+  /** The step clicked while another was being saved: it opens once that is done. */
+  let next: { index: number; at: StartedAt } | null = null;
 
-  function start(text: HTMLElement, at: { x: number; y: number } | null): void {
+  const stepAt = (index: number) => list.querySelector<HTMLElement>(`[data-step="${index}"]`);
+
+  function start(text: HTMLElement, at: StartedAt): void {
     const stamp = open();
-    if (typing || !stamp) return;
-    const steps = stamp.setup ?? [];
     const index = Number(text.dataset.step);
+    if (typing && saving) next = { index, at };
+    if (typing || !stamp) return;
+    next = null;
+    const steps = stamp.setup ?? [];
+    let removed = false;
     const row = text.closest("li")!;
     row.classList.add("typing");
     typingId = stamp.id;
@@ -141,15 +149,38 @@ export function mountSetupSteps(list: HTMLElement, open: () => Described | null,
       label: "Setup note",
       tidy: oneLine,
       problem: tooLong(MAX_STEP),
-      save: (next) => save(stamp.id, withStep(steps, index, next)),
+      save: async (value) => {
+        saving = true;
+        try {
+          await save(stamp.id, withStep(steps, index, value));
+          removed = !value;
+        } catch (error) {
+          next = null;
+          throw error;
+        } finally {
+          saving = false;
+        }
+      },
       place: (choice, problem) => row.append(choice, problem),
-      done: (saved) => {
+      done: (saved, here) => {
         typing = null;
+        const then = next;
+        next = null;
         // Another stamp's list is on its way already.
         if (open()?.id !== stamp.id) return;
+        /** Where a step is now: those after one taken out moved up. */
+        const moved = (step: number) => (removed && step > index ? step - 1 : step);
+        const focused = document.activeElement;
+        const inList = !here && list.contains(focused);
+        const step = focused?.closest<HTMLElement>("[data-step]")?.dataset.step;
         redraw();
-        const now = list.querySelector<HTMLElement>(`[data-step="${index}"]`);
-        settle(now ?? list.querySelector<HTMLElement>("[data-add-step]"), saved && now !== null);
+        const chosen = then && stepAt(moved(then.index));
+        if (chosen) return start(chosen, then.at);
+        const now = stepAt(index);
+        const add = list.querySelector<HTMLElement>("[data-add-step]");
+        if (here) settle(now ?? add, saved && now !== null);
+        // Drawing the list again took the focus with it.
+        else if (inList) ((step === undefined ? null : stepAt(moved(Number(step)))) ?? add)?.focus({ preventScroll: true });
       },
     });
     row.scrollIntoView({ block: "nearest" });
