@@ -97,7 +97,7 @@ class BuildDueTests(unittest.TestCase):
 
 class SourceTests(unittest.TestCase):
     def test_manifest_entries_are_complete(self) -> None:
-        formats = {"schem-folders", "world", "litematic", "legacy-schematic", "structure-nbt", "cubiq", "layout", "voice-pack"}
+        formats = {"schem-folders", "world", "litematic", "legacy-schematic", "structure-nbt", "cubiq", "layout", "voice-pack", "own"}
         ids = set()
         for source in stamp.load_sources():
             self.assertNotIn(source["id"], ids)
