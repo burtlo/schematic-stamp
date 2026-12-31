@@ -64,6 +64,9 @@ def extract_item_model(node: object) -> tuple[str | None, list[tuple[float, floa
             found, nested = extract_item_model(node.get(key))
             if found:
                 return found, nested or tints
+        entries = node.get("entries") or []
+        if entries:  # A compass has no fallback: its first entry points north.
+            return extract_item_model(entries[0])
     if typ.endswith(":composite"):
         models = node.get("models") or []
         if models:
@@ -334,7 +337,8 @@ def render_item_icon(assets: MinecraftAssets, item_id: str, size: int = ICON_SIZ
                 return render_gui_icon(quads, assets, size, rotation)
         if any(key.startswith("layer") for key in resolved["textures"]):
             return render_generated(assets, resolved["textures"], tints, size)
-    return render_gui_icon(assets.bake_quads(item_id), assets, size, rotation)
+    state = "minecraft:shield[facing=south]" if path == "shield" else item_id
+    return render_gui_icon(assets.bake_quads(state), assets, size, rotation)
 
 
 def pack_item_icons(icons: dict[str, Image.Image], cell: int = ICON_SIZE) -> tuple[Image.Image, dict[str, list[int]]]:

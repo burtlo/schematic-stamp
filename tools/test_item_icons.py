@@ -190,6 +190,14 @@ class ItemIconJarTests(unittest.TestCase):
                 self.assertGreater(len(colors), 3)
                 self.assertFalse(colors & missing)
 
+    def test_a_shield_and_a_compass_are_drawn(self) -> None:
+        magenta = missing_texture().getpixel((0, 0))[:3]
+        for item in ("shield", "compass"):
+            with self.subTest(item=item):
+                pixels = list(render_item_icon(self.assets, f"minecraft:{item}").convert("RGBA").getdata())
+                self.assertGreater(sum(1 for pixel in pixels if pixel[3]), 100)
+                self.assertFalse([pixel for pixel in pixels if pixel[3] and pixel[:3] == magenta])
+
     def test_stairs_use_inventory_gui_angle(self) -> None:
         from item_icons import render_item_icon
 

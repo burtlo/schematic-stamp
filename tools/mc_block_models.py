@@ -273,12 +273,14 @@ class MinecraftAssets:
         if hit is not None:
             return hit
         chain: list[dict] = []
+        broken = False
         current = mid
         seen: set[str] = set()
         while current and current not in seen and not current.startswith("builtin/"):
             seen.add(current)
             data = self._read_json(f"models/{current}.json")
             if data is None:
+                broken = True
                 break
             chain.append(data)
             parent = data.get("parent")
@@ -295,7 +297,7 @@ class MinecraftAssets:
                 elements = data["elements"]
             if "ambientocclusion" in data:
                 ao = bool(data["ambientocclusion"])
-        resolved = {"textures": textures, "elements": elements or [], "ao": ao}
+        resolved = {"textures": textures, "elements": elements or [], "ao": ao, "broken": broken}
         self._resolved_models[mid] = resolved
         return resolved
 
@@ -327,16 +329,27 @@ class MinecraftAssets:
             self._baked_states[state] = []
             return []
         name = RENAMED_BLOCKS.get(name, name)
-        blockstate = self._read_json(f"blockstates/{name}.json")
-        applies: list[dict] = []
-        if blockstate is None:
-            applies = [{"model": f"block/{name}", "x": 0, "y": 0, "uvlock": False}]
-        elif "variants" in blockstate:
-            applies = self._match_variants(blockstate["variants"], props)
-        elif "multipart" in blockstate:
-            applies = self._match_multipart(blockstate["multipart"], props)
+        applies = self._applies(name, self._read_json(f"blockstates/{name}.json"), props)
+        if self._pack and any(self.resolve_model(apply["model"])["broken"] for apply in applies):
+            applies = self._applies(name, self._game_blockstate(name), props)
         self._baked_states[state] = applies
         return applies
+
+    def _applies(self, name: str, blockstate: dict | None, props: dict[str, str]) -> list[dict]:
+        if blockstate is None:
+            return [{"model": f"block/{name}", "x": 0, "y": 0, "uvlock": False}]
+        if "variants" in blockstate:
+            return self._match_variants(blockstate["variants"], props)
+        if "multipart" in blockstate:
+            return self._match_multipart(blockstate["multipart"], props)
+        return []
+
+    def _game_blockstate(self, name: str) -> dict | None:
+        """The game's own, for a pack made for an older version whose models build on one the game no longer has."""
+        try:
+            return json.loads(self._zip.read(f"assets/minecraft/blockstates/{name}.json"))
+        except KeyError:
+            return None
 
     def _match_variants(self, variants: dict, props: dict[str, str]) -> list[dict]:
         best_key = None
@@ -527,6 +540,9 @@ class MinecraftAssets:
 
         if base.endswith("_shulker_box") or base == "minecraft:shulker_box":
             return self._shulker_quads(base)
+
+        if base == "minecraft:shield":
+            return self._shield_quads(props.get("facing", "north"))
 
         if base in ("minecraft:item_frame", "minecraft:glow_item_frame"):
             return self._item_frame_quads(base, props)
@@ -723,6 +739,27 @@ class MinecraftAssets:
             (latch_x[1], 11.0, 1.0),
             {side: (latch, flipped) for side in ("north", "east", "west", "up", "down")},
         )
+        return quads
+
+    def _shield_quads(self, facing: str) -> list[dict]:
+        """The game draws a shield in code: a plate of 12 by 22 pixels, here in two halves to keep its texture sharp."""
+        sheet = "entity/shield/shield_base_nopattern"
+        quads: list[dict] = []
+        for top, y in ((1, 8.0), (12, -3.0)):
+            regions = {
+                "north": (1, top, 12, 11),
+                "south": (14, top, 12, 11),
+                "east": (0, top, 1, 11),
+                "west": (13, top, 1, 11),
+                **({"up": (1, 0, 12, 1)} if top == 1 else {"down": (13, 0, 12, 1)}),
+            }
+            plate = {
+                "from": [2.0, y, 7.0],
+                "to": [14.0, y + 11.0, 8.0],
+                "faces": {side: {"texture": f"#{side}", "uv": [0.0, 0.0, 16.0, 16.0]} for side in regions},
+            }
+            textures = {side: f"{sheet}@{','.join(map(str, region))}" for side, region in regions.items()}
+            quads += self._element_quads(plate, textures, 0, 180 if facing == "south" else 0, False)
         return quads
 
     def _item_frame_quads(self, base: str, props: dict[str, str]) -> list[dict]:
