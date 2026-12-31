@@ -48,7 +48,7 @@ These rewrite their stamps. Run them after changing a generator, not routinely.
 | Step | Script | Writes | Redoes |
 |---|---|---|---|
 | previews | `render_ingame_preview.py --library --only-stale` | `build/library/.../preview_0..3.png` (four views, in-game look) | stamps whose schematic is newer than its previews |
-| thumbnails | `make_thumbs.py` | `build/library/.../thumb.webp` (128 px) | thumbnails older than their preview |
+| thumbnails | `make_thumbs.py` | `build/library/.../thumb.webp` (128 px) and `cover_<n>.webp` (384 px): preview `<n>`, the one that shows the front door, cut close around the build | pictures older than their preview |
 | catalog | `shopping_list.py --all` | `web/public/catalog.json`, `guides/`, and `materials.json` for stamps that have none | stamps whose files changed (`stamp_cache.py`) |
 | web assets | `export_web_assets.py` | `web/public/mc-assets/` (block atlas with smaller copies for distance, one file of models and light per block, item icons) | everything (fast) |
 

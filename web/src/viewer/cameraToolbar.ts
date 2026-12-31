@@ -4,13 +4,12 @@
  */
 import * as THREE from "three";
 import type { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { stepBack, tiltWithin } from "./stage";
 import { icon, type IconName } from "../icons/icons";
 
 const TWEEN_MS = 350;
 /** How much faster than the zoom the focus closes in on the middle: at twice as close, 1/16 of the way is left. */
 const CENTERING = 4;
-const PHI_MIN = 0.01;
-const PHI_MAX = Math.PI - 0.01;
 const ZOOM_SCALE: [number, number, number, number] = [0.55, 0.8, 1.15, 1.65];
 
 export type CameraAction = "left" | "right" | "up" | "down" | "in" | "out" | "recenter";
@@ -24,6 +23,8 @@ export type CameraHandle = {
    */
   setSubject: (center: THREE.Vector3, extent: number) => void;
   recenter: () => void;
+  /** The view has another shape: stand as far back as that needs, keeping the zoom. */
+  refit: () => void;
   /** While set, zooming in also brings this point to the middle of the view. Null zooms on the middle as it is. */
   setFocus: (point: THREE.Vector3 | null) => void;
   /** Run a toolbar camera move, as its button or hotkey would. */
@@ -69,8 +70,14 @@ export function mountCameraToolbar(
   controls: OrbitControls,
   options: CameraToolbarOptions = {},
 ): CameraHandle {
-  let tweening = false;
-  let fitRadius = 18;
+  /** Which camera move is running; 0 is none. A new one takes over from it. */
+  let tweening = 0;
+  let moves = 0;
+  /** Where the running move ends, so pressing a button twice goes twice as far. */
+  let heading: SphericalState | null = null;
+  let subjectRadius = 18;
+  /** The usual distance to a build, farther back in a tall, narrow view so its sides fit. */
+  const fitRadius = () => subjectRadius * stepBack(camera.aspect, camera.fov);
   let fitTarget = new THREE.Vector3(0, 2, 0);
   let focus: THREE.Vector3 | null = null;
   let distance = camera.position.distanceTo(controls.target);
@@ -96,27 +103,36 @@ export function mountCameraToolbar(
   }
 
   function tweenTo(end: SphericalState, target: THREE.Vector3 | null = null): void {
-    if (tweening) return;
     const start = currentSpherical();
     const from = controls.target.clone();
     const to = target?.clone() ?? null;
-    tweening = true;
+    const move = (tweening = ++moves);
+    heading = end;
     const started = performance.now();
     const tick = () => {
+      if (tweening !== move) return;
       const t = Math.min((performance.now() - started) / TWEEN_MS, 1);
       const eased = easeOutBack(t);
       if (to) controls.target.lerpVectors(from, to, THREE.MathUtils.smoothstep(t, 0, 1));
       const s = new THREE.Spherical(
         THREE.MathUtils.lerp(start.radius, end.radius, eased),
-        THREE.MathUtils.lerp(start.phi, end.phi, eased),
+        // The move goes a little past its end and settles back, which must not tip it over the top.
+        tiltWithin(THREE.MathUtils.lerp(start.phi, end.phi, eased), controls.maxPolarAngle),
         THREE.MathUtils.lerp(start.theta, end.theta, eased),
       );
       applySpherical(s);
       if (t < 1) requestAnimationFrame(tick);
-      else tweening = false;
+      else stopMove();
     };
     requestAnimationFrame(tick);
   }
+
+  function stopMove(): void {
+    tweening = 0;
+    heading = null;
+  }
+  // A drag or the wheel takes over from a move still running.
+  controls.addEventListener("start", stopMove);
 
   /** Slide the view part of the way to the focus, without turning it or changing the distance. */
   function towardFocus(part: number): void {
@@ -137,7 +153,7 @@ export function mountCameraToolbar(
   }, { passive: true });
 
   function zoomLevel(radius: number): number {
-    const scaled = ZOOM_SCALE.map((m) => m * fitRadius);
+    const scaled = ZOOM_SCALE.map((m) => m * fitRadius());
     let best = 2;
     let bestDist = Infinity;
     scaled.forEach((value, index) => {
@@ -151,8 +167,9 @@ export function mountCameraToolbar(
   }
 
   function recenter(): void {
-    controls.target.copy(fitTarget);
-    tweenTo({ radius: ZOOM_SCALE[2] * fitRadius, phi: 1.05, theta: 0.7 });
+    // The short way round, however many turns were made.
+    const turns = Math.round((currentSpherical().theta - 0.7) / (2 * Math.PI));
+    tweenTo({ radius: ZOOM_SCALE[2] * fitRadius(), phi: 1.05, theta: 0.7 + turns * 2 * Math.PI }, fitTarget);
   }
 
   /** Make a button that stays pressed work, starting as `on`; returns what flips it. */
@@ -180,44 +197,63 @@ export function mountCameraToolbar(
   });
 
   function act(action: CameraAction): void {
-    const s = currentSpherical();
+    const s = heading ?? currentSpherical();
     const deg = (n: number) => (n * Math.PI) / 180;
     if (action === "left") tweenTo({ radius: s.radius, phi: s.phi, theta: s.theta - deg(45) });
     if (action === "right") tweenTo({ radius: s.radius, phi: s.phi, theta: s.theta + deg(45) });
-    if (action === "up") tweenTo({ radius: s.radius, phi: Math.max(PHI_MIN, s.phi - deg(30)), theta: s.theta });
-    if (action === "down") tweenTo({ radius: s.radius, phi: Math.min(PHI_MAX, s.phi + deg(30)), theta: s.theta });
+    if (action === "up") tweenTo({ radius: s.radius, phi: tiltWithin(s.phi - deg(30), controls.maxPolarAngle), theta: s.theta });
+    if (action === "down") tweenTo({ radius: s.radius, phi: tiltWithin(s.phi + deg(30), controls.maxPolarAngle), theta: s.theta });
     if (action === "in") {
       const next = Math.max(0, zoomLevel(s.radius) - 1);
       // Already closer than the nearest step: stay there rather than back off.
-      tweenTo({ radius: Math.min(s.radius, ZOOM_SCALE[next] * fitRadius), phi: s.phi, theta: s.theta }, focus);
+      tweenTo({ radius: Math.min(s.radius, ZOOM_SCALE[next] * fitRadius()), phi: s.phi, theta: s.theta }, focus);
     }
     if (action === "out") {
       const next = Math.min(3, zoomLevel(s.radius) + 1);
-      tweenTo({ radius: ZOOM_SCALE[next] * fitRadius, phi: s.phi, theta: s.theta });
+      tweenTo({ radius: ZOOM_SCALE[next] * fitRadius(), phi: s.phi, theta: s.theta });
     }
     if (action === "recenter") recenter();
+  }
+
+  let stoodBack = stepBack(camera.aspect, camera.fov);
+  function refit(): void {
+    const needs = stepBack(camera.aspect, camera.fov);
+    if (needs === stoodBack) return;
+    const s = currentSpherical();
+    s.radius *= needs / stoodBack;
+    stoodBack = needs;
+    stopMove();
+    controls.maxDistance = Math.max(fitRadius() * 6, s.radius);
+    applySpherical(s);
   }
 
   /** Remember the model's framing and set zoom limits that never pull the current view. */
   function setSubject(center: THREE.Vector3, extent: number): void {
     fitTarget = center.clone();
-    fitRadius = Math.max(4, extent * 1.15);
+    subjectRadius = Math.max(4, extent * 1.15);
     const distance = camera.position.distanceTo(controls.target);
-    controls.minDistance = Math.min(Math.max(1, fitRadius * 0.25), distance);
-    controls.maxDistance = Math.max(fitRadius * 6, distance);
+    controls.minDistance = Math.min(Math.max(1, subjectRadius * 0.25), distance);
+    controls.maxDistance = Math.max(fitRadius() * 6, distance);
+    // Standing inside the new build, there would be nothing to see: step out of it, looking the same way.
+    if (camera.position.distanceTo(center) < extent / 2) {
+      const { phi, theta } = currentSpherical();
+      tweenTo({ radius: ZOOM_SCALE[2] * fitRadius(), phi, theta }, fitTarget);
+    }
   }
 
   return {
     setFit(center, extent) {
       setSubject(center, extent);
-      controls.minDistance = Math.max(1, fitRadius * 0.25);
-      controls.maxDistance = fitRadius * 6;
+      stopMove();
+      controls.minDistance = Math.max(1, subjectRadius * 0.25);
+      controls.maxDistance = fitRadius() * 6;
       controls.target.copy(fitTarget);
-      const s = new THREE.Spherical(ZOOM_SCALE[2] * fitRadius, 1.05, 0.7);
+      const s = new THREE.Spherical(ZOOM_SCALE[2] * fitRadius(), 1.05, 0.7);
       applySpherical(s);
     },
     setSubject,
     recenter,
+    refit,
     setFocus: (point) => (focus = point),
     act,
     toggleRulers,

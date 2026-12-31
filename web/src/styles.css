@@ -199,6 +199,9 @@ input, textarea, .stamp-about {
 @container (min-width: 50px) { .cards.outlined > .card img { filter: url(#picture-outline-1); } }
 @container (min-width: 105px) { .cards.outlined > .card img { filter: url(#picture-outline-2); } }
 @container (min-width: 260px) { .cards.outlined > .card img { filter: url(#picture-outline-3); } }
+/* The same line on pictures that are no card. A filter sees rounded corners, and an edge between two pixels, as part of the build, so both are cut after it. */
+.traced { filter: url(#picture-outline-1); border-radius: 0 !important; clip-path: inset(1.5px round 4px); }
+.hud-cat-thumb.traced { border: 0; }
 .hud-thumb.cards { overflow: visible; border-color: transparent; background: none; }
 .hud-thumb.cards:hover { --card-edge: #dbe6ff; }
 .hud-thumb.cards.selected { --card-edge: var(--gold); box-shadow: none; }
@@ -2567,3 +2570,151 @@ button.page-over:hover { background: rgba(12, 20, 38, 0.85); }
 #steps-bar .step-dots button { min-width: 1.7rem; padding: 0.1rem 0.4rem; font-size: 0.85rem; }
 #steps-bar .step-dots .auto { border-style: dashed; }
 #steps-bar .step-dots [aria-current] { background: var(--gold); border-color: var(--gold); color: rgb(var(--panel-rgb)); font-weight: 700; }
+
+/* Start page: fills the view while no stamp is open (book/startPage.ts). */
+#start-page {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  overflow-y: auto;
+  padding: 1.25rem 2rem 2rem calc(var(--left-width) + 2.75rem);
+  background: var(--bg);
+}
+#start-page[hidden] { display: none; }
+:root[data-start] :is(#camera-root, #steps-bar, .hud-col-right, #hud-palettes) { display: none; }
+#start-page > * { max-width: 78rem; margin-inline: auto; }
+.start-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 1.1rem; }
+.start-head h1 { margin: 0; font-size: 1.7rem; line-height: 1.2; color: var(--gold); }
+.start-head p { margin: 0.1rem 0 0; color: var(--muted); }
+.start-surprise, .start-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex: none;
+  padding: 0.55rem 1rem;
+  border: 1px solid var(--gold);
+  border-radius: 9px;
+  background: rgba(var(--accent-rgb), 0.16);
+  color: var(--gold);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, transform 0.12s ease;
+}
+:is(.start-surprise, .start-open):hover { background: rgba(var(--accent-rgb), 0.28); }
+:is(.start-surprise, .start-open):active { transform: scale(0.97); }
+.start-hero { display: flex; align-items: center; gap: 1.5rem; margin-bottom: 1.5rem; padding: 1rem; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); }
+.start-beside { min-width: 0; }
+.start-beside h2 { margin: 0; font-size: 0.85rem; font-weight: 600; color: var(--muted); }
+.start-beside p { margin: 0.2rem 0 0.9rem; color: var(--muted); }
+.start-beside .start-hero-name { margin: 0.3rem 0 0; color: var(--text); font-size: 1.5rem; font-weight: 700; line-height: 1.2; overflow-wrap: anywhere; }
+.start-row { margin-bottom: 1.4rem; }
+.start-row h2 { display: flex; align-items: baseline; justify-content: space-between; margin: 0 0 0.55rem; font-size: 1rem; }
+.start-row h2 .link { font-size: 0.85rem; }
+/* One line of cards: those that do not fit fall on a second line, which has no height. */
+.start-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); grid-template-rows: auto; grid-auto-rows: 0; column-gap: 0.8rem; overflow: hidden; margin: -4px; padding: 4px; }
+.start-card { display: flex; flex-direction: column; min-width: 0; padding: 0; border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; overflow: hidden; }
+.start-card .start-pic { flex: none; border: 1px solid var(--line); border-radius: 10px; background: var(--thumb-bg); transition: border-color 0.15s ease; }
+.start-pic img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; }
+.start-pic:has(.traced) { background: rgb(120, 166, 255); }
+.start-pic .traced { filter: url(#picture-outline-2); clip-path: inset(3px); }
+.start-big .traced { filter: url(#picture-outline-3); clip-path: inset(4px); }
+.start-card:hover .start-pic { border-color: var(--gold); }
+.start-card:focus-visible { outline: none; }
+.start-card:focus-visible .start-pic { border-color: var(--gold); box-shadow: 0 0 0 2px var(--gold); }
+.start-card span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.start-name { margin-top: 0.35rem; font-size: 0.85rem; font-weight: 600; }
+.start-from { color: var(--muted); font-size: 0.75rem; }
+.start-big { flex: none; width: clamp(9rem, 26vh, 17rem); }
+.start-big span:not(.start-pic) { display: none; }
+
+/* Phone size: the build on top, one panel at a time below, picked with tabs (viewer/phoneLayout.ts). */
+#phone-tabs { display: none; }
+:root[data-phone] {
+  --tabs: calc(3.4rem + env(safe-area-inset-bottom, 0px));
+  --pane: 0px;
+  --hud-btn: 2.4rem;
+}
+:root[data-phone]:is([data-pane="stamps"], [data-pane="build"]) { --pane: calc((100dvh - var(--tabs)) * 0.56); }
+:root[data-phone]:is([data-start][data-pane="stamps"], [data-tall]:is([data-pane="stamps"], [data-pane="build"])) { --pane: calc(100dvh - var(--tabs)); }
+:root[data-phone] #world { inset: 0 0 auto; height: calc(100dvh - var(--tabs) - var(--pane)); }
+:root[data-phone] #world canvas { touch-action: none; }
+:root[data-phone] #phone-tabs {
+  position: fixed;
+  z-index: 6;
+  inset: auto 0 0;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  height: var(--tabs);
+  padding: 0.25rem 0.5rem env(safe-area-inset-bottom, 0px);
+  gap: 0.25rem;
+  border-top: 1px solid var(--line);
+  background: rgb(var(--panel-rgb));
+}
+#phone-tabs button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.1rem; min-width: 0; padding: 0; border: 0; border-radius: 9px; background: none; color: var(--muted); font: inherit; font-size: 0.75rem; cursor: pointer; }
+#phone-tabs button.active { background: rgba(var(--accent-rgb), 0.16); color: var(--gold); font-weight: 600; }
+#phone-tabs button:disabled { opacity: 0.35; cursor: default; }
+.phone-tall svg { transition: transform 0.2s ease; }
+.phone-tall.down svg { transform: rotate(180deg); }
+/* The two columns are gone: their panels stand in the one at the bottom. */
+:root[data-phone] #hud-root {
+  position: fixed;
+  z-index: 4;
+  inset: auto 0 var(--tabs);
+  display: flex;
+  flex-direction: column;
+  height: var(--pane);
+  overflow-y: auto;
+  background: rgb(var(--panel-rgb));
+  pointer-events: auto;
+}
+:root[data-phone] .hud-col { display: contents; }
+:root[data-phone] .hud-col > :not(.hud-corner) { flex: none; width: 100%; margin: 0; border-width: 1px 0 0; border-radius: 0; box-shadow: none; background: none; }
+:root[data-phone] .hud-col > :is(.hud-library, .hud-materials):not(.collapsed) { height: 100%; min-height: 0; }
+:root[data-phone] .hud-col > :is(.hud-info, .hud-side):not(.collapsed) { max-height: none; }
+:root[data-phone]:not([data-pane="stamps"]) .hud-library,
+:root[data-phone]:not([data-pane="build"]) :is(.hud-materials, .hud-mix, .hud-palettes, .hud-info) { display: none; }
+:root[data-phone] :is(.hud-library, .hud-materials) > .panel-fold { display: none; }
+:root[data-phone] .hud-library .hud-nav { padding-right: calc(var(--hud-btn) + 0.4rem); }
+:root[data-phone] .hud-library .hud-book-open { right: 0.45rem; }
+:root[data-phone] .hud-materials-head .head-actions { margin-right: 0; }
+:root[data-phone] .hud-library-foot { padding-left: 0; }
+:root[data-phone] .hud-library .hud-share-bar { margin-bottom: 0; }
+:root[data-phone] .hud-mix { order: 1; }
+:root[data-phone] .hud-palettes { order: 2; }
+:root[data-phone] .hud-palettes:not(.collapsed) { padding-bottom: 0.5rem; }
+/* Fingers turn, slide and zoom the view, so those buttons go. */
+:root[data-phone] #camera-root { left: 0.5rem; right: 3.4rem; top: calc(0.5rem + env(safe-area-inset-top, 0px)); justify-content: flex-start; container-type: normal; gap: 0.35rem; }
+:root[data-phone] .camera-toolbar { flex-wrap: nowrap; gap: 2px; padding: 3px; }
+:root[data-phone] .camera-toolbar button { min-width: 2.35rem; min-height: 2.35rem; justify-content: center; }
+:root[data-phone] .camera-toolbar button > span,
+:root[data-phone] .camera-toolbar :is([data-cam]:not([data-cam="recenter"]), .toolbar-divider) { display: none; }
+:root[data-phone]:is([data-tall]:not([data-pane="view"])) #camera-root { display: none; }
+:root[data-phone] .hud-corner { position: fixed; z-index: 5; inset: calc(0.5rem + env(safe-area-inset-top, 0px)) 0.5rem auto auto; flex-direction: column; }
+:root[data-phone] .hud-corner button { width: 2.5rem; height: 2.5rem; }
+:root[data-phone] .hud-corner [data-extra="help"],
+:root[data-phone]:is([data-start], [data-tall]):not([data-pane="view"]) .hud-corner { display: none; }
+:root[data-phone] #status { bottom: calc(var(--tabs) + var(--pane) + 0.75rem); max-width: calc(100vw - 1rem); }
+:root[data-phone] #steps-bar { left: 0.5rem; right: 0.5rem; bottom: calc(var(--tabs) + 0.5rem); }
+:root[data-phone]:not([data-pane="view"]) #steps-bar { display: none; }
+:root[data-phone] #start-page { inset: 0 0 var(--tabs); padding: calc(1rem + env(safe-area-inset-top, 0px)) 1rem 1rem; }
+:root[data-phone] .start-head { padding-right: 3rem; }
+:root[data-phone] .start-hero { gap: 1rem; padding: 0.75rem; }
+:root[data-phone] .start-beside .start-hero-name { font-size: 1.15rem; }
+:root[data-phone] .start-big { width: 38%; max-width: 14rem; }
+:root[data-phone] .start-cards { display: flex; overflow-x: auto; margin-right: -1rem; padding-right: 1rem; scroll-snap-type: x proximity; scroll-padding-left: 4px; scrollbar-width: none; }
+:root[data-phone] .start-card:not(.start-big) { flex: 0 0 8rem; scroll-snap-align: start; }
+/* On its side there is no height to share: the panel stands beside the build. */
+@media (max-height: 480px) {
+  :root[data-phone] { --tabs: calc(2.9rem + env(safe-area-inset-bottom, 0px)); --side: 0px; }
+  :root[data-phone]:is([data-pane="stamps"], [data-pane="build"]) { --pane: calc(100dvh - var(--tabs)); --side: 55vw; }
+  :root[data-phone]:is([data-start][data-pane="stamps"], [data-tall]:is([data-pane="stamps"], [data-pane="build"])) { --side: 100vw; }
+  :root[data-phone] #world { right: var(--side); width: auto; height: calc(100dvh - var(--tabs)); }
+  :root[data-phone] #hud-root { left: auto; width: var(--side); }
+  :root[data-phone] #camera-root { right: calc(var(--side) + 0.5rem); flex-wrap: wrap; }
+  :root[data-phone]:not([data-pane="view"]) .hud-corner { display: none; }
+  :root[data-phone] .hud-corner { flex-direction: row; }
+  :root[data-phone] #start-page .start-head { padding-right: 5.8rem; }
+  :root[data-phone] #status { bottom: calc(var(--tabs) + 0.75rem); }
+  #phone-tabs button { flex-direction: row; gap: 0.4rem; }
+}

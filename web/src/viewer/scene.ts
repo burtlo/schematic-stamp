@@ -4,6 +4,7 @@
  */
 import * as THREE from "three";
 import { groundLit } from "./daylight";
+import { GROUND_RADIUS, LIGHT_FROM, stageFor, type Stage } from "./stage";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 
 export type SceneContext = {
@@ -12,7 +13,10 @@ export type SceneContext = {
   renderer: THREE.WebGLRenderer;
   controls: OrbitControls;
   ground: THREE.Mesh;
+  light: THREE.DirectionalLight;
   container: HTMLElement;
+  /** Called once the view has another size. */
+  onResize: () => void;
 };
 
 export function initScene(container: HTMLElement): SceneContext {
@@ -37,44 +41,69 @@ export function initScene(container: HTMLElement): SceneContext {
   controls.minDistance = 2;
   controls.maxDistance = 160;
 
-  addLights(scene);
+  const light = addLights(scene);
   const ground = addGround(scene);
 
-  window.addEventListener("resize", () => {
+  const ctx: SceneContext = { scene, camera, renderer, controls, ground, light, container, onResize: () => {} };
+  // The view changes size with the window, and on a phone with the panel under it.
+  new ResizeObserver(() => {
     const width = container.clientWidth;
     const height = container.clientHeight;
-    camera.aspect = width / Math.max(1, height);
+    if (!width || !height) return;
+    camera.aspect = width / height;
     camera.updateProjectionMatrix();
     renderer.setSize(width, height);
-  });
+    ctx.onResize();
+  }).observe(container);
 
-  return { scene, camera, renderer, controls, ground, container };
+  return ctx;
 }
 
-export function addLights(scene: THREE.Scene): void {
+/** Give a build the ground, shadow and sight it needs, however big it is. */
+export function sizeStage({ camera, ground, light }: SceneContext, center: THREE.Vector3, extent: number): void {
+  const stage = stageFor(extent);
+  ground.scale.setScalar(stage.ground / GROUND_RADIUS);
+  camera.near = stage.near;
+  camera.far = stage.far;
+  camera.updateProjectionMatrix();
+  shineOn(light, center, stage);
+}
+
+/** Aim the light at a point, with a shadow as wide as the stage asks. */
+function shineOn(light: THREE.DirectionalLight, center: THREE.Vector3, { shadow, shadowDepth, shadowPixels }: Stage): void {
+  light.target.position.copy(center);
+  light.position.set(...LIGHT_FROM).setLength(shadow + 1).add(center);
+  light.target.updateMatrixWorld();
+  const { camera, mapSize, map } = light.shadow;
+  camera.left = camera.bottom = -shadow;
+  camera.right = camera.top = shadow;
+  camera.near = 0.5;
+  camera.far = shadowDepth;
+  camera.updateProjectionMatrix();
+  if (mapSize.x === shadowPixels) return;
+  mapSize.set(shadowPixels, shadowPixels);
+  map?.dispose();
+  light.shadow.map = null;
+}
+
+export function addLights(scene: THREE.Scene): THREE.DirectionalLight {
   const hemiLight = new THREE.HemisphereLight(0xffffff, 0x202030, 1.0);
   hemiLight.position.set(0, 4, 0);
   scene.add(hemiLight);
 
   const dirLight = new THREE.DirectionalLight(0xffffff, 1.2);
-  dirLight.position.set(8, 16, 10);
   dirLight.castShadow = true;
-  dirLight.shadow.mapSize.set(2048, 2048);
-  dirLight.shadow.camera.near = 1;
-  dirLight.shadow.camera.far = 80;
-  dirLight.shadow.camera.left = -24;
-  dirLight.shadow.camera.right = 24;
-  dirLight.shadow.camera.top = 24;
-  dirLight.shadow.camera.bottom = -24;
-  scene.add(dirLight);
+  shineOn(dirLight, new THREE.Vector3(), stageFor(0));
+  scene.add(dirLight, dirLight.target);
 
   const fillLight = new THREE.DirectionalLight(0xffffff, 0.35);
   fillLight.position.set(0, -6, 4);
   scene.add(fillLight);
+  return dirLight;
 }
 
 export function addGround(scene: THREE.Scene): THREE.Mesh {
-  const geo = new THREE.CircleGeometry(40, 64);
+  const geo = new THREE.CircleGeometry(GROUND_RADIUS, 96);
   const mat = groundLit(new THREE.MeshStandardMaterial({
     color: 0x1b1f3b,
     metalness: 0.0,
