@@ -1489,6 +1489,7 @@ kbd {
 .hud-materials li:is([data-item], [data-raw], [data-setting]) { cursor: pointer; }
 /* Over the List: the blocks themselves, or what to gather for them. */
 .gather-as { display: inline-flex; margin-right: auto; }
+.floor-scope { margin: 0 0 0.45rem; }
 .gather-as[hidden], .list-head [hidden] { display: none; }
 .gather-as button {
   height: 30px;

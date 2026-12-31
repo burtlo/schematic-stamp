@@ -12,7 +12,7 @@ import { swapTile } from "./pictureFade";
 import { loadRecipes, rawResources, type Recipes } from "./rawResources";
 import { makeCollapsible } from "../viewer/collapsible";
 import { fadeIn, redraw } from "../viewer/contentMotion";
-import { hidePanel, showPanel } from "../viewer/panelMotion";
+import { EASE, hidePanel, reducedMotion, showPanel } from "../viewer/panelMotion";
 import { icon } from "../icons/icons";
 import { titleCaseId, type SettingsRow, type StampBlockNote } from "../schem/blockSettings";
 import { createBlockFilter, type BlockFilter, type BlockRow } from "../viewer/visibility";
@@ -333,7 +333,17 @@ export function sortRows<T extends { count: number; name: string }>(rows: T[], s
 }
 
 export type ListView = "visibility" | "shopping" | "settings" | "design";
-const LIST_VIEWS: ListView[] = ["visibility", "design", "settings", "shopping"];
+/** What is being looked at: the whole build, one floor of a house, or that floor as a plan. */
+export type ViewMode = "whole" | "inside" | "plan";
+
+/** The tabs in each mode, the ones most of use there first. */
+export const TABS: Record<ViewMode, ListView[]> = {
+  whole: ["visibility", "design", "settings", "shopping"],
+  inside: ["design", "visibility", "shopping", "settings"],
+  plan: ["design", "shopping", "visibility", "settings"],
+};
+/** Tabs that can be about one floor. */
+const FLOOR_TABS: ListView[] = ["design", "shopping"];
 
 /** Which kinds of block the 3D view shows, and what to call after changing it. */
 export type BlockVisibility = { filter: BlockFilter; onChange: () => void };
@@ -345,7 +355,12 @@ export type BlockSwapping = {
   /** Mix other blocks into one of the stamp's own, or stop with null. */
   texture: (from: string, texture: Texture | null) => void;
   cells: () => SwappedCells[];
+  /** Whether swaps, textures and the List are for the floor looked at, or for the whole house. */
+  scope: (floorOnly: boolean) => void;
 };
+
+/** What one floor is made of; `key` tells its ticks from another floor's. */
+export type FloorList = { key: string; materials: MaterialRow[]; kinds: BlockRow[] };
 
 /** A shopping-list or settings row under the pointer. */
 export type ListRowHover = { kind: "material"; itemId: string } | { kind: "setting"; label: string };
@@ -396,6 +411,10 @@ export type StampHudHandle = {
   setSettings: (stampId: string, rows: SettingsRow[], blockKinds: BlockRow[]) => void;
   /** Say which of the open stamp's blocks can be swapped, and follow its swaps in the lists. */
   setSwaps: (stampId: string, info: SwapInfo | null, swapped: SwappedRow[]) => void;
+  /** Follow what is looked at: each mode has its own order of tabs, and the tab it was left on. `floor` is the floor's name. */
+  setMode: (mode: ViewMode, floor?: string) => void;
+  /** Show only one floor's blocks in the List, with ticks of its own; null for the whole build. */
+  setFloorList: (list: FloorList | null) => void;
   /** Add blocks only used on the way to a stamp's List. */
   setExtras: (stampId: string, extras: StepItem[]) => void;
   /** Say which of the open stamp's blocks can be textured, and how they are. */
@@ -618,7 +637,7 @@ export function mountStampHud(
   onRowHover: (row: ListRowHover | null) => void = () => {},
   onListView: (view: ListView) => void = () => {},
   { filter, onChange }: BlockVisibility = { filter: createBlockFilter(), onChange: () => {} },
-  swapping: BlockSwapping = { pick: () => {}, held: () => {}, texture: () => {}, cells: () => [] },
+  swapping: BlockSwapping = { pick: () => {}, held: () => {}, texture: () => {}, cells: () => [], scope: () => {} },
   saving: SaveAsOptions = { onSave: async () => {}, onUndo: () => {} },
   /** Puts a picture of a block in place of its icon in the lists. */
   pictured: (id: string, icon: string) => string = (_, icon) => icon,
@@ -631,6 +650,13 @@ export function mountStampHud(
   let infoHtml = "";
   let infoSubject = "";
   let listView: ListView = "visibility";
+  let mode: ViewMode = "whole";
+  /** The tab each mode was left on. */
+  const leftOn: Partial<Record<ViewMode, ListView>> = {};
+  /** The floor looked at, by name. */
+  let floorName = "";
+  let floorOnly = true;
+  let floorList: FloorList | null = null;
   let hiddenLayers = 0;
   /** The top-level search, put back when returning from a category. */
   let homeSearch = "";
@@ -639,6 +665,11 @@ export function mountStampHud(
   /** Rows ticked off as gathered or set, by stamp id: "m:<item id>", "r:<item id>" for raw resources, and "s:<setting>". */
   const gathered = readMap<string[]>(GATHERED_KEY);
   const buildsOf = (stamp: Stamp) => Math.max(1, Math.min(99, Math.floor(builds[stamp.id] || 1)));
+  /** Rows of the List for the open stamp: all of it, or one floor. */
+  const toGather = (stamp: Stamp): ListRow[] =>
+    floorList && stamp.id === shownId ? blockList(floorList.materials, floorList.kinds).filter((row) => row.id !== "minecraft:piston_head") : gatherRows(stamp);
+  /** The key of a tick in the List. */
+  const tick = (kind: "m" | "r", id: string) => `${floorList ? `f${floorList.key}|` : ""}${kind}:${id}`;
   const isDone = (stamp: Stamp, key: string) => (gathered[stamp.id] ?? []).includes(key);
   const state: HudState = {
     tab: "",
@@ -1135,7 +1166,7 @@ export function mountStampHud(
     const materialRow = (row: ListRow) => {
       const iconHtml = listIconHtml(row.id);
       const hover = row.id === hoveredItemId ? " hovered" : "";
-      const done = isDone(stamp, `m:${row.id}`) ? " done" : "";
+      const done = isDone(stamp, tick("m", row.id)) ? " done" : "";
       const count = row.count * copies;
       const size = row.noItem ? 1 : stackSize(row.id);
       const stacks = stackText(count, size);
@@ -1146,8 +1177,8 @@ export function mountStampHud(
     };
     const raw = rawOf(stamp);
     const rows = raw
-      ? sortRows(raw.rows, listSort, (row) => isDone(stamp, `r:${row.id}`)).map((row) => rawRowHtml(stamp, row))
-      : sortRows(gatherRows(stamp), listSort, (row) => isDone(stamp, `m:${row.id}`)).map(materialRow);
+      ? sortRows(raw.rows, listSort, (row) => isDone(stamp, tick("r", row.id))).map((row) => rawRowHtml(stamp, row))
+      : sortRows(toGather(stamp), listSort, (row) => isDone(stamp, tick("m", row.id))).map(materialRow);
     list.innerHTML = rows.join("") || "<li>No materials</li>";
     renderGathering(raw);
     renderVisibility(stamp);
@@ -1162,7 +1193,7 @@ export function mountStampHud(
   function rawOf(stamp: Stamp): { rows: ListedRaw[]; fuel: number; cut: boolean } | null {
     if (!gatherRaw || !recipes) return null;
     const copies = buildsOf(stamp);
-    const blocks = gatherRows(stamp).filter((row) => !row.noItem).map(({ id, count }) => ({ id, count: count * copies }));
+    const blocks = toGather(stamp).filter((row) => !row.noItem).map(({ id, count }) => ({ id, count: count * copies }));
     const raw = rawResources(blocks, recipes);
     return { ...raw, rows: raw.rows.map((row) => ({ ...row, name: titleCaseId(row.id) })) };
   }
@@ -1172,7 +1203,7 @@ export function mountStampHud(
     const stacks = stackText(count, size);
     const uses = into.map((block) => titleCaseId(block));
     const few = uses.length > INTO_SHOWN ? `${uses.slice(0, INTO_SHOWN).join(", ")} and ${uses.length - INTO_SHOWN} more` : uses.join(", ");
-    return `<li class="${isDone(stamp, `r:${id}`) ? "done" : ""}" data-raw="${esc(id)}" data-find="${esc([name, id, ...uses].join(" "))}">${listIconHtml(id)}${stackPillHtml(count, size)}<span class="count">${count}</span><span class="item-name">${esc(name)}${stacks ? `<small class="stacks">${stacks}</small>` : ""}${few ? `<small class="free">For ${esc(few)}</small>` : ""}</span><span class="tick" aria-hidden="true"></span></li>`;
+    return `<li class="${isDone(stamp, tick("r", id)) ? "done" : ""}" data-raw="${esc(id)}" data-find="${esc([name, id, ...uses].join(" "))}">${listIconHtml(id)}${stackPillHtml(count, size)}<span class="count">${count}</span><span class="item-name">${esc(name)}${stacks ? `<small class="stacks">${stacks}</small>` : ""}${few ? `<small class="free">For ${esc(few)}</small>` : ""}</span><span class="tick" aria-hidden="true"></span></li>`;
   }
 
   /** The switch between blocks and raw resources, and what the raw counts leave out. */
@@ -1209,7 +1240,7 @@ export function mountStampHud(
   function swapSources(id: string): SwapInfo["sources"] {
     return swapInfo?.stampId === shownId ? rowSources(swapInfo.sources, id) : [];
   }
-  const swappedIn = (id: string) => swapSources(id).filter((item) => item.id !== id && item.shown.id === id);
+  const swappedIn = (id: string) => swapSources(id).filter((item) => item.id !== id && (item.shown.id === id || item.alsoShown?.includes(id)));
   const swapClass = (id: string) => (swapMode && !swapSources(id).length ? " fixed" : "");
   const swapIcon = `<span class="swap-icon">${icon("swap", 18)}</span>`;
 
@@ -1358,7 +1389,7 @@ export function mountStampHud(
     tools.hidden = view === "visibility" || view === "design" || (view === "settings" && !stamp.settings?.length);
     if (tools.hidden) return;
     const keys = view === "shopping"
-      ? rawOf(stamp)?.rows.map((row) => `r:${row.id}`) ?? gatherRows(stamp).map((row) => `m:${row.id}`)
+      ? rawOf(stamp)?.rows.map((row) => tick("r", row.id)) ?? toGather(stamp).map((row) => tick("m", row.id))
       : (stamp.settings || []).map((row) => `s:${row.label}`);
     const done = keys.filter((key) => isDone(stamp, key)).length;
     const copies = buildsOf(stamp);
@@ -1408,6 +1439,9 @@ export function mountStampHud(
       tab.classList.toggle("active", on);
       tab.setAttribute("aria-selected", String(on));
     });
+    const scope = root.querySelector("#hud-floor-scope") as HTMLElement;
+    scope.hidden = !floorName || !FLOOR_TABS.includes(view);
+    scope.querySelectorAll<HTMLButtonElement>("[data-scope]").forEach((button) => button.setAttribute("aria-pressed", String((button.dataset.scope === "floor") === floorOnly)));
     for (const [pane, own] of [["#hud-visibility", "visibility"], ["#hud-list", "shopping"], ["#hud-settings-list", "settings"], ["#hud-design", "design"]]) {
       const element = root.querySelector(pane) as HTMLElement;
       const comes = element.hidden && view === own;
@@ -1432,7 +1466,7 @@ export function mountStampHud(
     const row = namedRow;
     const text = (selector: string) => row?.querySelector(selector)?.textContent ?? "";
     const stamp = selectedStamp();
-    const shown = !row && stamp ? listRows(stamp).find(({ name }) => name === named.name) : undefined;
+    const shown = !row && stamp ? (floorList ? toGather(stamp) : listRows(stamp)).find(({ name }) => name === named.name) : undefined;
     const name = row ? row.querySelector(".item-name")?.firstChild?.textContent ?? "" : named.name;
     const count = row ? text(".count") : shown ? String(shown.count * (currentListView() === "shopping" ? buildsOf(stamp!) : 1)) : "";
     const more = row ? (row.classList.contains("fixed") ? "can't be swapped" : text(".free")) : named.held ? "selected" : "";
@@ -1467,6 +1501,21 @@ export function mountStampHud(
     showBuildPalettes(stamp, palettes);
     comeAndGo("#hud-palettes", (on || (currentListView() === "design" && palettes.length > 1)) && !sharing);
     (root.querySelector("#hud-palettes .design-picks") as HTMLElement).hidden = !on;
+  }
+
+  /** Put the tabs in this mode's order; they glide to their places. */
+  function orderTabs(): void {
+    const bar = root.querySelector(".list-tabs") as HTMLElement;
+    const tabs = [...bar.querySelectorAll<HTMLElement>("[data-list]")];
+    const from = new Map(tabs.map((tab) => [tab, tab.offsetLeft]));
+    const focused = tabs.find((tab) => tab === document.activeElement);
+    bar.append(...TABS[mode].map((view) => tabs.find((tab) => tab.dataset.list === view)!));
+    focused?.focus({ preventScroll: true });
+    if (reducedMotion()) return;
+    for (const tab of tabs) {
+      const by = from.get(tab)! - tab.offsetLeft;
+      if (by) tab.animate([{ transform: `translateX(${by}px)` }, { transform: "none" }], { duration: 260, easing: EASE });
+    }
   }
 
   function setListView(view: ListView): void {
@@ -1898,6 +1947,10 @@ export function mountStampHud(
         <button type="button" role="tab" data-list="settings">Block setup</button>
         <button type="button" role="tab" data-list="shopping" title="Everything to gather before you build (L switches tabs)">List</button>
       </div>
+      <div class="gather-as floor-scope" id="hud-floor-scope" role="group" aria-label="What to change and count" hidden>
+        <button type="button" data-scope="floor">This floor</button>
+        <button type="button" data-scope="house" title="Every floor, the walls and the roof">Whole house</button>
+      </div>
       <div class="list-tools" id="hud-list-tools"></div>
       <div class="hud-visibility" id="hud-visibility">
         <section class="hud-blocks" aria-label="Blocks">
@@ -2261,6 +2314,14 @@ export function mountStampHud(
   root.querySelectorAll<HTMLButtonElement>("[data-list]").forEach((tab) =>
     tab.addEventListener("click", () => setListView(tab.dataset.list as ListView)),
   );
+  root.querySelector("#hud-floor-scope")!.addEventListener("click", (event) => {
+    const button = (event.target as HTMLElement).closest<HTMLButtonElement>("[data-scope]");
+    if (!button || (button.dataset.scope === "floor") === floorOnly) return;
+    floorOnly = !floorOnly;
+    swapPicker.close();
+    applyListView();
+    swapping.scope(floorOnly);
+  });
   let rowKey = "";
   const emitRow = (row: ListRowHover | null) => {
     const key = row ? `${row.kind}|${row.kind === "material" ? row.itemId : row.label}` : "";
@@ -2335,7 +2396,7 @@ export function mountStampHud(
       return;
     }
     if (target.closest("[data-clear]")) {
-      const prefix = currentListView() !== "shopping" ? "s:" : rawOf(stamp) ? "r:" : "m:";
+      const prefix = currentListView() !== "shopping" ? "s:" : tick(rawOf(stamp) ? "r" : "m", "");
       gathered[stamp.id] = (gathered[stamp.id] ?? []).filter((key) => !key.startsWith(prefix));
       if (!gathered[stamp.id].length) delete gathered[stamp.id];
       writeMap(GATHERED_KEY, gathered);
@@ -2343,9 +2404,9 @@ export function mountStampHud(
       return;
     }
     const li = target.closest<HTMLElement>("li[data-item], li[data-raw], li[data-setting]");
-    if (li?.dataset.raw) toggleDone(`r:${li.dataset.raw}`);
+    if (li?.dataset.raw) toggleDone(tick("r", li.dataset.raw));
     else if (li?.dataset.item && swapMode) swapPicker.open(li.dataset.item);
-    else if (li) toggleDone(li.dataset.item ? `m:${li.dataset.item}` : `s:${li.dataset.setting}`);
+    else if (li) toggleDone(li.dataset.item ? tick("m", li.dataset.item) : `s:${li.dataset.setting}`);
   });
 
   listsPanel.addEventListener("keydown", (event) => {
@@ -2553,7 +2614,8 @@ export function mountStampHud(
     },
     listView: currentListView,
     toggleListView() {
-      setListView(LIST_VIEWS[(LIST_VIEWS.indexOf(currentListView()) + 1) % LIST_VIEWS.length]);
+      const tabs = TABS[mode];
+      setListView(tabs[(tabs.indexOf(currentListView()) + 1) % tabs.length]);
     },
     openListView(view) {
       const panel = root.querySelector("#hud-materials") as HTMLElement;
@@ -2609,6 +2671,20 @@ export function mountStampHud(
       if (stamp) stamp.swapped = swapped;
       swapInfo = info;
       swapPicker.update(info);
+    },
+    setMode(next, floor = "") {
+      floorName = floor;
+      root.querySelector<HTMLElement>('[data-scope="floor"]')!.title = floor;
+      if (next === mode) return applyListView();
+      leftOn[mode] = currentListView();
+      mode = next;
+      orderTabs();
+      const view = leftOn[mode] ?? currentListView();
+      if (view === currentListView()) applyListView();
+      else setListView(view);
+    },
+    setFloorList(list) {
+      floorList = list;
     },
     setExtras(stampId, extras) {
       const stamp = byId.get(stampId);

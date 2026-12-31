@@ -5,7 +5,7 @@ import { abort, arriving, land, setFlightField } from "./viewer/flight";
 import { fadePage } from "./viewer/panelMotion";
 import { pictureLook } from "./viewer/pictureAngle";
 import * as THREE from "three";
-import { hydrateCatalog, loadMaterials, mountStampHud, shownMaterials, type ListRowHover, type ListView, type Stamp } from "./book/stampBook";
+import { hydrateCatalog, loadMaterials, mountStampHud, shownMaterials, type FloorList, type ListRowHover, type ListView, type Stamp, type ViewMode } from "./book/stampBook";
 import type { StampChanges } from "./book/saveOffer";
 import { alike, changeable, changeSetting, countBlocks, mergeCells, sameChanges, settingCells, settingWords, type SettingChanges } from "./viewer/blockSet";
 import { blockSettingLabels, contentsLines, settingsSummary, sharedDetails, titleCaseId } from "./schem/blockSettings";
@@ -40,11 +40,10 @@ import { drawnStates, forgetModels, loadModels } from "./viewer/blockModels";
 import {
   changesCircuit,
   chooseSwaps,
+  itemsFor,
   mainSolid,
   readPreference,
   swapCatalog,
-  swapCells,
-  swappedRows,
   swapSources,
   swapVolume,
   swapWarning,
@@ -58,10 +57,11 @@ import {
   type SwapSource,
   type SwappedCells,
 } from "./viewer/blockSwap";
+import { choicesOn, floorCells, followHouse, partCells, partRows, sourcesOn, swapOn, swapParts, textureOn, withoutEmpty, type FloorCells, type FloorEdit, type SwapPart } from "./viewer/floorSwaps";
 import { isFlat, mixable, otherShapes, palettesFor, type Texture, type TextureChoice } from "./viewer/texture";
 import { occupiedBox, sameSize, standChanges, stepChanges, stepExtras, stepWork, type BuildStep } from "./viewer/buildSteps";
 import { mountStepsBar } from "./viewer/stepsBar";
-import { mountFloorPicker } from "./viewer/floorPicker";
+import { floorTitle, mountFloorPicker } from "./viewer/floorPicker";
 import { readHouse, type Floor, type HouseReader } from "./viewer/floors";
 import { createInsideView } from "./viewer/insideView";
 import { mountSlicesPanel } from "./viewer/slicesPanel";
@@ -188,6 +188,13 @@ let sources: SwapSource[] = [];
 let swaps: SwapChoice = {};
 /** Swaps picked in one stamp, kept while the page is open. */
 const ownSwaps = new Map<string, SwapChoice>();
+/** What single floors of a house have instead, kept while the page is open; the one changed last is last. */
+const ownFloors = new Map<string, FloorEdit[]>();
+/** The open stamp's blocks by whose choice they follow. */
+let parts: SwapPart[] = [];
+/** The floor looked at, and what belongs to it. */
+let floorHere: { key: string; name: string; cells: FloorCells } | null = null;
+let floorOnly = true;
 /** Textures made in one stamp, kept while the page is open. */
 const ownTextures = new Map<string, TextureChoice>();
 let textures: TextureChoice = {};
@@ -230,6 +237,8 @@ if (import.meta.env.DEV) {
           : null,
         swaps: Object.fromEntries(Object.entries(swaps).map(([from, swap]) => [from, swap.to])),
         textures,
+        floors: (ownFloors.get(viewingId) ?? []).map(({ name, swaps: own, textures: mixed }) => ({ name, swaps: Object.fromEntries(Object.entries(own).map(([from, { to }]) => [from, to])), textures: Object.keys(mixed) })),
+        changed: loaded ? partCells(loaded.original, parts, swapBlocks).reduce((sum, { cells }) => sum + cells.length, 0) : 0,
         settings: savedCells().flatMap(({ to, cells }) => cells.map((cell) => [cell, to])),
         outlined: outlinedCells,
         rulers: rulers.enabled(),
@@ -299,8 +308,12 @@ function stampChanges(): StampChanges | null {
   return {
     stampId: stamp.id,
     stampName: stamp.name,
-    swappedTo: sources.flatMap(({ id }) => (swaps[id] && swaps[id].to !== id ? swapBlocks.blocks.get(swaps[id].to)?.name ?? [] : [])),
-    textured: sources.flatMap(({ id }) => (textures[id] ? swapBlocks.blocks.get(id)?.name ?? titleCaseId(id) : [])),
+    swappedTo: [...new Map(parts.flatMap((part) => part.sources.flatMap(({ id }) => {
+      const to = part.swaps[id]?.to ?? id;
+      const name = to !== id && swapBlocks.blocks.get(to)?.name;
+      return name ? [[`${id}|${to}`, name] as const] : [];
+    }))).values()],
+    textured: [...new Set(parts.flatMap((part) => part.sources.flatMap(({ id }) => (part.textures[id] ? swapBlocks.blocks.get(id)?.name ?? titleCaseId(id) : []))))],
     settings: { count: set.reduce((sum, { cells }) => sum + countBlocks(loaded!.volume, cells), 0), words: built ? settingWords(set, built, (state) => itemName(itemIdFromState(state))) : [] },
     testsLost: stamp.category === "redstone" && (set.length > 0 || changesCircuit(sources, swaps, swapBlocks, textures)),
     layers: layers && `${layers.axis.toUpperCase()} ${layerRanges(layers.shown)}`,
@@ -327,7 +340,9 @@ const shownSettings = () => (built ? settingCells(built, keptSettings(viewingId)
 
 /** Every cell that differs from the open stamp's file, by what is there now. */
 function savedCells(): SwappedCells[] {
-  return loaded ? mergeCells(swapCells(loaded.original, sources, swaps, swapBlocks, ownTextures.get(viewingId)), shownSettings()) : [];
+  if (!loaded) return [];
+  const latest = swapParts(loaded.original, sources, swaps, ownTextures.get(viewingId) ?? {}, ownFloors.get(viewingId) ?? []);
+  return mergeCells(partCells(loaded.original, latest, swapBlocks), shownSettings());
 }
 
 /** Save the open stamp as shown, without its hidden layers when `cut`, as a new stamp and open it. */
@@ -355,29 +370,50 @@ function showEverything(): void {
 }
 
 /** A stamp's swappable blocks, and what has been chosen for them. */
-function stampSwaps(stamp: Stamp, original: SchematicVolume, assets: McAssets): { sources: SwapSource[]; swaps: SwapChoice; textures: TextureChoice } {
+function stampSwaps(stamp: Stamp, original: SchematicVolume, assets: McAssets): { sources: SwapSource[]; swaps: SwapChoice; textures: TextureChoice; parts: SwapPart[] } {
   const solid = (id: string) => (stamp.madeFrom ? swapBlocks.blocks.get(id)?.solid : swapBlocks.blocks.get(id)?.plain) === true;
   const found = swapSources(original, solid, new Set(assets.empty));
   const choice = chooseSwaps(original, found, ownSwaps.get(stamp.id) ?? {}, preference.block, stamp);
-  return { sources: found, swaps: choice, textures: ownTextures.get(stamp.id) ?? {} };
+  const mixed = ownTextures.get(stamp.id) ?? {};
+  return { sources: found, swaps: choice, textures: mixed, parts: swapParts(original, found, choice, mixed, ownFloors.get(stamp.id) ?? []) };
 }
 
 /** Work out a stamp's blocks and return the build to draw, with any swaps made and their models read. */
 async function withSwaps(stamp: Stamp, original: SchematicVolume, assets: McAssets): Promise<ReturnType<typeof stampSwaps> & { built: SchematicVolume; volume: SchematicVolume }> {
-  const parts = stampSwaps(stamp, original, assets);
-  const built = swapVolume(original, swapCells(original, parts.sources, parts.swaps, swapBlocks, parts.textures), swapBlocks);
+  const chosen = stampSwaps(stamp, original, assets);
+  const built = swapVolume(original, partCells(original, chosen.parts, swapBlocks), swapBlocks);
   // Settings are for the finished build; a step shows its blocks as they are set just then.
   const volume = stamp.id === viewingId && stepShows() ? built : swapVolume(built, settingCells(built, draftSettings(stamp.id)), swapBlocks);
   await loadModels(assets, drawnStates(volume));
-  return { ...parts, built, volume };
+  return { ...chosen, built, volume };
 }
 
 /** What the swaps change in the List, which is always for the finished build, whichever step shows. */
 function finishedSwaps(stamp: Stamp): SwappedRow[] {
-  if (!loaded || !assetsReady || !building || building.at === null) return loaded ? swappedRows(loaded.original, sources, swaps, swapBlocks, textures) : [];
+  if (!loaded || !assetsReady || !building || building.at === null) return loaded ? partRows(loaded.original, parts, swapBlocks) : [];
   const finished = building.volumes[building.volumes.length - 1];
-  const parts = stampSwaps(stamp, finished, assetsReady.assets);
-  return swappedRows(finished, parts.sources, parts.swaps, swapBlocks, parts.textures);
+  return partRows(finished, stampSwaps(stamp, finished, assetsReady.assets).parts, swapBlocks);
+}
+
+/** The floor that swaps, textures and the List are for, or null for the whole build. */
+const floorScope = () => (floorOnly && (listView === "design" || listView === "shopping") ? floorHere : null);
+
+/** What a floor is made of, as drawn. */
+function floorList({ key, cells }: NonNullable<typeof floorHere>, volume: SchematicVolume): FloorList {
+  const kinds = volume.blocks.filter((_, cell) => cells[cell]);
+  const counts = new Map<string, number>();
+  for (const { id, count } of blockRows(kinds, volume.palette, emptyStates())) counts.set(id, count);
+  const items = new Map<string, number>();
+  const ids = volume.palette.map(itemIdFromState);
+  const each = volume.palette.map(itemsFor);
+  for (const kind of kinds) if (counts.has(ids[kind])) items.set(ids[kind], (items.get(ids[kind]) ?? 0) + each[kind]);
+  // What the whole build's list does not ask for, like water, is no item here either.
+  const gathered = new Set([...(hud?.selected()?.materials ?? []).map(({ id }) => id), ...swapBlocks.blocks.keys()]);
+  return {
+    key,
+    materials: [...items].filter(([id, count]) => count && gathered.has(id)).map(([id, count]) => ({ id, name: itemName(id), count })),
+    kinds: [...counts].filter(([id]) => !gathered.has(id)).map(([id, count]) => ({ id, count })),
+  };
 }
 
 /** Tell the right panel what the open stamp is made of now. */
@@ -385,14 +421,23 @@ function showLists(stamp: Stamp): void {
   if (!loaded) return;
   const { volume, original } = loaded;
   const main = mainSolid(sources);
+  const floor = floorScope();
+  const edits = ownFloors.get(stamp.id) ?? [];
+  // The latest textures, which may be newer than what is drawn: the panel goes on from them.
+  const latest = ownTextures.get(stamp.id) ?? {};
+  const here = floor ? choicesOn(swaps, latest, edits.find(({ key }) => key === floor.key)) : { swaps, textures: latest };
+  const listed = floor ? sourcesOn(original, sources, floor.cells) : sources;
+  /** Floors with their own of this block, when it is about the whole house. */
+  const apart = (id: string) => (floor ? [] : edits.filter((edit) => id in edit.swaps || id in edit.textures));
+  hud?.setFloorList(floor && listView === "shopping" ? floorList(floor, volume) : null);
   hud?.setSwaps(
     stamp.id,
     {
       stampId: stamp.id,
-      sources: sources.map((source) => {
+      sources: listed.map((source) => {
         const { id, cells, held, twoCells } = source;
         const block = swapBlocks.blocks.get(id);
-        const swap = swaps[id] ?? { to: id };
+        const swap = here.swaps[id] ?? { to: id };
         const name = block?.name ?? titleCaseId(id);
         return {
           id,
@@ -403,6 +448,7 @@ function showLists(stamp: Stamp): void {
           shown: { id: swap.to, name: swapBlocks.blocks.get(swap.to)?.name ?? name },
           held: held.length,
           heldToo: swap.held === true,
+          alsoShown: apart(id).flatMap((edit) => edit.swaps[id]?.to ?? []),
           twoCells,
           warnings: swapWarnings(original, source, swap, swapBlocks),
           carries: id === main && takesPreference(stamp) && preference.block === swap.to,
@@ -420,12 +466,11 @@ function showLists(stamp: Stamp): void {
     mixable: (id) => mixable(swapBlocks, id),
     otherShapes: (id) => otherShapes(swapBlocks, id),
     palettes: (id, saved) => palettesFor(swapBlocks, id, saved),
-    items: sources.flatMap((source) => {
+    items: listed.flatMap((source) => {
       const { id, cells, held } = source;
-      const swap = swaps[id] ?? { to: id };
+      const swap = here.swaps[id] ?? { to: id };
       if (!cells.length) return [];
-      // The latest, which may be newer than what is drawn: the panel goes on from it.
-      const texture = ownTextures.get(stamp.id)?.[id] ?? null;
+      const texture = here.textures[id] ?? null;
       return {
         id,
         shown: { id: swap.to, name: swapBlocks.blocks.get(swap.to)?.name ?? titleCaseId(id) },
@@ -433,6 +478,7 @@ function showLists(stamp: Stamp): void {
         held: swap.held ? 0 : held.length,
         flat: isFlat(cells, original.width, original.length),
         texture,
+        floors: apart(id).map(({ name }) => name),
         warnings: [...new Set(texture?.mix.flatMap((other) => swapWarnings(original, source, { to: other.id }, swapBlocks).map((text) => text.replace(/^This (block )?/, `${swapBlocks.blocks.get(other.id)?.name}: this $1`))) ?? [])],
       };
     }),
@@ -448,7 +494,7 @@ async function applySwaps(): Promise<void> {
   const run = ++swapRun;
   const next = await withSwaps(stamp, target.original, assetsReady.assets);
   if (run !== swapRun || loaded !== target) return;
-  ({ sources, swaps, textures, built } = next);
+  ({ sources, swaps, textures, parts, built } = next);
   target.volume = next.volume;
   showLists(stamp);
   showSettingsOutline();
@@ -561,10 +607,26 @@ function endEdit(keep: boolean): void {
   clearHover();
 }
 
+/** Change what one floor of the open stamp has of its own. */
+function changeFloor(id: string, floor: NonNullable<typeof floorHere>, change: (edit: FloorEdit) => FloorEdit): void {
+  const edits = ownFloors.get(id) ?? [];
+  const edit = edits.find(({ key }) => key === floor.key) ?? { ...floor, swaps: {}, textures: {} };
+  ownFloors.set(id, withoutEmpty([...edits.filter((other) => other !== edit), change({ ...edit, name: floor.name })]));
+}
+
 /** Show one of the open stamp's blocks as another. A solid one in place of the main solid block becomes the preferred block. */
 function pickSwap(from: string, to: string): void {
   const stamp = hud?.selected();
   if (!loaded || !stamp || stamp.id !== viewingId) return;
+  const floor = floorScope();
+  if (floor) {
+    const held = sourcesOn(loaded.original, sources, floor.cells).some((source) => source.id === from && !source.cells.length);
+    changeFloor(stamp.id, floor, (edit) => swapOn(edit, swaps, from, to, edit.swaps[from]?.held ?? held));
+    if (to !== from) preference = withRecent(preference, to);
+    writePreference(preference);
+    return void applySwaps();
+  }
+  ownFloors.set(stamp.id, followHouse(ownFloors.get(stamp.id) ?? [], from, "swaps"));
   const own = { ...ownSwaps.get(stamp.id) };
   // When every copy touches a piston there is nothing else to swap, so the pick takes them.
   const held = own[from]?.held ?? sources.some((source) => source.id === from && !source.cells.length);
@@ -583,6 +645,11 @@ function pickSwap(from: string, to: string): void {
 
 /** Swap a block's copies that touch a piston too, or leave those as built. */
 function holdSwap(from: string, held: boolean): void {
+  const floor = floorScope();
+  if (loaded && floor && hud?.selected()?.id === viewingId) {
+    changeFloor(viewingId, floor, (edit) => swapOn(edit, swaps, from, (edit.swaps[from] ?? swaps[from])?.to ?? from, held));
+    return void applySwaps();
+  }
   if (!loaded || !swaps[from] || hud?.selected()?.id !== viewingId) return;
   ownSwaps.set(viewingId, { ...ownSwaps.get(viewingId), [from]: { to: swaps[from].to, held } });
   void applySwaps();
@@ -592,8 +659,13 @@ function holdSwap(from: string, held: boolean): void {
 function setTexture(from: string, texture: Texture | null): void {
   const stamp = hud?.selected();
   if (!stamp || stamp.id !== viewingId) return;
-  const { [from]: _, ...rest } = ownTextures.get(stamp.id) ?? {};
-  ownTextures.set(stamp.id, texture ? { ...rest, [from]: texture } : rest);
+  const floor = floorScope();
+  if (floor) changeFloor(stamp.id, floor, (edit) => textureOn(edit, ownTextures.get(stamp.id) ?? {}, from, texture));
+  else {
+    const { [from]: _, ...rest } = ownTextures.get(stamp.id) ?? {};
+    ownTextures.set(stamp.id, texture ? { ...rest, [from]: texture } : rest);
+    ownFloors.set(stamp.id, followHouse(ownFloors.get(stamp.id) ?? [], from, "textures"));
+  }
   textureRaf ||= requestAnimationFrame(() => {
     textureRaf = 0;
     void applySwaps();
@@ -606,6 +678,7 @@ function resetSwaps(): void {
   if (!stamp) return;
   ownSwaps.delete(stamp.id);
   ownTextures.delete(stamp.id);
+  ownFloors.delete(stamp.id);
   ownSettings.delete(stamp.id);
   edit = null;
   clearHover();
@@ -647,6 +720,17 @@ function openHouse(stamp: Stamp, volume: SchematicVolume): void {
   if (stamp.category === "redstone" || stamp.steps) house = null;
   else house = { reader: readHouse(volume), key };
   floorPicker.open(house && { key, found: house.reader.floors(), height: volume.height }, same);
+  if (floorPicker.at() === null) enterFloor(null, "whole");
+}
+
+/** The right panel follows what is looked at: a floor, or the whole build. */
+function enterFloor(floor: typeof floorHere, mode: ViewMode): void {
+  const changed = floor !== floorHere;
+  floorHere = floor;
+  hud?.setMode(mode, floor?.name);
+  listView = hud?.listView() ?? listView;
+  const stamp = hud?.selected();
+  if (changed && stamp && stamp.id === viewingId) showLists(stamp);
 }
 
 function lookInside(floors: Floor[], at: number | null, flat: boolean): void {
@@ -659,6 +743,7 @@ function lookInside(floors: Floor[], at: number | null, flat: boolean): void {
   const { width } = loaded.volume;
   const { center, min } = loaded.mesh;
   rulers.set({ ...loaded.volume, center, min, ...(plan && { floor: plan.base, height: plan.top - plan.base }) });
+  enterFloor(plan && { key: `${plan.base}-${plan.top}`, name: floorTitle(floors[at!].name), cells: floorCells(plan, loaded.volume.height) }, !plan ? "whole" : flat ? "plan" : "inside");
   if (plan) {
     const xs: number[] = [];
     const zs: number[] = [];
@@ -812,8 +897,9 @@ function rowCells(row: ListRowHover): number[] {
   const { palette, blocks } = loaded.volume;
   const matches = palette.map((state) => itemIdFromState(state) === row.itemId);
   const cells: number[] = [];
+  const floor = floorScope()?.cells;
   blocks.forEach((index, cell) => {
-    if (matches[index]) cells.push(cell);
+    if (matches[index] && (!floor || floor[cell])) cells.push(cell);
   });
   return cells;
 }
@@ -831,9 +917,19 @@ function showSettingsOutline(): void {
   mark(waterOutline, water);
 }
 
+/** Swaps, textures and the List are for the floor looked at, or for the whole house. */
+function setFloorOnly(on: boolean): void {
+  floorOnly = on;
+  const stamp = hud?.selected();
+  if (stamp && stamp.id === viewingId) showLists(stamp);
+}
+
 function onListView(view: ListView): void {
   if (view !== "settings") endEdit(false);
+  const other = view !== listView;
   listView = view;
+  const stamp = hud?.selected();
+  if (other && floorHere && stamp && stamp.id === viewingId) showLists(stamp);
   showSettingsOutline();
   paintBlockPicture();
 }
@@ -993,7 +1089,8 @@ async function viewStamp(stamp: Stamp): Promise<void> {
     clearHover();
     loaded = next;
     clearSteps();
-    ({ sources, swaps, textures, built } = drawn!);
+    ({ sources, swaps, textures, parts, built } = drawn!);
+    floorHere = null;
     hiddenPalette = hiddenStates(next.volume.palette, blockFilter);
     if (initial !== assetsReady) void refreshAppearance().catch(console.warn);
     viewingId = stamp.id;
@@ -1084,7 +1181,7 @@ function mountShortcutsAndExtras(): void {
     { group: "Panels", keys: ["3"], match: ["3"], label: "Fold or open the lists", run: () => foldPanel(".hud-materials") },
     { group: "Panels", keys: ["4"], match: ["4"], label: "Fold or open the block panel, in Block setup", run: () => foldPanel(".hud-info") },
     { group: "Panels", keys: ["5"], match: ["5"], label: "Open the Design tab: mix blocks in a pattern", run: () => hud?.openListView("design") },
-    { group: "Panels", keys: ["L"], match: ["l"], label: "Next tab: visibility, design, block setup, list", run: () => hud?.toggleListView() },
+    { group: "Panels", keys: ["L"], match: ["l"], label: "Next tab of the right panel", run: () => hud?.toggleListView() },
     { group: "Look", keys: ["P"], match: ["p"], label: "Pretty: sun shadows, glowing lamps, shiny water and glass", run: () => camera.togglePretty() },
     { group: "Look", keys: ["M"], match: ["m"], label: "Names on the buttons, or just icons", run: () => showNames(!namesShown()) },
     { group: "Look", keys: ["T"], match: ["t"], label: "Switch light / dark mode", run: toggleTheme },
@@ -1145,7 +1242,7 @@ async function main(): Promise<void> {
     onRowHover,
     onListView,
     { filter: blockFilter, onChange: onBlocksChanged },
-    { pick: pickSwap, held: holdSwap, texture: setTexture, cells: savedCells },
+    { pick: pickSwap, held: holdSwap, texture: setTexture, cells: savedCells, scope: setFloorOnly },
     { onSave: saveShown, onUndo: undoChanges },
     listPictures.html,
   );

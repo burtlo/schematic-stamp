@@ -15,6 +15,8 @@ export type DesignItem = {
   flat: boolean;
   texture: Texture | null;
   warnings: string[];
+  /** Floors of the house that have their own block or texture here. */
+  floors?: string[];
 };
 
 export type DesignInfo = {
@@ -156,8 +158,8 @@ export function mountDesignPanel(places: DesignPlaces, { iconHtml, sliceHtml, on
   function renderBlocks(): void {
     const own = item();
     $("#hud-design-blocks").innerHTML = (info?.items ?? [])
-      .map(({ id, shown, count, texture }) =>
-        `<li class="${id === own?.id ? "picked" : ""}" data-design-block="${esc(id)}" data-shown="${esc(shown.id)}" role="radio" tabindex="0" aria-checked="${id === own?.id}" aria-label="${esc(shown.name)}">${iconHtml(shown.id)}<span class="count">${count}</span><span class="item-name">${esc(shown.name)}${shown.id === id ? "" : `<small class="was">was ${esc(info!.blockName(id))}</small>`}</span>${texture ? `<span class="design-mark">textured</span>` : ""}<button type="button" class="design-swap" data-design-swap="${esc(id)}" title="Swap ${esc(shown.name)} for another block" aria-label="Swap ${esc(shown.name)}">${icon("swap", 16)}</button></li>`)
+      .map(({ id, shown, count, texture, floors }) =>
+        `<li class="${id === own?.id ? "picked" : ""}" data-design-block="${esc(id)}" data-shown="${esc(shown.id)}" role="radio" tabindex="0" aria-checked="${id === own?.id}" aria-label="${esc(shown.name)}">${iconHtml(shown.id)}<span class="count">${count}</span><span class="item-name">${esc(shown.name)}${shown.id === id ? "" : `<small class="was">was ${esc(info!.blockName(id))}</small>`}${floors?.length ? `<small class="was">different on ${esc(floors.join(", "))}</small>` : ""}</span>${texture ? `<span class="design-mark">textured</span>` : ""}<button type="button" class="design-swap" data-design-swap="${esc(id)}" title="Swap ${esc(shown.name)} for another block" aria-label="Swap ${esc(shown.name)}">${icon("swap", 16)}</button></li>`)
       .join("");
     onBlocksDrawn();
   }
