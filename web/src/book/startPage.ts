@@ -116,6 +116,18 @@ export function mountStartPage(options: StartPageOptions): StartPage {
     else if (button.matches("[data-favorites]")) options.openFavorites();
   });
 
+  // A picture drawn anew can have another name than the list has: show the build's small one, or its first.
+  root.addEventListener("error", (event) => {
+    const img = event.target as HTMLImageElement;
+    const stamp = byId.get(img.closest<HTMLElement>("[data-open]")?.dataset.open ?? "");
+    const next = [stamp?.previews[0], stamp?.thumb].find((src) => src && !img.dataset.tried?.split(" ").includes(src) && src !== img.getAttribute("src"));
+    if (!next) return;
+    img.dataset.tried = `${img.dataset.tried ?? ""} ${next}`;
+    img.src = next;
+  }, true);
+  // On a phone the corner buttons lie over the page: they go once it is scrolled under them.
+  root.addEventListener("scroll", () => document.documentElement.toggleAttribute("data-scrolled", root.scrollTop > 24), { passive: true });
+
   let drawn = "";
   /** Asked for, also while it still fades. */
   let shown = false;

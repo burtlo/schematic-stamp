@@ -1243,6 +1243,28 @@ test("save as: tells what it will do, how it goes and what came of it, until ano
   expect(errors.filter((text) => !text.startsWith("Failed to load resource"))).toEqual([]);
 });
 
+test("import shows its folder and copies it at any address, or says the book is only for looking", async ({ page }) => {
+  // As at http://192.168.…, where the browser gives no clipboard.
+  await page.addInitScript(() => Object.defineProperty(navigator, "clipboard", { value: undefined }));
+  let status = 200;
+  await page.route("**/import/info?*", (route) => route.fulfill(status === 200 ? { json: { folder: "C:/stamps/inbox", watching: true } } : { status, body: "Look only" }));
+  await page.goto("/#/redstone");
+  const pop = page.locator(".stamp-import-pop");
+  await page.locator(".stamp-import-button").click();
+  await expect(pop.locator(".path")).toHaveValue("C:/stamps/inbox");
+  await expect(pop.locator(".look-only")).toBeHidden();
+  await page.evaluate(() => document.addEventListener("copy", () => (document.title = getSelection()!.toString() || (document.activeElement as HTMLInputElement).value)));
+  const before = await pop.locator(".copy").innerHTML();
+  await pop.locator(".copy").click();
+  await expect(page).toHaveTitle("C:/stamps/inbox");
+  await expect.poll(() => pop.locator(".copy").innerHTML()).not.toBe(before);
+  await pop.locator(".pop-title").click();
+  status = 403;
+  await page.locator(".stamp-import-button").click();
+  await expect(pop.locator(".look-only")).toBeVisible();
+  for (const part of [".inbox", ".upload", "footer"]) await expect(pop.locator(part)).toBeHidden();
+});
+
 test("import and save as grow out of their button, and close back into it", async ({ page }) => {
   const errors = watchErrors(page);
   await openLoaded(page, `/#/redstone/${andGate.id}`);
@@ -2857,4 +2879,100 @@ test("a build's picture flies into the 3D view and back to its tile, and leaves 
   await expect(page.locator("#start-page")).toBeHidden();
   expect(await flights()).toBe(flown);
   expect(errors).toEqual([]);
+});
+
+test("while the stamps are on their way, an opening view covers the page, on a phone too", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 760 });
+  let send = () => {};
+  const held = new Promise<void>((done) => (send = done));
+  await page.route("**/catalog.json", async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.goto("/", { waitUntil: "commit" });
+  await expect(page.locator("#opening")).toBeVisible();
+  await expect(page.locator(".camera-toolbar")).toBeAttached();
+  await expect(page.locator(".camera-toolbar")).toBeHidden();
+  await expect(page.locator("#opening")).toHaveCSS("opacity", "1");
+  send();
+  await expect(page.locator("#start-page")).toBeVisible();
+  await expect(page.locator("#opening")).toHaveCount(0);
+  await expect(page.locator("#phone-tabs")).toBeVisible();
+});
+
+test("on a phone no two buttons lie on each other, and icons sit in the middle of theirs", async ({ page }) => {
+  await openLoaded(page, `/#/redstone/${andGate.id}`);
+  await page.setViewportSize({ width: 390, height: 760 });
+  for (const pane of ["stamps", "build"]) {
+    await page.locator(`[data-pane-tab="${pane}"]`).click();
+    const covered = await page.locator("#hud-root button").evaluateAll((all) =>
+      all.flatMap((button) => {
+        const { x, y, width, height } = button.getBoundingClientRect();
+        const [cx, cy] = [x + width / 2, y + height / 2];
+        // What is scrolled out of its list is cut off there, not covered.
+        const list = button.closest(".hud-library-scroll")?.getBoundingClientRect();
+        if (list && (cy < list.top || cy > list.bottom)) return [];
+        if (!width || cy < 0 || cy > innerHeight || cx < 0 || cx > innerWidth || getComputedStyle(button).visibility === "hidden") return [];
+        const top = document.elementFromPoint(cx, cy)?.closest("button");
+        return top && top !== button && !top.contains(button) && top.closest("#hud-root") ? [`${button.className || button.title} under ${top.className || top.title}`] : [];
+      }));
+    expect(covered).toEqual([]);
+  }
+  await page.locator('[data-pane-tab="stamps"]').click();
+  for (const layout of ["grid", "list"]) {
+    const off = await page.locator(`[data-layout="${layout}"]`).evaluate((button) => {
+      const [outer, inner] = [button, button.querySelector("svg")!].map((el) => el.getBoundingClientRect());
+      return [outer.x + outer.width / 2 - inner.x - inner.width / 2, outer.y + outer.height / 2 - inner.y - inner.height / 2].map(Math.abs);
+    });
+    expect(Math.max(...off)).toBeLessThan(0.6);
+  }
+  // Nothing folds the panel and leaves its half empty; its tab puts it away.
+  await page.locator("#hud-library-title").dblclick();
+  await page.locator(".hud-library .panel-fold").evaluate((fold: HTMLButtonElement) => fold.click());
+  await expect(page.locator(".hud-library-scroll")).toBeVisible();
+  await expect(page.locator(".hud-library")).not.toHaveClass(/collapsed/);
+  await page.locator('[data-pane-tab="stamps"]').click();
+  await expect(page.locator(".hud-library")).toBeHidden();
+  await page.locator('[data-pane-tab="stamps"]').click();
+  await page.locator("#hud-book-open").click();
+  await expect(page.locator(".book-view")).toBeVisible();
+});
+
+test("the bars cast a shadow on the stamps only while some lie beneath them", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 640 });
+  await page.goto("/#/redstone");
+  await page.locator('[data-pane-tab="stamps"]').click();
+  const list = page.locator(".hud-library-scroll");
+  const shadows = () => list.evaluate((el) => ["::before", "::after"].map((edge) => Number(getComputedStyle(el, edge).opacity)));
+  await expect.poll(shadows).toEqual([0, 1]);
+  await list.evaluate((el) => el.scrollTo(0, 120));
+  await expect.poll(shadows).toEqual([1, 1]);
+  await list.evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  await expect.poll(shadows).toEqual([1, 0]);
+  // The view chosen is marked inside the frame around the two.
+  await page.locator('[data-layout="list"]').click();
+  const [frame, chosen] = await page.locator('[data-layout="list"]').evaluate((button) => [button.parentElement!, button].map((el) => el.getBoundingClientRect().right));
+  expect(chosen).toBeLessThan(frame);
+});
+
+test("a book that cannot open says so", async ({ page }) => {
+  await page.route("**/catalog.json", (route) => route.fulfill({ body: "not a list" }));
+  await page.goto("/");
+  await expect(page.locator("#status")).toHaveText(/could not open/);
+  await expect(page.locator("#opening")).toHaveCount(0);
+});
+
+test("start page: a missing picture gives way to another of the build, and on a phone nothing lies over what is scrolled", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 760 });
+  await page.route(/\/cover_\d\.webp/, (route) => route.fulfill({ status: 404, body: "" }));
+  await page.goto("/");
+  const drawn = page.locator("#start-page .traced").first();
+  test.skip(!(await drawn.count().then((n) => n || page.waitForSelector("#start-page .start-card").then(() => drawn.count()))), "needs a drawn picture on the page");
+  await drawn.scrollIntoViewIfNeeded();
+  await expect.poll(() => drawn.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+  await expect(drawn).toHaveAttribute("src", /preview_0\.png$/);
+  await page.locator("#start-page").evaluate((el) => el.scrollTo(0, 200));
+  await expect(page.locator(".hud-corner")).toHaveCSS("opacity", "0");
+  await page.locator("#start-page").evaluate((el) => el.scrollTo(0, 0));
+  await expect(page.locator(".hud-corner")).toHaveCSS("opacity", "1");
 });

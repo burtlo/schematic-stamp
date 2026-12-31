@@ -63,7 +63,8 @@ export function mountPhoneLayout(hudRoot: HTMLElement): void {
     const button = (event.target as HTMLElement).closest<HTMLButtonElement>("button");
     if (!button) return;
     if (button === tallButton) tall = !tall;
-    else pane = button.dataset.paneTab as Pane;
+    // Its tab puts an open panel away again, for the whole build.
+    else pane = button.dataset.paneTab === pane ? "view" : (button.dataset.paneTab as Pane);
     paint();
   });
 

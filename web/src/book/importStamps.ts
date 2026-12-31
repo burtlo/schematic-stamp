@@ -158,7 +158,7 @@ export function mountImport(options: ImportOptions): void {
       <button type="button" class="pop-title" aria-label="Close import">${ICONS.upload}<span class="word">Import</span><span class="into">into <span class="where"></span></span><span class="caret" aria-hidden="true">▴</span></button>
       <label class="pick-category" hidden>Category <select></select></label>
     </header>
-    <section class="way">
+    <section class="way inbox">
       <h3>${ICONS.folder}Drop files in this folder</h3>
       <div class="path-row">
         <input class="path" type="text" readonly spellcheck="false" aria-label="Inbox folder">
@@ -167,13 +167,14 @@ export function mountImport(options: ImportOptions): void {
       <p class="hint">Anything you save or copy here is imported on its own, even while this is closed.</p>
     </section>
     <section class="way upload">
-      <h3>${ICONS.upload}Upload from your computer</h3>
+      <h3>${ICONS.upload}Upload files</h3>
       <div class="drop">
         <button type="button" class="choose">Choose files…</button>
-        <span>or drag them here</span>
+        <span class="drag">or drag them here</span>
         <input type="file" accept=".litematic,.schem,.zip" multiple hidden>
       </div>
     </section>
+    <p class="way look-only" hidden>This Stamp Book is open for looking only, so stamps can't be added from here.</p>
     <footer>
       <p class="types-title">Supported files</p>
       <ul class="types">${FORMATS.map(([ext, what]) => `<li><code>${ext}</code> ${esc(what)}</li>`).join("")}</ul>
@@ -188,6 +189,9 @@ export function mountImport(options: ImportOptions): void {
   for (const name of categories) select.append(new Option(label(name), name));
   const pathBox = pop.querySelector<HTMLInputElement>(".path")!;
   const copy = pop.querySelector<HTMLButtonElement>(".copy")!;
+  const inbox = pop.querySelector<HTMLElement>(".inbox")!;
+  const uploads = pop.querySelector<HTMLElement>(".upload")!;
+  const lookOnly = pop.querySelector<HTMLElement>(".look-only")!;
   const hint = pop.querySelector<HTMLElement>(".hint")!;
   const drop = pop.querySelector<HTMLElement>(".drop")!;
   const choose = pop.querySelector<HTMLButtonElement>(".choose")!;
@@ -202,12 +206,17 @@ export function mountImport(options: ImportOptions): void {
     pathBox.value = "…";
     try {
       const response = await fetch("/import/info?category=" + encodeURIComponent(target()));
-      const info = await response.json();
-      pathBox.value = info.folder;
+      const info = response.ok ? await response.json() : {};
+      pathBox.value = info.folder ?? "";
       hint.hidden = !info.watching;
     } catch {
-      pathBox.value = "Run the dev viewer or tools/open_viewer.py to import";
+      pathBox.value = "";
     }
+    // Without a folder there is nothing that takes files in: a copy to look at, or a plain web host.
+    const takes = pathBox.value !== "";
+    inbox.hidden = uploads.hidden = !takes;
+    pop.querySelector("footer")!.hidden = !takes;
+    lookOnly.hidden = takes;
   }
 
   /** The panel starts exactly where the button is, so the button's "Import" becomes the panel's first word. */
@@ -237,7 +246,13 @@ export function mountImport(options: ImportOptions): void {
   select.onchange = () => void showFolder();
 
   copy.onclick = async () => {
-    await navigator.clipboard.writeText(pathBox.value);
+    // The clipboard is only there on this computer or over https: at a home network address, copy what is selected.
+    const copied = await (navigator.clipboard?.writeText(pathBox.value) ?? Promise.reject()).then(() => true, () => {
+      pathBox.focus();
+      pathBox.setSelectionRange(0, pathBox.value.length);
+      return document.execCommand("copy");
+    });
+    if (!copied) return;
     copy.innerHTML = ICONS.check;
     setTimeout(() => (copy.innerHTML = ICONS.copy), 1200);
   };

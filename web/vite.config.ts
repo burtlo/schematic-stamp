@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
 import { defineConfig, type Plugin } from "vite";
 import { importStamps } from "./import.server";
@@ -58,6 +59,33 @@ function serveLibrary(): Plugin {
   };
 }
 
+/** The lists of a large library are megabytes of text: sent zipped, about a tenth of that, for a phone on the same network. */
+function zipLists(): Plugin {
+  const zipped = new Map<string, { etag: string; body: Buffer }>();
+  return {
+    name: "zip-lists",
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const name = /^\/(catalog|blocks)\.json(?:\?|$)/.exec(req.url ?? "")?.[1];
+        const file = path.join(root, "public", `${name}.json`);
+        if (!name || req.method !== "GET" || !/\bgzip\b/.test(String(req.headers["accept-encoding"])) || !fs.existsSync(file)) return next();
+        const { mtimeMs, size } = fs.statSync(file);
+        const etag = `"${mtimeMs.toString(36)}-${size.toString(36)}"`;
+        res.setHeader("Cache-Control", "no-cache");
+        res.setHeader("ETag", etag);
+        if (req.headers["if-none-match"] === etag) {
+          res.statusCode = 304;
+          return res.end();
+        }
+        if (zipped.get(name)?.etag !== etag) zipped.set(name, { etag, body: zlib.gzipSync(fs.readFileSync(file)) });
+        res.setHeader("Content-Type", "application/json");
+        res.setHeader("Content-Encoding", "gzip");
+        res.end(zipped.get(name)!.body);
+      });
+    },
+  };
+}
+
 /** Tell open pages when the block models or the item pictures are exported again, so they redraw without a reload. */
 function announceExports(): Plugin {
   return {
@@ -89,5 +117,5 @@ export default defineConfig({
     port: 5174,
     fs: { allow: [root, repo] },
   },
-  plugins: [serveLibrary(), announceExports(), importStamps(repo)],
+  plugins: [serveLibrary(), zipLists(), announceExports(), importStamps(repo)],
 });

@@ -6,6 +6,7 @@
  * Arrows move, Page Up / Page Down go a screen at a time, Enter opens the stamp in 3D, Esc goes back.
  */
 import { returnTo, takeOff } from "../viewer/flight";
+import { shadeEdges } from "../viewer/edgeShade";
 import { fadePage } from "../viewer/panelMotion";
 import { mountBuildPage, type PageSource } from "./buildPage";
 import { icon } from "../icons/icons";
@@ -170,8 +171,8 @@ export function mountBookView(source: BookSource): BookView {
         <select class="book-place" aria-label="Browse"></select>
         <input class="book-search" type="search" placeholder="Search names or blocks" autocomplete="off" aria-label="Search">
         <span class="book-layout" role="group" aria-label="Show as">
-          <button type="button" data-book-layout="pictures" title="Big pictures (B switches)">▦ Pictures</button>
-          <button type="button" data-book-layout="list" title="Two columns with descriptions (B switches)">☰ List</button>
+          <button type="button" data-book-layout="pictures" title="Big pictures (B switches)">${icon("grid", 15)}<span>Pictures</span></button>
+          <button type="button" data-book-layout="list" title="Two columns with descriptions (B switches)">${icon("rows", 15)}<span>List</span></button>
         </span>
         <span class="book-count" aria-live="polite"></span>
         <button type="button" class="book-photos" hidden></button>
@@ -535,6 +536,7 @@ export function mountBookView(source: BookSource): BookView {
     if (facing !== null) facing = facingWidth(facing, body.clientWidth);
     applyFacing(body);
     gallery = mountGallery(el);
+    shadeEdges(el.querySelector<HTMLElement>(".book-pages")!);
     photos = mountPhotoButton(el.querySelector<HTMLButtonElement>(".book-photos")!, () => {
       if (el) renderFacing();
     });

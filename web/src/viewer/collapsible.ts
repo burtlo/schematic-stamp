@@ -45,6 +45,8 @@ export function makeCollapsible(panel: HTMLElement, head: HTMLElement, key: stri
   function toggle(): void {
     settleFold(panel);
     const collapsed = !panel.classList.contains("collapsed");
+    // On a phone the button is gone: folding would leave the panel's half of the screen empty (phoneLayout.ts).
+    if (collapsed && getComputedStyle(button).display === "none") return;
     animateFold(panel, collapsed, () => apply(collapsed));
     remember(key, collapsed);
   }
