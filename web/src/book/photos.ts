@@ -16,12 +16,19 @@ const POLL_MS = 3000;
 
 type PhotoStatus = { ready?: boolean; state?: string; done?: number; total?: number; name?: string; error?: string };
 
-/** A stamp's pictures: its photos with the first drawn one after them, or the drawn ones when it has no photos. */
-export function picturesOf(base: string, drawn: number, photos?: PhotoInfo): Pick<Stamp, "previews" | "thumb"> {
-  if (!photos) return { previews: Array.from({ length: drawn }, (_, i) => `${base}/preview_${i}.png`), thumb: `${base}/thumb.webp` };
+/**
+ * A stamp's pictures: its photos with the first drawn one after them, or the drawn ones when it has no photos.
+ * `front` is the drawn one that shows the front door; it comes first, and has a cover cut close around the build.
+ */
+export function picturesOf(base: string, drawn: number, photos?: PhotoInfo, front?: number): Pick<Stamp, "previews" | "thumb" | "cover"> {
+  if (!photos) {
+    const order = Array.from({ length: drawn }, (_, i) => ((front ?? 0) + i) % drawn);
+    const previews = order.map((i) => `${base}/preview_${i}.png`);
+    return { previews, thumb: `${base}/thumb.webp`, ...(front === undefined ? {} : { cover: `${base}/cover_${front}.webp` }) };
+  }
   const [count, taken] = photos;
   const shots = Array.from({ length: count }, (_, i) => `${base}/photo_${i}.webp?v=${taken}`);
-  return { previews: [...shots, `${base}/preview_0.png`], thumb: `${base}/photo_thumb.webp?v=${taken}` };
+  return { previews: [...shots, `${base}/preview_0.png`], cover: shots[0], thumb: `${base}/photo_thumb.webp?v=${taken}` };
 }
 
 /** About how long photographing takes, in words. */

@@ -26,6 +26,7 @@ import os
 import shutil
 from pathlib import Path
 
+from make_thumbs import cover_of
 from photos import photos_of
 from shapes import shape_with, shapes
 from stamp_cache import StampCache
@@ -401,6 +402,8 @@ def write_catalog_json(
             row["src"] = stamp_source[record["id"]]
         if photos := photos_of(DEFAULT_LIBRARY / record["category"] / record["id"]):
             row["photos"] = photos
+        if (front := cover_of(DEFAULT_LIBRARY / record["category"] / record["id"])) is not None:
+            row["front"] = front
         if shape_of and record["id"] in shape_of:
             row["shape"] = shape_of[record["id"]]
         rows.append(row)
@@ -445,6 +448,8 @@ def add_saved_stamp(stamp_dir: Path, original: Path, web_catalog: Path = WEB_CAT
     sources, stamp_source = stamp_sources(stamp_dir.parent.parent, [record])
     row["src"] = stamp_source[record["id"]]
     catalog["sources"] = dict(sorted({**catalog.get("sources", {}), **sources}.items()))
+    if (front := cover_of(stamp_dir)) is not None:
+        row["front"] = front
     if shape := shape_with(stamp_dir, original, old.get("shape")):
         row["shape"] = old["shape"] = shape
 

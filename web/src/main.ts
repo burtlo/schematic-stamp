@@ -11,6 +11,7 @@ import { baseName, type McAssets } from "./schem/meshBuild";
 import { idxXyz, type SchematicVolume } from "./schem/parseSchem";
 import { voxelWorldOrigin } from "./viewer/blockBounds";
 import { pickVoxel, type VoxelHit } from "./viewer/blockPick";
+import { mountPhoneLayout } from "./viewer/phoneLayout";
 import { createRulers } from "./viewer/rulers";
 import { createRedstoneLabels } from "./viewer/redstoneLabels";
 import { mountCameraToolbar } from "./viewer/cameraToolbar";
@@ -18,7 +19,7 @@ import { createHoverOutline } from "./viewer/hoverOutline";
 import { cellXyz, createMarkOutline, shownCells } from "./viewer/markOutline";
 import { onStillClick } from "./viewer/stillClick";
 import { ITEM_ICON_DISPLAY } from "./book/itemIcons";
-import { initScene, startLoop } from "./viewer/scene";
+import { initScene, sizeStage, startLoop } from "./viewer/scene";
 import {
   applySliceMask,
   disposeSchematic,
@@ -106,6 +107,10 @@ const camera = mountCameraToolbar(cameraRoot, ctx.camera, ctx.controls, {
     localStorage.setItem(RULERS_KEY, on ? "on" : "off");
   },
 });
+ctx.onResize = () => {
+  camera.refit();
+  renderLoop.requestRender();
+};
 /** Blue boxes on the blocks with water in them, while that tab is open: the water itself is not drawn. */
 const waterOutline = createMarkOutline(ctx.scene, ctx.renderer, 0x3f8cff, 1, 9);
 const hoverOutline = createHoverOutline(ctx.scene, ctx.renderer);
@@ -456,7 +461,9 @@ function frameSteps(): void {
   const { center, min } = loaded.mesh;
   if (extent <= loaded.mesh.extent + 0.01) return;
   const middle = box.max.map((v, i) => (v + box.min[i]) / 2);
-  camera.setFit(new THREE.Vector3(middle[0] - center[0], middle[1] - min[1], middle[2] - center[2]), extent);
+  const around = new THREE.Vector3(middle[0] - center[0], middle[1] - min[1], middle[2] - center[2]);
+  sizeStage(ctx, around, extent);
+  camera.setFit(around, extent);
 }
 
 /** Draw the build as it stands after a step, with what changed outlined; null shows it finished. */
@@ -894,6 +901,7 @@ async function viewStamp(stamp: Stamp): Promise<void> {
     refreshRedstoneLabels();
     rulers.set({ ...next.volume, center: next.mesh.center, min: next.mesh.min });
     const focus = schematicFocus(next.mesh);
+    sizeStage(ctx, focus.center, focus.extent);
     if (framed) camera.setSubject(focus.center, focus.extent);
     else camera.setFit(focus.center, focus.extent);
     framed = true;
@@ -931,6 +939,7 @@ function mountShortcutsAndExtras(): void {
     { group: "Stamps", keys: ["/"], match: ["/"], label: "Search (everything, or the open category)", run: () => hud?.focusSearch() },
     { group: "Stamps", keys: ["[", "Alt ←"], match: ["["], label: "Back to the stamp you had open before", run: () => hud?.step(-1) },
     { group: "Stamps", keys: ["]", "Alt →"], match: ["]"], label: "Forward again", run: () => hud?.step(1) },
+    { group: "Stamps", keys: ["H"], match: ["h"], label: "Start page: what you had open, favorites, and something new", run: () => hud?.start() },
     { group: "Stamps", keys: ["Backspace"], match: ["Backspace"], label: "Back to all categories", run: () => hud?.back() },
     { group: "Stamps", keys: ["B"], match: ["b"], label: "Show stamps as pictures or a list", run: () => hud?.toggleLayout() },
     { group: "Stamps", keys: ["F"], match: ["f"], label: "Put the open stamp in Favorites, or take it out", run: () => hud?.toggleStar() },
@@ -1007,6 +1016,14 @@ async function main(): Promise<void> {
     listPictures.html,
   );
   hud.mountBackForward(cameraRoot);
+  const startButton = document.createElement("button");
+  startButton.type = "button";
+  startButton.title = "Start page: what you had open, favorites, and something new (H)";
+  startButton.setAttribute("aria-label", startButton.title);
+  startButton.innerHTML = `${icon("house")}<span>Start</span>`;
+  startButton.addEventListener("click", () => hud?.start());
+  cameraRoot.querySelector(".stamp-nav")!.prepend(startButton);
+  mountPhoneLayout(hudRoot);
   const infoBody = hudRoot.querySelector<HTMLElement>("#hud-info-body")!;
   infoBody.addEventListener("click", (event) => {
     const button = (event.target as HTMLElement).closest<HTMLButtonElement>("button");

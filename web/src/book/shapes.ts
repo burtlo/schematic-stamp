@@ -8,7 +8,20 @@ export type Shapes = {
   palettesOf: (stamp: Stamp) => Stamp[];
   /** Different builds among these stamps. */
   count: (stamps: Stamp[]) => number;
+  /** The palettes that stand for their build in the library, for builds that come in many. */
+  covers: ReadonlySet<string>;
 };
+
+/** A build in at least this many palettes stands in the library in one of them, not always its first. */
+export const MANY_PALETTES = 6;
+
+/**
+ * Packs give each house the same palettes in the same order, so showing the first of each makes a page of houses that
+ * all look alike. Steps of the golden ratio through the palettes keep neighbors apart, and never change between visits.
+ */
+function coverOf(palettes: Stamp[], nth: number): Stamp {
+  return palettes[Math.floor(((nth * (Math.sqrt(5) - 1)) / 2 % 1) * palettes.length)];
+}
 
 const keyOf = (stamp: Stamp) => stamp.shape ?? stamp.id;
 
@@ -20,14 +33,16 @@ export function indexShapes(stamps: Stamp[]): Shapes {
     if (group) group.push(stamp);
     else groups.set(stamp.shape, [stamp]);
   }
+  const many = [...groups.values()].filter((group) => group.length >= MANY_PALETTES);
   return {
+    covers: new Set(many.map((group, nth) => coverOf(group, nth).id)),
     palettesOf: (stamp) => (stamp.shape && groups.get(stamp.shape)) || [stamp],
     count: (some) => new Set(some.map(keyOf)).size,
   };
 }
 
-/** One stamp for each build, in the place of its first; the open one stands for its build. */
-export function onePerShape(stamps: Stamp[], openId = ""): Stamp[] {
+/** One stamp for each build, in the place of its first; the open one stands for its build, or else its cover if that is here. */
+export function onePerShape(stamps: Stamp[], openId = "", covers: ReadonlySet<string> = new Set()): Stamp[] {
   const at = new Map<string, number>();
   const shown: Stamp[] = [];
   for (const stamp of stamps) {
@@ -36,7 +51,7 @@ export function onePerShape(stamps: Stamp[], openId = ""): Stamp[] {
     if (index === undefined) {
       at.set(key, shown.length);
       shown.push(stamp);
-    } else if (stamp.id === openId) shown[index] = stamp;
+    } else if (stamp.id === openId || (covers.has(stamp.id) && shown[index].id !== openId)) shown[index] = stamp;
   }
   return shown;
 }

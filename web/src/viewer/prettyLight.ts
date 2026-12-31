@@ -3,6 +3,7 @@
  * It is made to look good, not to match the game; daylight.ts has the game's own light.
  */
 import * as THREE from "three";
+import { GROUND_RADIUS } from "./stage";
 
 /** Linear colors, but for the lamps, which have their own: that is how strongly they shine. */
 const DAY = { sun: [1.75, 1.6, 0.98], fill: [0.62, 0.63, 0.63], lamp: 0.95, horizon: [0.58, 0.59, 0.7], zenith: [0.4, 0.45, 0.64], water: [0.002, 0.011, 0.055] };
@@ -34,6 +35,8 @@ export const prettyUniforms = {
   hazeFrom: { value: 20 },
   /** The ground fades into the sky from this many blocks away. */
   fadeFrom: { value: 26 },
+  /** And is all sky here, at its edge. */
+  fadeTo: { value: GROUND_RADIUS },
   /** Seconds, for ripples. */
   time: { value: 0 },
 };
@@ -189,7 +192,7 @@ export function prettyGround(shader: THREE.WebGLProgramParametersWithUniforms): 
     .replace("#include <common>", "#include <common>\nvarying vec3 worldAt;")
     .replace("#include <project_vertex>", "#include <project_vertex>\nworldAt = (modelMatrix * vec4(transformed, 1.0)).xyz;");
   shader.fragmentShader = shader.fragmentShader
-    .replace("#include <common>", `#include <common>\nvarying vec3 worldAt;\nuniform sampler2D groundMap;\nuniform sampler2D groundTones;\nuniform vec4 groundArea;\nuniform float fadeFrom;\n${LIGHT}`)
+    .replace("#include <common>", `#include <common>\nvarying vec3 worldAt;\nuniform sampler2D groundMap;\nuniform sampler2D groundTones;\nuniform vec4 groundArea;\nuniform float fadeFrom;\nuniform float fadeTo;\n${LIGHT}`)
     .replace(
       "#include <colorspace_fragment>",
       /* glsl */ `
@@ -199,7 +202,7 @@ export function prettyGround(shader: THREE.WebGLProgramParametersWithUniforms): 
       float sun = sunlight(worldAt, vec3(0.0, 1.0, 0.0)) * sunDirection.y;
       vec3 tone = near ? pow(texture2D(groundTones, groundUv).rgb, vec3(1.8)) : vec3(0.0);
       vec3 lit = haze(tame(soften(diffuse * vec3(0.31, 0.215, 0.15) * prettyLight(levels, tone, 1.0, sun))), worldAt);
-      gl_FragColor = vec4(mix(lit, backdrop(normalize(worldAt - cameraPosition)), smoothstep(fadeFrom, 40.0, length(worldAt.xz))), 1.0);`,
+      gl_FragColor = vec4(mix(lit, backdrop(normalize(worldAt - cameraPosition)), smoothstep(fadeFrom, fadeTo, length(worldAt.xz))), 1.0);`,
     );
 }
 

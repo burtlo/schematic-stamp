@@ -56,7 +56,7 @@ test("top level lists categories; push into one and back", async ({ page }) => {
   await page.locator("#hud-home").click();
   await expect(page.locator("#hud-home")).toBeDisabled();
   await redstoneRow.click();
-  await page.locator("#world").click({ position: { x: 700, y: 450 } });
+  await page.locator("#start-page").click({ position: { x: 700, y: 20 } });
   await page.keyboard.press("Backspace");
   await expect(page.locator("#hud-home")).toBeDisabled();
   expect(errors).toEqual([]);
@@ -547,7 +547,7 @@ test("the 3D view draws the selected stamp", async ({ page }) => {
 test("hotkeys: / searches, 1 folds stamps, Backspace goes back", async ({ page }) => {
   await page.goto("/#/redstone");
   await expect(page.locator("#hud-home")).toBeEnabled();
-  await page.locator("#world").click({ position: { x: 700, y: 450 } });
+  await page.locator("#start-page").click({ position: { x: 700, y: 20 } });
   await page.keyboard.press("/");
   await expect(page.locator("#hud-search")).toBeFocused();
   await page.keyboard.press("Escape");
@@ -2685,4 +2685,95 @@ test("texts of a stamp are checked for changes, pictures are kept a while", asyn
   const at = `/library/redstone/${andGate.id}`;
   expect((await request.get(`${at}/stamp.json`)).headers()["cache-control"]).toBe("no-cache");
   expect((await request.get(`${at}/schematic.schem`)).headers()["cache-control"]).toBe("max-age=300");
+});
+
+test("the start page fills the view while no stamp is open, and brings back the last ones", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto("/");
+  const start = page.locator("#start-page");
+  await expect(start).toBeVisible();
+  await expect(start).not.toContainText("Pick up where you left off");
+  await expect(page.locator("#camera-root")).toBeHidden();
+
+  await page.goto(`/#/redstone/${andGate.id}`);
+  await expect(page.locator("#hud-materials-title")).toHaveText(andGate.name);
+  await expect(start).toBeHidden();
+  await page.getByRole("button", { name: /^Start page/ }).click();
+  await expect(start).toContainText("Pick up where you left off");
+  await expect(start.locator(".start-hero-name")).toHaveText(andGate.name);
+  await expect(page.locator("#hud-materials")).toBeHidden();
+
+  // A new visit starts here too, and a reload stays.
+  await page.reload();
+  await expect(start.locator(".start-hero-name")).toHaveText(andGate.name);
+  await start.getByRole("button", { name: "Open", exact: true }).click();
+  await expect(start).toBeHidden();
+  await expect(page.locator("#hud-materials-title")).toHaveText(andGate.name);
+  await expect(page.locator("#hud-library-title")).toHaveText(/Redstone/i);
+
+  await page.keyboard.press("h");
+  await start.getByRole("button", { name: "Surprise me" }).click();
+  await expect(start).toBeHidden();
+  await expect(page.locator("#hud-materials")).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("on a phone the build and one panel share the screen", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/#/redstone/${andGate.id}`);
+  const world = page.locator("#world");
+  const tab = (name: string) => page.locator("#phone-tabs").getByRole("button", { name });
+  const height = async () => (await world.boundingBox())!.height;
+  await expect(tab("View")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".hud-library")).toBeHidden();
+  await expect(page.locator("#hud-materials")).toBeHidden();
+  const whole = await height();
+  expect(whole).toBeGreaterThan(700);
+
+  await tab("Build").click();
+  await expect(page.locator("#hud-materials")).toBeVisible();
+  await expect.poll(height).toBeLessThan(whole / 2);
+  // Side by side, never one over the other.
+  const panel = (await page.locator("#hud-materials").boundingBox())!;
+  expect(panel.y).toBeGreaterThanOrEqual((await height()) - 1);
+  await expect(page.locator("#world canvas")).toHaveJSProperty("clientHeight", Math.round(await height()));
+
+  await tab("More").click();
+  await expect.poll(height).toBe(0);
+  await tab("Less").click();
+  await tab("Stamps").click();
+  await expect(page.locator("#hud-materials")).toBeHidden();
+  const other = page.locator("#hud-library-grid .hud-thumb:not(.selected)").first();
+  await other.click();
+  await expect(tab("Stamps")).toHaveAttribute("aria-pressed", "true");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await expect(page.locator("#phone-tabs")).toBeHidden();
+  await expect(page.locator("#hud-materials")).toBeVisible();
+  await expect(page.locator(".hud-library")).toBeVisible();
+});
+
+test("looking down from above never turns the view over, and Reset takes over from a move", async ({ page }) => {
+  await page.goto(`/#/redstone/${andGate.id}`);
+  type Debug = { __stampDebug: { snapshot(): { camera: number[]; vertices: number } } };
+  await expect.poll(() => page.evaluate(() => (window as unknown as Debug).__stampDebug.snapshot().vertices)).toBeGreaterThan(0);
+  const camera = () => page.evaluate(() => (window as unknown as Debug).__stampDebug.snapshot().camera);
+  const usual = await camera();
+  const sides = page.evaluate(async () => {
+    const seen: number[] = [];
+    const until = performance.now() + 1500;
+    while (performance.now() < until) {
+      await new Promise(requestAnimationFrame);
+      const [x, , z, tx, , tz] = (window as unknown as Debug).__stampDebug.snapshot().camera;
+      seen.push(x - tx + z - tz);
+    }
+    return Math.min(...seen);
+  });
+  for (let i = 0; i < 4; i++) await page.keyboard.press("w");
+  expect(await sides).toBeGreaterThanOrEqual(-0.02);
+
+  await page.keyboard.press("d");
+  await page.keyboard.press("r");
+  await expect.poll(async () => (await camera()).every((n, i) => Math.abs(n - usual[i]) < 0.05)).toBe(true);
 });

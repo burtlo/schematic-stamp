@@ -140,6 +140,9 @@ export function createVirtualGrid(
       if (from > 0) {
         const room = Math.max(0, scroller.clientHeight - after.rowHeight);
         scroller.scrollTop = topOf(kept, after) - Math.min(down, room);
+      } else if (inView) {
+        // The list stays at its top, unless that would push the open stamp out of sight.
+        scroller.scrollTop = Math.max(0, topOf(kept, after) + after.rowHeight - scroller.clientHeight);
       }
       render(true);
     },

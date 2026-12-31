@@ -5,13 +5,12 @@ import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { isPretty, setPretty } from "./daylight";
+import { stageFor } from "./stage";
 import { createSky, prettyUniforms, SUN_DIRECTION } from "./prettyLight";
 
 /** Width of a shadow map pixel, in blocks: fine enough for a fence post, wide enough for a soft edge. */
 const SHADOW_PIXEL = 0.03;
 const SHADOW_SIZES = [1024, 2048, 4096];
-/** Radius of the ground, which is where its fade ends. */
-const GROUND_RADIUS = 40;
 /** Moving water is drawn this often. */
 const RIPPLE_MS = 50;
 
@@ -78,7 +77,9 @@ export function createPrettyView(renderer: THREE.WebGLRenderer, scene: THREE.Sce
       .multiply(sunCamera.projectionMatrix)
       .multiply(sunCamera.matrixWorldInverse);
     prettyUniforms.sunTexel.value.set(1 / wanted, (2 * radius) / wanted);
-    prettyUniforms.fadeFrom.value = Math.min(GROUND_RADIUS - 2, Math.max(24, radius));
+    const { ground } = stageFor(2 * found);
+    prettyUniforms.fadeTo.value = ground;
+    prettyUniforms.fadeFrom.value = Math.min(ground - 2, Math.max(24, radius));
     caster.geometry = geometry;
     caster.visible = source !== null;
     if (source) cutout.map = (source.material as THREE.MeshBasicMaterial[])[0].map;

@@ -9,6 +9,7 @@ test("photos replace the drawn pictures, with one drawn picture kept at the end"
   assert.deepEqual(picturesOf("/library/a/b", 2), { previews: ["/library/a/b/preview_0.png", "/library/a/b/preview_1.png"], thumb: "/library/a/b/thumb.webp" });
   assert.deepEqual(picturesOf("/library/a/b", 4, [2, 7]), {
     previews: ["/library/a/b/photo_0.webp?v=7", "/library/a/b/photo_1.webp?v=7", "/library/a/b/preview_0.png"],
+    cover: "/library/a/b/photo_0.webp?v=7",
     thumb: "/library/a/b/photo_thumb.webp?v=7",
   });
 });

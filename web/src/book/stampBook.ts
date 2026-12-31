@@ -42,6 +42,8 @@ import { blockToolsHtml, mountBlockFilter } from "./blockTools";
 import { mountDesignPanel, type DesignInfo } from "./designPanel";
 import { mountBuildPalettes } from "./buildPalettes";
 import { mountPictureOutlines } from "./pictureOutline";
+import { addRecent, readRecent, writeRecent } from "./recent";
+import { mountStartPage } from "./startPage";
 import { cardTile, indexShapes, onePerShape, shapeIndex } from "./shapes";
 import { isDialogOpen } from "../viewer/overlays";
 import type { Texture } from "../viewer/texture";
@@ -103,6 +105,10 @@ export type Stamp = {
   tags?: string[];
   size?: string;
   previews: string[];
+  /** Which drawn picture shows the front, for stamps with a cover. */
+  front?: number;
+  /** A larger picture cut close around the build (cover_<front>.webp, 384px), or its first photo. */
+  cover?: string;
   /** Small grid thumbnail (thumb.webp, 128px). */
   thumb?: string;
   schem: string;
@@ -194,7 +200,7 @@ export type Catalog = {
 /** Slim index entry as written to catalog.json. */
 export type CatalogEntry = Pick<
   Stamp,
-  "id" | "category" | "name" | "tags" | "size" | "blocks" | "main" | "summary" | "src" | "kinds" | "fit" | "added" | "facts" | "madeFrom" | "steps" | "shape" | "photos"
+  "id" | "category" | "name" | "tags" | "size" | "blocks" | "main" | "summary" | "src" | "kinds" | "fit" | "added" | "facts" | "madeFrom" | "steps" | "shape" | "photos" | "front"
 >;
 
 export const PREVIEW_COUNT = 4;
@@ -209,7 +215,7 @@ export function hydrateCatalog(raw: { categories: string[]; stamps: CatalogEntry
       return {
         ...entry,
         tags: entry.tags ?? [entry.category],
-        ...picturesOf(base, PREVIEW_COUNT, entry.photos),
+        ...picturesOf(base, PREVIEW_COUNT, entry.photos, entry.front),
         schem: `${base}/schematic.schem`,
         materials: [],
       };
@@ -371,6 +377,10 @@ function refill<T>(map: Record<string, T>, key: string): void {
 export type StampHudHandle = {
   select: (stampId?: string) => void;
   selected: () => Stamp | null;
+  /** Close the open stamp and show the start page. */
+  start: () => void;
+  /** Open a build picked at random. */
+  surprise: () => void;
   /** Mark the hovered block's row in the materials list and its rows (labels) in the Block setup list. */
   highlightMaterial: (itemId: string | null, settingLabels?: string[]) => void;
   /** Fill the lists read from a loaded schematic: blocks to set up by hand, and every kind of block. */
@@ -727,7 +737,7 @@ export function mountStampHud(
   function visibleStamps(): Stamp[] {
     if (showingCategories()) return [];
     const stamps = sortStamps(filterStamps(catalog.stamps, state.tab, state.search, state.favorites, filterOptions()), state.sort);
-    return grouped() ? onePerShape(stamps, state.selectedId) : stamps;
+    return grouped() ? onePerShape(stamps, state.selectedId, shapes.covers) : stamps;
   }
 
   function selectedStamp(): Stamp | null {
@@ -737,8 +747,50 @@ export function mountStampHud(
   function pickStamp(stamp: Stamp): void {
     state.selectedId = stamp.id;
     render();
-    onSelect(stamp);
+    show(stamp);
   }
+
+  let recent = readRecent();
+  let recentTimer = 0;
+  /** Put a stamp in the view, and remember it once it was looked at. */
+  function show(stamp: Stamp): void {
+    onSelect(stamp);
+    clearTimeout(recentTimer);
+    const remember = () => {
+      recent = addRecent(readRecent(), stamp.id, (id) => shapes.palettesOf(stamp).some((palette) => palette.id === id));
+      writeRecent(recent);
+    };
+    // The arrow keys walk past stamps on the way to another.
+    if (passing) recentTimer = window.setTimeout(remember, 1500);
+    else remember();
+  }
+
+  /** Close the open stamp and show the start page: what was open lately, favorites, and something to look at. */
+  function goToStart(): void {
+    clearTimeout(recentTimer);
+    if (sharing) setSharing(false);
+    state.selectedId = "";
+    render();
+  }
+
+  const startPage = mountStartPage({
+    all: catalog.stamps,
+    builds: () => shapes.count(catalog.stamps),
+    palettesOf: shapes.palettesOf,
+    covers: shapes.covers,
+    recent: () => recent.map((id) => byId.get(id)).filter((stamp): stamp is Stamp => !!stamp),
+    favorites: () => state.favorites.map((id) => byId.get(id)).filter((stamp): stamp is Stamp => !!stamp),
+    label,
+    open(stamp) {
+      // The library opens at it too, unless it shows it already.
+      if (state.tab !== stamp.category && !gridStamps.includes(stamp)) {
+        openCategory(stamp.category);
+        state.blocks = [];
+      }
+      pickStamp(stamp);
+    },
+    openFavorites: () => openCategory("favorites"),
+  });
 
   function openCategory(tab: string): void {
     homeSearch = state.search;
@@ -821,9 +873,9 @@ export function mountStampHud(
 
   const sizeNow = () => LIBRARY_SIZES[state.layout][state.sizes[state.layout]];
 
-  /** The small thumbnail, or the full preview once it is shown larger than that. */
+  /** The small thumbnail, or a larger picture once it is shown larger than that. */
   function pictureOf(stamp: Stamp): string {
-    const preview = stamp.previews?.[0];
+    const preview = stamp.cover ?? stamp.previews?.[0];
     return (sizeNow().sharp && preview) || stamp.thumb || preview || "";
   }
 
@@ -875,9 +927,12 @@ export function mountStampHud(
   function setSize(value: number): void {
     const next = librarySize(value);
     if (next === state.sizes[state.layout]) return;
-    state.sizes[state.layout] = next;
+    // Changed only once the grid has measured where the stamps are at the size they have.
+    libraryGrid().rescale(() => {
+      state.sizes[state.layout] = next;
+      applyLayout();
+    }, gridStamps.findIndex((s) => s.id === state.selectedId));
     save();
-    libraryGrid().rescale(applyLayout, gridStamps.findIndex((s) => s.id === state.selectedId));
     renderNav();
   }
 
@@ -1567,6 +1622,7 @@ export function mountStampHud(
     renderBlockFilter();
     if (sharing) renderShareBar();
     renderMaterials();
+    startPage.show(!state.selectedId);
     save();
     book?.refresh();
     keepIn?.refresh();
@@ -2000,7 +2056,7 @@ export function mountStampHud(
     if (stamp) gameMenu.press(stamp);
   });
   book = mountBookView({
-    stamps: () => (showingCategories() ? onePerShape(sortStamps(catalog.stamps, state.sort), state.selectedId) : gridStamps),
+    stamps: () => (showingCategories() ? onePerShape(sortStamps(catalog.stamps, state.sort), state.selectedId, shapes.covers) : gridStamps),
     place: () => placeLabel(state.tab),
     places: () => [
       { tab: "", label: "All stamps", count: shapes.count(catalog.stamps) },
@@ -2263,10 +2319,9 @@ export function mountStampHud(
     return { tab: tab ? decodeURIComponent(tab) : "", id: id ? decodeURIComponent(id) : "" };
   };
   const opened = parseHash();
-  if (opened) {
-    state.tab = opened.tab;
-    if (opened.id) state.selectedId = opened.id;
-  }
+  if (opened) state.tab = opened.tab;
+  // Only an address opens a stamp; without one the start page offers the last.
+  state.selectedId = opened && byId.has(opened.id) ? opened.id : "";
   /** Back at a stamp that was open before. The library stays where it is when it shows that stamp, else it goes back too. */
   function returnTo(stamp: Stamp, tab: string, search: string): void {
     const shows = () => (grouped() ? shapeIndex(gridStamps, stamp) >= 0 : gridStamps.includes(stamp));
@@ -2281,7 +2336,7 @@ export function mountStampHud(
       if (!visibleStamps().some((item) => item.id === stamp.id)) go(stamp.category, "");
     }
     render();
-    onSelect(stamp);
+    show(stamp);
   }
   // Back and Forward, and a link pasted into an open tab (or typed in the address bar), which opens that category and stamp.
   window.addEventListener("popstate", () => {
@@ -2388,7 +2443,7 @@ export function mountStampHud(
   render();
 
   const initial = selectedStamp();
-  if (initial) onSelect(initial);
+  if (initial) show(initial);
 
   return {
     select(stampId) {
@@ -2419,6 +2474,8 @@ export function mountStampHud(
       search.select();
     },
     back: goBack,
+    start: goToStart,
+    surprise: () => startPage.surprise(),
     step: (way) => trail.go(way),
     mountBackForward(host) {
       paintBackForward = mountBackForward(host, trail, (id) => byId.get(id)?.name ?? "");
