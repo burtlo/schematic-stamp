@@ -2507,7 +2507,7 @@ test("book page: palettes keep the picture's angle and mark new blocks; similar 
   await expect(about.locator("[data-back]")).toBeHidden();
 
   // Open is the way out, on the palette shown.
-  await about.locator("[data-open]").click();
+  await about.locator(".page-open").click();
   await expect(about).toHaveCount(0);
   await expect(page.locator("#hud-materials-title")).toHaveText(third.name);
   expect(errors.filter((text) => !text.startsWith("Failed to load resource"))).toEqual([]);
@@ -2760,20 +2760,67 @@ test("on a phone the build and one panel share the screen", async ({ page }) => 
   expect(panel.y).toBeGreaterThanOrEqual((await height()) - 1);
   await expect(page.locator("#world canvas")).toHaveJSProperty("clientHeight", Math.round(await height()));
 
-  await tab("More").click();
+  // The panel's own handle, tapped or dragged, gives it the screen, half of it, or puts it away.
+  const handle = page.locator("#phone-handle");
+  const drag = async (by: number) => {
+    const box = (await handle.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 + by, { steps: 4 });
+    await page.mouse.up();
+  };
+  await handle.click();
   await expect.poll(height).toBe(0);
-  await tab("Less").click();
+  await handle.click();
+  await expect.poll(height).toBeGreaterThan(200);
+  await drag(-120);
+  await expect.poll(height).toBe(0);
+  await drag(120);
+  await expect.poll(height).toBeGreaterThan(200);
+  await drag(120);
+  await expect(tab("3D view")).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(height).toBe(whole);
+
+  // Stamps is the gallery itself, and opening a build from it leads to the build.
   await tab("Stamps").click();
-  await expect(page.locator("#hud-materials")).toBeHidden();
-  const other = page.locator("#hud-library-grid .hud-thumb:not(.selected)").first();
+  await expect(page.locator(".book-view")).toBeVisible();
+  const other = page.locator(`.book-tile:not([data-id="${andGate.id}"])`).first();
   await other.click();
   await expect(tab("Stamps")).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Open in 3D" }).click();
+  await expect(tab("3D view")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".book-view")).toHaveCount(0);
+  expect(page.url()).not.toContain(andGate.id);
+  await tab("Home").click();
+  await expect(page.locator("#start-page")).toBeVisible();
+  await expect(tab("Home")).toHaveAttribute("aria-pressed", "true");
+  await expect(tab("3D view")).toBeDisabled();
+  await page.locator(".start-card").first().click();
+  await expect(tab("3D view")).toHaveAttribute("aria-pressed", "true");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
 
   await page.setViewportSize({ width: 1400, height: 900 });
   await expect(page.locator("#phone-tabs")).toBeHidden();
   await expect(page.locator("#hud-materials")).toBeVisible();
   await expect(page.locator(".hud-library")).toBeVisible();
+});
+
+test("a wide screen starts with the start page and has none of the phone's buttons", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator("#start-page .start-card").first()).toBeVisible();
+  await expect(page.locator(".book-view")).toHaveCount(0);
+  await expect(page.locator("#hud-book-open")).toBeVisible();
+  await page.locator('.hud-cat[data-tab="redstone"]').click();
+  await expect(page.locator(".hud-library .hud-thumb").first()).toBeVisible();
+  await expect(page.locator(".book-view")).toHaveCount(0);
+  await page.locator("#hud-book-open").click();
+  await expect(page.locator(".book-close")).toBeVisible();
+  await expect(page.locator(".page-open")).toBeVisible();
+  for (const own of await page.locator(".book-only-phone, .page-go, #phone-tabs, #phone-handle").all()) await expect(own).toBeHidden();
+  await page.locator(".page-open").click();
+  await expect(page.locator(".stamp-nav")).toBeVisible();
+  await expect(page.locator(".hud-library")).toBeVisible();
+  await expect(page.locator("#hud-materials")).toBeVisible();
 });
 
 test("looking down from above never turns the view over, and Reset takes over from a move", async ({ page }) => {
@@ -2895,7 +2942,7 @@ test("while the stamps are on their way, an opening view covers the page, on a p
   await expect(page.locator(".camera-toolbar")).toBeHidden();
   await expect(page.locator("#opening")).toHaveCSS("opacity", "1");
   send();
-  await expect(page.locator("#start-page")).toBeVisible();
+  await expect(page.locator(".book-view")).toBeVisible();
   await expect(page.locator("#opening")).toHaveCount(0);
   await expect(page.locator("#phone-tabs")).toBeVisible();
 });
@@ -2905,6 +2952,8 @@ test("on a phone no two buttons lie on each other, and icons sit in the middle o
   await page.setViewportSize({ width: 390, height: 760 });
   for (const pane of ["stamps", "build"]) {
     await page.locator(`[data-pane-tab="${pane}"]`).click();
+    if (pane === "stamps") await page.locator("[data-to-categories]").click();
+    await expect(page.locator(".book-view")).toHaveCount(0);
     const covered = await page.locator("#hud-root button").evaluateAll((all) =>
       all.flatMap((button) => {
         const { x, y, width, height } = button.getBoundingClientRect();
@@ -2919,6 +2968,7 @@ test("on a phone no two buttons lie on each other, and icons sit in the middle o
     expect(covered).toEqual([]);
   }
   await page.locator('[data-pane-tab="stamps"]').click();
+  await page.locator("[data-to-categories]").click();
   for (const layout of ["grid", "list"]) {
     const off = await page.locator(`[data-layout="${layout}"]`).evaluate((button) => {
       const [outer, inner] = [button, button.querySelector("svg")!].map((el) => el.getBoundingClientRect());
@@ -2926,24 +2976,20 @@ test("on a phone no two buttons lie on each other, and icons sit in the middle o
     });
     expect(Math.max(...off)).toBeLessThan(0.6);
   }
-  // Nothing folds the panel and leaves its half empty; its tab puts it away.
+  // Nothing folds the panel and leaves the screen empty; its tab leads back to the gallery.
   await page.locator("#hud-library-title").dblclick();
   await page.locator(".hud-library .panel-fold").evaluate((fold: HTMLButtonElement) => fold.click());
   await expect(page.locator(".hud-library-scroll")).toBeVisible();
   await expect(page.locator(".hud-library")).not.toHaveClass(/collapsed/);
-  await page.waitForTimeout(500); // Sooner would be a double tap.
   await page.locator('[data-pane-tab="stamps"]').click();
-  await expect(page.locator(".hud-library")).toBeHidden();
-  await page.locator('[data-pane-tab="stamps"]').click();
-  await page.locator("#hud-book-open").click();
+  await expect(page.locator(".book-view")).toHaveCount(1);
   await expect(page.locator(".book-view")).toBeVisible();
 });
 
 test("the bars cast a shadow on the stamps only while some lie beneath them", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 640 });
   await page.goto("/#/redstone");
-  await page.locator('[data-pane-tab="stamps"]').click();
-  const list = page.locator(".hud-library-scroll");
+  const list = page.locator(".book-pages");
   const shadows = () => list.evaluate((el) => ["::before", "::after"].map((edge) => Number(getComputedStyle(el, edge).opacity)));
   await expect.poll(shadows).toEqual([0, 1]);
   await list.evaluate((el) => el.scrollTo(0, 120));
@@ -2951,6 +2997,8 @@ test("the bars cast a shadow on the stamps only while some lie beneath them", as
   await list.evaluate((el) => el.scrollTo(0, el.scrollHeight));
   await expect.poll(shadows).toEqual([1, 0]);
   // The view chosen is marked inside the frame around the two.
+  await page.locator("[data-to-categories]").click();
+  await expect(page.locator(".book-view")).toHaveCount(0);
   await page.locator('[data-layout="list"]').click();
   const [frame, chosen] = await page.locator('[data-layout="list"]').evaluate((button) => [button.parentElement!, button].map((el) => el.getBoundingClientRect().right));
   expect(chosen).toBeLessThan(frame);
@@ -2967,6 +3015,7 @@ test("start page: a missing picture gives way to another of the build, and on a 
   await page.setViewportSize({ width: 390, height: 760 });
   await page.route(/\/cover_\d\.webp/, (route) => route.fulfill({ status: 404, body: "" }));
   await page.goto("/");
+  await page.locator('[data-pane-tab="home"]').click();
   const drawn = page.locator("#start-page .traced").first();
   test.skip(!(await drawn.count().then((n) => n || page.waitForSelector("#start-page .start-card").then(() => drawn.count()))), "needs a drawn picture on the page");
   await drawn.scrollIntoViewIfNeeded();
@@ -2998,7 +3047,7 @@ const unfit = (page: Page) =>
       for (let up = button.parentElement; up; up = up.parentElement) {
         const { overflowX, overflowY } = getComputedStyle(up);
         const edge = up.getBoundingClientRect();
-        if (/auto|scroll/.test(overflowY) && (y < edge.top || y > edge.bottom)) cut = true;
+        if (/auto|scroll/.test(overflowY) && (y < edge.top + up.clientTop || y > edge.bottom)) cut = true;
         if (/auto|scroll/.test(overflowX) && up.scrollWidth > up.clientWidth + 1) cut = true;
       }
       if (cut) continue;
@@ -3018,20 +3067,23 @@ for (const [device, width, height] of [["a very small phone", 320, 568], ["a pho
     const pane = (name: string) => page.locator(`[data-pane-tab="${name}"]`).click();
     const fits = async (where: string) => expect.poll(() => unfit(page), { message: where }).toEqual([]);
     await page.goto("/");
+    await expect(page.locator(".book-tile").first()).toBeVisible();
+    await fits("every stamp");
+    await pane("home");
     await expect(page.locator("#start-page .start-card").first()).toBeVisible();
     await fits("start page");
     await pane("stamps");
+    await page.locator("[data-to-categories]").click();
+    await expect(page.locator(".book-view")).toHaveCount(0);
     await fits("categories");
     await page.locator('.hud-cat[data-tab="redstone"]').click();
-    await fits("stamps as pictures");
-    await page.locator('.hud-library [data-layout="list"]').click();
-    await fits("stamps as a list");
-    await page.locator("#hud-book-open").click();
     await expect(page.locator(".book-tile").first()).toBeVisible();
-    await fits("full-screen book");
-    // The stamps get at least a third of it.
+    await fits("stamps as pictures");
+    // The stamps get at least a third of the screen, and the way into 3D is in sight.
     expect((await page.locator(".book-pages").boundingBox())!.height).toBeGreaterThan(height / 3);
-    await page.locator(".book-close").click();
+    await expect(page.locator(".page-go")).toBeInViewport({ ratio: 1 });
+    await page.locator('[data-book-layout="list"]').click();
+    await fits("stamps as a list");
     await page.goto(`/#/redstone/${andGate.id}`);
     await page.reload();
     await expect(page.locator("#hud-visible-list li").first()).toBeAttached();

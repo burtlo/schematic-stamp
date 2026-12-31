@@ -42,6 +42,7 @@ import { blockToolsHtml, mountBlockFilter } from "./blockTools";
 import { mountDesignPanel, type DesignInfo } from "./designPanel";
 import { mountBuildPalettes } from "./buildPalettes";
 import { arriving, takeOff } from "../viewer/flight";
+import { SHOW_VIEW, type Gallery } from "../viewer/phoneLayout";
 import { shadeEdges } from "../viewer/edgeShade";
 import { mountPictureOutlines, outlineOf } from "./pictureOutline";
 import { addRecent, readRecent, writeRecent } from "./recent";
@@ -383,6 +384,8 @@ export type StampHudHandle = {
   selected: () => Stamp | null;
   /** Close the open stamp and show the start page. */
   start: () => void;
+  /** The full-screen book, which is where a phone shows the stamps. */
+  gallery: Gallery;
   /** Open a build picked at random. */
   surprise: () => void;
   /** Mark the hovered block's row in the materials list and its rows (labels) in the Block setup list. */
@@ -753,6 +756,7 @@ export function mountStampHud(
     if (!state.selectedId && arriving(stamp.id) === null) takeOff(stamp.id, root.querySelector<HTMLImageElement>(`#hud-library-grid [data-id="${CSS.escape(stamp.id)}"] img`));
     state.selectedId = stamp.id;
     render();
+    document.dispatchEvent(new Event(SHOW_VIEW));
     show(stamp);
   }
 
@@ -779,6 +783,7 @@ export function mountStampHud(
     if (sharing) setSharing(false);
     state.selectedId = "";
     render();
+    document.dispatchEvent(new Event(SHOW_VIEW));
   }
 
   const startPage = mountStartPage({
@@ -2114,6 +2119,16 @@ export function mountStampHud(
     rename,
     describeAs: (id, text) => describe(id, "description", text),
     game: gameMenu,
+    toCategories() {
+      goBack();
+      book?.leave();
+    },
+    sorts: () => LIBRARY_SORTS,
+    sort: () => state.sort,
+    setSort(value) {
+      state.sort = sortMenu.value = value as LibrarySort;
+      render();
+    },
     onClose: () => panelPhotos?.check(),
     isStarred: (id) => state.favorites.includes(id),
     toggleStar: (id) => setKept("favorites", id, !state.favorites.includes(id)),
@@ -2196,6 +2211,8 @@ export function mountStampHud(
       return;
     }
     openCategory(btn.dataset.tab!);
+    // A phone shows them in the gallery, except while picking some to share.
+    if (!sharing && document.documentElement.hasAttribute("data-phone")) book?.open();
   });
   fold(".hud-materials", ".hud-materials-head", "materials", "materials");
   fold(".hud-info", ".hud-info-head", "block-info", "block info");
@@ -2486,6 +2503,7 @@ export function mountStampHud(
     },
     back: goBack,
     start: goToStart,
+    gallery: { home: goToStart, open: () => book?.open(), leave: () => book?.leave(), isOpen: () => Boolean(book?.isOpen()) },
     surprise: () => startPage.surprise(),
     step: (way) => trail.go(way),
     mountBackForward(host) {

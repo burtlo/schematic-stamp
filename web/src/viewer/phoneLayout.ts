@@ -1,60 +1,66 @@
 /**
- * On a screen too narrow for a panel on each side, the build gets the top and one panel at a time the bottom, picked with
- * the tabs along the edge. styles.css lays it out from what is set on the page here: data-phone, data-pane and data-tall.
+ * On a screen too narrow for a panel on each side the tabs along the edge lead to four places: the start page, the
+ * stamps (the full-screen gallery, with the list of categories behind it), the build in 3D, and the build's own panel.
+ * styles.css lays them out from what is set on the page here: data-phone, data-pane and data-tall.
  */
 import { icon, type IconName } from "../icons/icons";
 
 /** Too narrow for both columns, or a phone on its side. */
 export const PHONE = "(max-width: 900px), (max-height: 480px) and (max-width: 1000px)";
-
-const DOUBLE_TAP_MS = 450;
+/** Sent on the document when a build is opened, or the start page: both show where the 3D view is. */
+export const SHOW_VIEW = "stamp-book:show-view";
 
 export type Pane = "view" | "stamps" | "build";
 
-const TABS: { pane: Pane; icon: IconName; label: string }[] = [
-  { pane: "view", icon: "cube", label: "View" },
+/** The full-screen book, and what closes the open build for the start page. */
+export type Gallery = { home: () => void; open: () => void; leave: () => void; isOpen: () => boolean };
+
+/** The start page stands where the 3D view does while no build is open. */
+const TABS: { pane: Pane | "home"; icon: IconName; label: string }[] = [
+  { pane: "home", icon: "house", label: "Home" },
   { pane: "stamps", icon: "grid", label: "Stamps" },
+  { pane: "view", icon: "cube", label: "3D view" },
   { pane: "build", icon: "list", label: "Build" },
 ];
+/** How far the handle is dragged before it counts, in pixels. */
+const DRAG = 24;
 
-/** The panel to show once a stamp was opened or closed: the start page takes over, and a stamp tapped in the list stays in reach of it. */
-export function paneAfter(pane: Pane, closed: boolean): Pane {
-  if (closed) return "view";
-  return pane === "stamps" ? "stamps" : "view";
+/** What the handle does after being dragged `by` pixels down (up is negative), or tapped: how the panel stands next. */
+export function afterHandle(tall: boolean, by: number): "tall" | "half" | "away" {
+  if (Math.abs(by) < DRAG) return tall ? "half" : "tall";
+  if (by < 0) return "tall";
+  return tall ? "half" : "away";
 }
 
-export function mountPhoneLayout(hudRoot: HTMLElement): void {
+export function mountPhoneLayout(hudRoot: HTMLElement, gallery: Gallery): void {
   const page = document.documentElement;
   const narrow = window.matchMedia(PHONE);
   let pane: Pane = "view";
   let tall = false;
-  let tapped = -Infinity;
   const starting = () => page.hasAttribute("data-start");
 
   const bar = document.createElement("nav");
   bar.id = "phone-tabs";
   bar.setAttribute("aria-label", "Show");
-  bar.innerHTML = `${TABS.map((tab) => `<button type="button" data-pane-tab="${tab.pane}">${icon(tab.icon, 20)}<span>${tab.label}</span></button>`).join("")}
-    <button type="button" class="phone-tall" data-tall-toggle>${icon("up", 20)}<span></span></button>`;
-  hudRoot.after(bar);
-  const tallButton = bar.querySelector<HTMLButtonElement>("[data-tall-toggle]")!;
+  bar.innerHTML = TABS.map((tab) => `<button type="button" data-pane-tab="${tab.pane}">${icon(tab.icon, 20)}<span>${tab.label}</span></button>`).join("");
+  const handle = document.createElement("button");
+  handle.type = "button";
+  handle.id = "phone-handle";
+  hudRoot.after(handle, bar);
 
   function paint(): void {
     page.toggleAttribute("data-phone", narrow.matches);
     page.dataset.pane = pane;
-    page.toggleAttribute("data-tall", tall);
+    page.toggleAttribute("data-tall", tall && pane === "build");
     for (const button of bar.querySelectorAll<HTMLButtonElement>("[data-pane-tab]")) {
-      const mine = button.dataset.paneTab === pane;
+      const mine = button.dataset.paneTab === (starting() && pane === "view" ? "home" : pane);
       button.classList.toggle("active", mine);
       button.setAttribute("aria-pressed", String(mine));
-      if (button.dataset.paneTab === "view") button.querySelector("span")!.textContent = starting() ? "Start" : "View";
-      if (button.dataset.paneTab === "build") button.disabled = starting();
+      // Nothing to show without a build.
+      button.disabled = starting() && (button.dataset.paneTab === "view" || button.dataset.paneTab === "build");
     }
-    // With no build above it there is nothing to share the screen with.
-    tallButton.disabled = pane === "view" || starting();
-    tallButton.classList.toggle("down", tall);
-    tallButton.querySelector("span")!.textContent = tall ? "Less" : "More";
-    tallButton.title = tall ? "Show the build above the panel" : "Give the panel the whole screen";
+    handle.setAttribute("aria-label", tall ? "Show the build above the panel" : "Give the panel the whole screen");
+    handle.setAttribute("aria-expanded", String(tall));
     // A panel folded on a wide screen would leave its half empty.
     if (narrow.matches && pane !== "view") {
       const folded = pane === "stamps" ? ".hud-library.collapsed" : ".hud-materials.collapsed";
@@ -62,27 +68,58 @@ export function mountPhoneLayout(hudRoot: HTMLElement): void {
     }
   }
 
+  function go(next: Pane): void {
+    pane = next;
+    tall = false;
+    if (next !== "stamps") gallery.leave();
+    paint();
+    if (next === "stamps") gallery.open();
+  }
+
   bar.addEventListener("click", (event) => {
-    const button = (event.target as HTMLElement).closest<HTMLButtonElement>("button");
-    if (!button) return;
-    // The second tap of a double tap would undo the first.
-    const again = event.timeStamp - tapped < DOUBLE_TAP_MS;
-    tapped = event.timeStamp;
-    if (again && button !== tallButton && button.dataset.paneTab === pane) return;
-    if (button === tallButton) tall = !tall;
-    // Its tab puts an open panel away again, for the whole build.
-    else pane = button.dataset.paneTab === pane ? "view" : (button.dataset.paneTab as Pane);
+    const button = (event.target as HTMLElement).closest<HTMLButtonElement>("[data-pane-tab]");
+    const next = button?.dataset.paneTab as Pane | "home" | undefined;
+    if (next === "home") return gallery.home();
+    // The categories lie under the same tab as the gallery: it leads back there.
+    if (next && (next !== pane || (next === "stamps" && !gallery.isOpen()))) go(next);
+  });
+
+  let from: number | null = null;
+  let by = 0;
+  handle.addEventListener("pointerdown", (event) => {
+    from = event.clientY;
+    by = 0;
+    handle.setPointerCapture(event.pointerId);
+  });
+  handle.addEventListener("pointermove", (event) => {
+    if (from !== null) by = event.clientY - from;
+  });
+  handle.addEventListener("click", () => {
+    const next = afterHandle(tall, by);
+    from = null;
+    by = 0;
+    if (next === "away") return go("view");
+    tall = next === "tall";
     paint();
   });
 
+  const showView = () => {
+    if (pane === "stamps") go("view");
+  };
+  document.addEventListener(SHOW_VIEW, showView);
   let started = starting();
   new MutationObserver(() => {
     if (starting() === started) return;
     started = starting();
-    pane = paneAfter(pane, started);
-    if (!started) tall = false;
-    paint();
+    // Closing a build leads to the start page; opening one from there shows it.
+    if (started || pane === "stamps") go("view");
+    else paint();
   }).observe(page, { attributes: true, attributeFilter: ["data-start"] });
-  narrow.addEventListener("change", paint);
+  narrow.addEventListener("change", () => {
+    if (gallery.isOpen()) pane = "stamps";
+    paint();
+  });
   paint();
+  // A phone starts with the stamps, unless the address is that of a build.
+  if (narrow.matches && starting()) go("stamps");
 }
