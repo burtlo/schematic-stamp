@@ -118,6 +118,26 @@ function neighborOk(
 /** Clear blocks that hide the faces they share with the same block, as glass and water do in game. */
 const SELF_CULLING = /^minecraft:(water|ice|frosted_ice|slime_block|honey_block|glass|tinted_glass|[a-z_]+_stained_glass)$/;
 
+const DOOR = /_door\[/;
+
+const doorCaps = new WeakMap<BakedState, Quad | null>();
+
+/** The face that closes a door half where the other half goes. Models leave it out, so a half alone looks hollow. */
+function doorCap(state: string, baked: BakedState): Quad | null {
+  if (!DOOR.test(state)) return null;
+  let cap = doorCaps.get(baked);
+  if (cap === undefined) {
+    const upper = state.includes("half=upper");
+    const end = baked.quads.find((quad) => quad.cull === (upper ? "up" : "down"));
+    // The door's outer end turned over; its corners go the other way round to face outward.
+    cap = end
+      ? { ...end, verts: end.verts.map(([x, y, z]) => [x, 1 - y, z]).reverse(), uvs: [...end.uvs].reverse(), shade: upper ? 0.5 : 1, cull: upper ? "down" : "up" }
+      : null;
+    doorCaps.set(baked, cap);
+  }
+  return cap;
+}
+
 /** How much light a face corner keeps by how many of the cells around it are open (Minecraft's smooth lighting). */
 export const AO_LEVELS = [0.4, 0.6, 0.8, 1];
 
@@ -274,7 +294,9 @@ export function buildSchematicMesh(
         const { positions, uvs, colors, lights, surfaces, tones } = clear ? glass : opaque;
         const given = lightNumbers(state, assets)[0];
         const made = block === "minecraft:water" ? WATER : clear ? GLASS : 0;
-        for (const quad of baked.quads) {
+        const cap = hidden && doorCap(state, baked);
+        const capped = cap && hidden(x, y + CULL_DELTA[cap.cull!][1], z);
+        for (const quad of capped ? [...baked.quads, cap] : baked.quads) {
           if (quad.cull && !neighborOk(quad.cull, x, y, z, width, height, length, stateAt, assets, empty, hidden)) {
             continue;
           }

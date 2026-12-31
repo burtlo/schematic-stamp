@@ -30,6 +30,11 @@ export function cellXyz(cell: number, width: number, length: number): [number, n
   return [rest - z * width, y, z];
 }
 
+/** The block indices among these that are not hidden. */
+export function shownCells(cells: number[], { width, length }: Pick<SchematicVolume, "width" | "length">, hidden: (x: number, y: number, z: number) => boolean): number[] {
+  return cells.filter((cell) => !hidden(...cellXyz(cell, width, length)));
+}
+
 export function createMarkOutline(
   scene: THREE.Scene,
   renderer: THREE.WebGLRenderer,

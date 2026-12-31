@@ -15,7 +15,7 @@ import { createRulers } from "./viewer/rulers";
 import { createRedstoneLabels } from "./viewer/redstoneLabels";
 import { mountCameraToolbar } from "./viewer/cameraToolbar";
 import { createHoverOutline } from "./viewer/hoverOutline";
-import { cellXyz, createMarkOutline } from "./viewer/markOutline";
+import { cellXyz, createMarkOutline, shownCells } from "./viewer/markOutline";
 import { onStillClick } from "./viewer/stillClick";
 import { ITEM_ICON_DISPLAY } from "./book/itemIcons";
 import { initScene, startLoop } from "./viewer/scene";
@@ -108,6 +108,8 @@ const hoverOutline = createHoverOutline(ctx.scene, ctx.renderer);
 const markOutline = createMarkOutline(ctx.scene, ctx.renderer);
 /** Amber boxes on every block that needs a hand setting, while the Block setup tab is open. */
 const settingsOutline = createMarkOutline(ctx.scene, ctx.renderer, 0xffb347, 0.7, 9);
+/** How many blocks Block setup outlines now, for the probe. */
+let outlinedCells = 0;
 /** The block clicked in the view: it stays outlined and described, whatever the pointer passes over, until let go. */
 let heldBlock: { x: number; y: number; z: number } | null = null;
 bindSceneTheme(ctx.scene, ctx.ground);
@@ -180,6 +182,7 @@ if (import.meta.env.DEV) {
         swaps: Object.fromEntries(Object.entries(swaps).map(([from, swap]) => [from, swap.to])),
         textures,
         settings: savedCells().flatMap(({ to, cells }) => cells.map((cell) => [cell, to])),
+        outlined: outlinedCells,
         rulers: rulers.enabled(),
         pretty: isPretty(),
         hiddenBlocks: loaded ? [...new Set(loaded.volume.palette.filter((_, i) => hiddenPalette[i]).map(itemIdFromState))] : [],
@@ -197,9 +200,13 @@ if (import.meta.env.DEV) {
   void import("./dev/stress").then((m) => m.installStress());
 }
 
-function hiddenVoxel(x: number, y: number, z: number): boolean {
+function hiddenLayer(x: number, y: number, z: number): boolean {
   const state = slices?.state();
-  if (state && voxelHiddenBySlices(state, x, y, z)) return true;
+  return !!state && voxelHiddenBySlices(state, x, y, z);
+}
+
+function hiddenVoxel(x: number, y: number, z: number): boolean {
+  if (hiddenLayer(x, y, z)) return true;
   if (!loaded || !blockFilter.active()) return false;
   const { blocks, width, length } = loaded.volume;
   return hiddenPalette[blocks[idxXyz(x, y, z, width, length)]] ?? false;
@@ -467,6 +474,7 @@ function scheduleSliceRebuild(): void {
     sliceRebuilds++;
     refreshRedstoneLabels();
     clearHover();
+    showSettingsOutline();
     syncVisibility();
     renderLoop.requestRender();
   });
@@ -591,13 +599,15 @@ function rowCells(row: ListRowHover): number[] {
   return cells;
 }
 
+/** Outline the shown blocks that Block setup lists; one on a hidden layer would leave its outline hanging in the air. */
 function showSettingsOutline(): void {
   const rows = listView === "settings" && loaded ? hud?.selected()?.settings ?? [] : [];
   const wet = (loaded?.volume.palette ?? []).map((state) => parseState(state).props.waterlogged === "true");
-  const cells = new Set(rows.flatMap((row) => row.cells));
+  const cells = new Set(loaded ? shownCells(rows.flatMap((row) => row.cells), loaded.volume, hiddenVoxel) : []);
   const water = [...cells].filter((cell) => wet[loaded!.volume.blocks[cell]]);
   for (const cell of water) cells.delete(cell);
   const mark = (outline: typeof settingsOutline, marked: number[]) => outline.set(marked, loaded?.volume ?? null, assetsReady?.assets ?? null, loaded?.mesh ?? null);
+  outlinedCells = cells.size + water.length;
   mark(settingsOutline, [...cells]);
   mark(waterOutline, water);
 }
@@ -611,7 +621,8 @@ function onListView(view: ListView): void {
 
 function onRowHover(row: ListRowHover | null): void {
   const cells = row ? rowCells(row) : [];
-  markOutline.set(cells, loaded?.volume ?? null, assetsReady?.assets ?? null, loaded?.mesh ?? null);
+  // Kinds hidden by name are still outlined: that shows where they would be.
+  markOutline.set(loaded ? shownCells(cells, loaded.volume, hiddenLayer) : [], loaded?.volume ?? null, assetsReady?.assets ?? null, loaded?.mesh ?? null);
   if (!cells.length || !loaded || heldBlock) return;
   showInfo(cells);
 }

@@ -102,6 +102,28 @@ describe("buildSchematicMesh", () => {
       assert.ok(mesh.positions[i + 1] >= 1);
     }
   });
+
+  it("closes a door half where the other half is hidden", () => {
+    const end = (cull: string, verts: number[][]) => ({ verts, uvs: [[0, 0], [1, 0], [1, 1], [0, 1]], shade: 1, tint: [1, 1, 1], cull });
+    const lower = "minecraft:oak_door[half=lower]";
+    const upper = "minecraft:oak_door[half=upper]";
+    const assets: McAssets = {
+      ...cube,
+      states: {
+        [lower]: { opaque: false, quads: [end("down", [[1, 0, 1], [0.8, 0, 1], [0.8, 0, 0], [1, 0, 0]])] },
+        [upper]: { opaque: false, quads: [end("up", [[1, 1, 0], [0.8, 1, 0], [0.8, 1, 1], [1, 1, 1]])] },
+      },
+    };
+    const build = (hidden?: (x: number, y: number, z: number) => boolean) => buildSchematicMesh(1, 2, 1, Uint16Array.from([0, 1]), [lower, upper], assets, hidden);
+    /** Height of each face, and which way it looks. */
+    const faces = ({ positions: p }: ReturnType<typeof build>) => Array.from({ length: p.length / 18 }, (_, i) => {
+      const [ax, y, az, bx, , bz, cx, , cz] = p.slice(i * 18, i * 18 + 9);
+      return [Math.round(y), Math.sign((bz - az) * (cx - ax) - (bx - ax) * (cz - az))];
+    });
+    assert.deepEqual(faces(build()), [[0, -1], [2, 1]]);
+    assert.deepEqual(faces(build((_x, y) => y === 1)), [[0, -1], [1, 1]]);
+    assert.deepEqual(faces(build((_x, y) => y === 0)), [[2, 1], [1, -1]]);
+  });
 });
 
 describe("faces a hair from the next block", () => {
