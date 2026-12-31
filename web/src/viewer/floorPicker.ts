@@ -26,6 +26,9 @@ const LEAST_RISE = 2;
 
 const esc = (text: string) => text.replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch]!);
 
+/** A floor's name in a sentence: "Floor 2", or the one given to it. */
+export const floorTitle = (name: string): string => (/^\d+$/.test(name) ? `Floor ${name}` : name);
+
 function readFixed(): Record<string, Floor[]> {
   try {
     const raw = JSON.parse(localStorage.getItem(FLOORS_KEY) || "{}");
@@ -87,7 +90,7 @@ export function mountFloorPicker(after: HTMLElement, look: (floors: Floor[], at:
         ${plan ? `<p class="floor-key"><i class="key-window"></i>Window<i class="key-door"></i>Door<i class="key-space"></i>Open floor, in blocks. Point at a spot to see what fits there</p>` : ""}
         <div class="floor-row">
           <button type="button" data-role="leave" title="See the whole house again (U)">${icon("house", 18)}<span>Whole house</span></button>
-          <span class="floor-list" role="group" aria-label="Floor">${floors.map(({ name }, i) => `<button type="button" data-role="floor-${i}" data-floor="${i}" aria-pressed="${i === at}" title="${/^\d+$/.test(name) ? `Floor ${esc(name)}` : esc(name)} (Page Up and Page Down)">${esc(name)}</button>`).join("")}</span>
+          <span class="floor-list" role="group" aria-label="Floor">${floors.map(({ name }, i) => `<button type="button" data-role="floor-${i}" data-floor="${i}" aria-pressed="${i === at}" title="${esc(floorTitle(name))} (Page Up and Page Down)">${esc(name)}</button>`).join("")}</span>
           <button type="button" data-role="plan" aria-pressed="${plan}" title="Floor plan, from straight above (Y)">${icon("ruler", 18)}<span>Plan</span></button>
           <button type="button" class="floor-pencil" data-role="fix" aria-pressed="${fixing}" title="Change the floors, if one was found wrong" aria-label="Change the floors">${icon("pencil", 16)}</button>
         </div>`;

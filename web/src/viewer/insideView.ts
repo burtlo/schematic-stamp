@@ -25,9 +25,6 @@ const WALL = { drops: 460, goes: 320, height: 1.6 };
 const UPPER = { drops: 950, goes: 700, height: 5 };
 /** The roof is this far off before walls start to go. */
 const ROOF_FIRST = 0.35;
-/** To compare: walls fade with `?walls=fade` in the address. */
-const FADES = new URLSearchParams(window.location.search).get("walls") === "fade";
-const FADE_MS = 260;
 /** The longest step in time between two pictures, so that a slow one holds a move up instead of jumping ahead. */
 const LONGEST_STEP = 34;
 /** How squarely the viewer faces a side for its walls to sink; a little less to keep them down. */
@@ -206,7 +203,7 @@ export function createInsideView(scene: THREE.Scene, renderer: THREE.WebGLRender
 
   function stand({ mesh, materials, up }: Wall): void {
     mesh.visible = materials ? up > 0.001 : up > 0.9;
-    materials?.forEach((each) => (FADES ? (each.opacity = up) : (landingOf(each).x = up)));
+    materials?.forEach((each) => (landingOf(each).x = up));
   }
 
   function tick(): void {
@@ -222,7 +219,7 @@ export function createInsideView(scene: THREE.Scene, renderer: THREE.WebGLRender
       if (wall.up === goal) continue;
       // One that turns back halfway goes the way it came.
       if (wall.up === 0 || wall.up === 1) wall.materials?.forEach((each) => (landingOf(each).z = goal ? LAND : POUR));
-      wall.up = reducedMotion() ? goal : goal ? Math.min(1, wall.up + passed / (FADES ? FADE_MS : WALL.drops)) : Math.max(0, wall.up - passed / (FADES ? FADE_MS : WALL.goes));
+      wall.up = reducedMotion() ? goal : goal ? Math.min(1, wall.up + passed / WALL.drops) : Math.max(0, wall.up - passed / WALL.goes);
       stand(wall);
       busy = true;
     }
@@ -357,9 +354,9 @@ export function createInsideView(scene: THREE.Scene, renderer: THREE.WebGLRender
       const { base } = plan;
       for (const bits of new Set(next)) {
         if (bits === SHOWN || bits === LIFTED) continue;
-        const built = build((x, y, z) => next[at(x, y, z)] !== bits || hidden(x, y, z), grid, !FADES);
+        const built = build((x, y, z) => next[at(x, y, z)] !== bits || hidden(x, y, z), grid, true);
         if (!built.positions.length) continue;
-        const mesh = FADES ? new THREE.Mesh(geometryFromArrays(built, origin), like.map((each) => gameLit(new THREE.MeshBasicMaterial({ map: each.map, vertexColors: true, transparent: true, depthWrite: each.depthWrite, alphaTest: 0.01, side: each.side })))) : piece(built, origin, like, WALL.height, 0.6);
+        const mesh = piece(built, origin, like, WALL.height, 0.6);
         mesh.castShadow = true;
         addWall(mesh, bits, mesh.material as THREE.Material[]);
       }

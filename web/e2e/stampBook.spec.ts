@@ -3222,3 +3222,56 @@ test("looks into a house, floor by floor, and puts it back together", async ({ p
   await expect(picker.locator('[data-floor="0"]')).toHaveText("Cellar");
   expect(errors).toEqual([]);
 });
+
+test("the tabs follow what is looked at, and a swap can be for one floor", async ({ page }) => {
+  const house = catalog.stamps.find((s) => s.category === "medieval_houses");
+  test.skip(!house, "No houses in this library");
+  const errors = watchErrors(page);
+  await page.goto(`/#/${house!.category}/${house!.id}`);
+  await expect(page.locator("#floor-picker .floor-enter")).toBeVisible({ timeout: 30_000 });
+  const order = () => page.locator(".list-tabs [data-list]").evaluateAll((tabs) => tabs.map((tab) => (tab as HTMLElement).dataset.list));
+  const probe = () => page.evaluate(() => (window as unknown as { __stampDebug: { snapshot(): { changed: number; swaps: Record<string, string>; floors: { swaps: Record<string, string> }[] } } }).__stampDebug.snapshot());
+  const scope = page.locator("#hud-floor-scope");
+  const open = (list: string) => page.locator(`[data-list="${list}"]`).click();
+  await open("design");
+  await expect(scope).toBeHidden();
+  const count = async (id: string) => Number(await page.locator(`[data-design-block="${id}"] .count`).textContent());
+  await open("visibility");
+
+  await page.keyboard.press("u");
+  await expect.poll(order).toEqual(["design", "visibility", "shopping", "settings"]);
+  await expect(page.locator('[data-list="visibility"]')).toHaveClass(/active/);
+  await expect(scope).toBeHidden();
+  await open("design");
+  await expect(scope.locator('[data-scope="floor"]')).toHaveAttribute("aria-pressed", "true");
+
+  // Swap a block that is on other floors too.
+  const here = await page.locator("[data-design-block]").evaluateAll((rows) => rows.map((row) => [(row as HTMLElement).dataset.designBlock!, Number(row.querySelector(".count")!.textContent)] as const));
+  await scope.locator('[data-scope="house"]').click();
+  const shared: string[] = [];
+  for (const [id, some] of here) if ((await count(id)) > some) shared.push(id);
+  const id = shared[0];
+  expect(id).toBeTruthy();
+  await scope.locator('[data-scope="floor"]').click();
+  await page.locator(`[data-design-swap="${id}"]`).click();
+  await page.locator('#hud-swap-screen [data-block-id][aria-pressed="false"]').first().click();
+  await expect.poll(async () => (await probe()).floors.length).toBe(1);
+  expect(Object.keys((await probe()).swaps)).toEqual([]);
+  const changed = (await probe()).changed;
+  expect(changed).toBeGreaterThan(0);
+  await page.keyboard.press("Escape");
+  await scope.locator('[data-scope="house"]').click();
+  await expect(page.locator(`[data-design-block="${id}"]`)).toContainText("different on");
+  expect(await count(id)).toBeGreaterThan(changed);
+
+  // Each mode comes back to its own tab, in its own order.
+  await page.keyboard.press("y");
+  await expect.poll(order).toEqual(["design", "shopping", "visibility", "settings"]);
+  await page.keyboard.press("u");
+  await expect.poll(order).toEqual(["visibility", "design", "settings", "shopping"]);
+  await expect(page.locator('[data-list="visibility"]')).toHaveClass(/active/);
+  await expect(page.locator("#hud-changes")).toContainText("1 kind of block swapped");
+  await page.locator("#hud-save-undo").click();
+  await expect.poll(async () => (await probe()).changed).toBe(0);
+  expect(errors).toEqual([]);
+});

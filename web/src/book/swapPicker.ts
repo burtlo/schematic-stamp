@@ -16,6 +16,8 @@ export type SwapItem = {
   warnings: string[];
   /** The block shown here is also shown in other redstone stamps. */
   carries: boolean;
+  /** What it is shown as on floors that have their own. */
+  alsoShown?: string[];
 };
 
 export type SwapInfo = {
@@ -47,7 +49,7 @@ const esc = (text: string) => text.replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "
 
 /** The build's own blocks behind a row: the ones shown as it, and its own if some are left as built. */
 export function rowSources(sources: SwapItem[], shownId: string): SwapItem[] {
-  return sources.filter((item) => item.shown.id === shownId || (item.id === shownId && item.held > 0 && !item.heldToo));
+  return sources.filter((item) => item.shown.id === shownId || item.alsoShown?.includes(shownId) || (item.id === shownId && item.held > 0 && !item.heldToo));
 }
 
 /**

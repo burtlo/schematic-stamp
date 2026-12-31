@@ -231,7 +231,7 @@ function placedState(block: SwapBlock, state: string, catalog: SwapCatalog, join
 export type SwappedCells = { to: string; cells: number[] };
 
 /** The lower half of a door or tall plant, or the foot of a bed, so both halves take the same block. */
-function mainCell(volume: SchematicVolume, cell: number): number {
+export function mainCell(volume: SchematicVolume, cell: number): number {
   const { half, part, facing } = parseState(volume.palette[volume.blocks[cell]]).props;
   if (half === "upper") return cell - volume.width * volume.length;
   if (part !== "head" || !(facing in SIDES)) return cell;
