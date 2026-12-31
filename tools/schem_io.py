@@ -235,10 +235,39 @@ def banner_states(root: nbtlib.Compound) -> list[tuple[int, int, int, str]]:
     return out
 
 
+def as_v2(file: nbtlib.Compound) -> nbtlib.Compound:
+    """A Sponge schematic of any version, laid out as version 2, which everything here and in the viewer reads.
+
+    WorldEdit saves version 3 now: all of it one level down, with the blocks and what they hold in a part of their own."""
+    root = file["Schematic"] if "Schematic" in file and "Width" not in file else file
+    version = int(root.get("Version", 2))
+    if version == 2:
+        return root
+    if version not in (1, 3):
+        raise ValueError(f"This is a Sponge schematic of version {version}; versions 1 to 3 can be read.")
+    parts = {str(key): value for key, value in root.items() if key not in ("Version", "Blocks", "Biomes", "Entities", "TileEntities", "PaletteMax")}
+    if version == 3:
+        if "Blocks" not in root:
+            raise ValueError("This schematic has no blocks in it.")
+        blocks = root["Blocks"]
+        parts.update(Palette=blocks["Palette"], BlockData=blocks["Data"])
+        held, living = blocks.get("BlockEntities", []), root.get("Entities", [])
+    else:
+        held, living = root.get("TileEntities", []), root.get("Entities", [])
+
+    def flat(entities: list) -> nbtlib.List:
+        return nbtlib.List[nbtlib.Compound]([nbtlib.Compound({
+            **{key: value for key, value in entity.get("Data", {}).items() if key not in ("id", "Id", "Pos")},
+            **{key: value for key, value in entity.items() if key != "Data"}}) for entity in entities])
+
+    return nbtlib.Compound({**parts, "Version": nbtlib.Int(2), "PaletteMax": nbtlib.Int(max(map(int, parts["Palette"].values()), default=-1) + 1),
+                            "BlockEntities": flat(held), "Entities": flat(living)})
+
+
 def load_schem(path: Path) -> tuple[int, int, int, array, dict[int, str]]:
     """Blocks of a Sponge schematic; item frames fill the empty (air, light...) cells they hang in, and banners say their patterns."""
     raw = gzip.open(path, "rb").read()
-    root = nbtlib.File.parse(io.BytesIO(raw))
+    root = as_v2(nbtlib.File.parse(io.BytesIO(raw)))
     width, height, length = int(root["Width"]), int(root["Height"]), int(root["Length"])
     idx_to_name = {int(v): str(k) for k, v in root["Palette"].items()}
     arr = decode_blockdata(bytes(root["BlockData"]), width, height, length)
@@ -267,7 +296,7 @@ def load_schem(path: Path) -> tuple[int, int, int, array, dict[int, str]]:
 
 def load_stands(path: Path) -> list[Stand]:
     """Armour stands and cushions of a Sponge schematic, and the item frames that share their cell with a block."""
-    root = nbtlib.File.parse(io.BytesIO(gzip.open(path, "rb").read()))
+    root = as_v2(nbtlib.File.parse(io.BytesIO(gzip.open(path, "rb").read())))
     stands = read_stands(root)
     frames = frame_states(root)
     if frames or any(CART.match(stand.state) for stand in stands):

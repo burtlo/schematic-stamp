@@ -2625,3 +2625,64 @@ test("book page: without a game set up there is no Minecraft button", async ({ p
   await expect(page.locator(".book-facing [data-keep-open]")).toBeVisible();
   await expect(page.locator(".book-facing [data-game]")).toBeHidden();
 });
+
+test("two tabs keep each other's favorites and ticks", async ({ page, context }) => {
+  await openLoaded(page, `/#/redstone/${andGate.id}`);
+  const second = await context.newPage();
+  await second.addInitScript(() => sessionStorage.setItem("e2e-cleared", "1"));
+  const other = redstone.find((s) => s.id !== andGate.id)!;
+  await openLoaded(second, `/#/redstone/${other.id}`);
+  const kept = () => page.evaluate(() => JSON.parse(localStorage.getItem("schematic-stamp-book")!).favorites as string[]);
+  await page.locator("#hud-keep").click();
+  await expect.poll(kept).toEqual([andGate.id]);
+  // The tab that was opened before that draws again, then adds its own.
+  await second.locator("#hud-home").click();
+  await expect.poll(kept).toEqual([andGate.id]);
+  await second.locator("#hud-keep").click();
+  await expect.poll(kept).toEqual([andGate.id, other.id]);
+  await page.keyboard.press("Escape");
+  await page.locator("#hud-home").click();
+  await expect.poll(kept).toEqual([andGate.id, other.id]);
+});
+
+test("going back to a stamp while the next one loads keeps it in the view", async ({ page }) => {
+  await openLoaded(page, `/#/redstone/${andGate.id}`);
+  const other = redstone.find((s) => s.id !== andGate.id)!;
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route(`**/${other.id}/schematic.schem*`, async (route) => {
+    await held;
+    await route.continue();
+  });
+  const asked = page.waitForRequest((request) => request.url().includes(`/${other.id}/schematic.schem`));
+  await page.evaluate((hash) => (location.hash = hash), `#/redstone/${other.id}`);
+  await asked;
+  await page.evaluate((hash) => (location.hash = hash), `#/redstone/${andGate.id}`);
+  await expect(page.locator("#hud-materials-title")).toHaveText(andGate.name);
+  const layers = await page.locator("#hud-slice-list").innerText();
+  const arrived = page.waitForResponse((response) => response.url().includes(`/${other.id}/schematic.schem`));
+  release();
+  await (await arrived).finished();
+  await page.waitForTimeout(1500);
+  expect(await page.locator("#hud-slice-list").innerText()).toBe(layers);
+  await expect(page.locator("#status")).toHaveText("");
+});
+
+test("lists that cannot be read are not asked for over and over", async ({ page }) => {
+  let asked = 0;
+  await page.route(`**/${andGate.id}/materials.json*`, (route) => {
+    asked += 1;
+    return route.abort();
+  });
+  await page.goto(`/#/redstone/${andGate.id}`);
+  await expect(page.locator("#hud-materials-title")).toHaveText(andGate.name);
+  await page.waitForTimeout(2500);
+  expect(asked).toBeGreaterThan(0);
+  expect(asked).toBeLessThan(10);
+});
+
+test("texts of a stamp are checked for changes, pictures are kept a while", async ({ request }) => {
+  const at = `/library/redstone/${andGate.id}`;
+  expect((await request.get(`${at}/stamp.json`)).headers()["cache-control"]).toBe("no-cache");
+  expect((await request.get(`${at}/schematic.schem`)).headers()["cache-control"]).toBe("max-age=300");
+});

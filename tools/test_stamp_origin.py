@@ -33,7 +33,11 @@ class StampOriginTests(unittest.TestCase):
                 ("redstone", "cabinet"): {"author": "Audrey Bennett"},
                 ("redstone", "spiral"): {"author": "Buildprint"},
                 ("redstone", "named"): {"sourceId": "cubiq"},
-                ("boats", "boat"): {},
+                ("redstone", "clock"): {"author": "Etho (EthosLab)"},
+                ("redstone", "local-1a2b"): {},
+                ("boats", "boats-azure-comet-x170-z23"): {},
+                ("boats", "boats-azure-comet-x170-z23--stone"): {},
+                ("boats", "local-3c4d"): {"author": "Someone"},
                 ("medieval_houses", "house"): {},
             }
             records = []
@@ -49,9 +53,14 @@ class StampOriginTests(unittest.TestCase):
             "cabinet": "whisper-cabinet",
             "spiral": "ours",
             "named": "cubiq",
-            "boat": "girl-powers",
+            "clock": "unknown",
+            "local-1a2b": "unknown",
+            "boats-azure-comet-x170-z23": "girl-powers",
+            "boats-azure-comet-x170-z23--stone": "girl-powers",
+            "local-3c4d": "unknown",
             "house": "medieval-houses",
         })
+        self.assertNotIn("unknown", used)
         self.assertEqual(used["ours"]["kind"], "ours")
         self.assertEqual(used["girl-powers"]["kind"], "bought")
 

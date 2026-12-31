@@ -5,7 +5,7 @@
 
 export type Collection = { id: string; name: string; ids: string[] };
 
-const KEY = "stamp-book:collections";
+export const COLLECTIONS_KEY = "stamp-book:collections";
 /** Navigation tabs for a collection are this prefix plus its id, next to "favorites" and the categories. */
 export const COLLECTION_TAB = "c:";
 
@@ -14,7 +14,7 @@ export const collectionIdOf = (tab: string) => (tab.startsWith(COLLECTION_TAB) ?
 
 export function readCollections(storage: Pick<Storage, "getItem"> = localStorage): Collection[] {
   try {
-    const raw = JSON.parse(storage.getItem(KEY) || "[]");
+    const raw = JSON.parse(storage.getItem(COLLECTIONS_KEY) || "[]");
     if (!Array.isArray(raw)) return [];
     return raw
       .filter((item) => item && typeof item.id === "string" && typeof item.name === "string" && Array.isArray(item.ids))
@@ -26,7 +26,7 @@ export function readCollections(storage: Pick<Storage, "getItem"> = localStorage
 
 export function writeCollections(list: Collection[], storage: Pick<Storage, "setItem"> = localStorage): void {
   try {
-    storage.setItem(KEY, JSON.stringify(list));
+    storage.setItem(COLLECTIONS_KEY, JSON.stringify(list));
   } catch {
     /* keeps them for this visit */
   }

@@ -66,6 +66,14 @@ class SwapBlocksTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.blocks.check(f"minecraft:{new}", f"minecraft:{old}")
 
+    def test_water_stays_where_the_new_shape_can_hold_it(self) -> None:
+        wet = "minecraft:oak_stairs[facing=north,half=top,shape=straight,waterlogged=true]"
+        self.blocks.check("minecraft:oak_slab[type=bottom,waterlogged=true]", wet)
+        for new, old in (("oak_slab[type=bottom,waterlogged=maybe]", wet), ("barrel[facing=north,waterlogged=true]", wet),
+                         ("oak_slab[type=bottom,waterlogged=true]", "minecraft:stone")):
+            with self.assertRaises(ValueError):
+                self.blocks.check(f"minecraft:{new}", old)
+
     def test_contents_move_within_a_family_only(self) -> None:
         names = ["minecraft:chest[facing=north,type=single,waterlogged=false]", "minecraft:furnace[facing=north,lit=false]"]
         entities = nbtlib.List[nbtlib.Compound]([nbtlib.Compound({"Id": nbtlib.String(parse_state(name)[0]), "Pos": nbtlib.IntArray([x, 0, 0])}) for x, name in enumerate(names)])

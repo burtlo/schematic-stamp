@@ -156,6 +156,15 @@ describe("swapping any block", () => {
     assert.deepEqual(result(row(mc("oak_stairs[facing=east,half=top,shape=straight]")), { oak_stairs: "stone" }), ["stone"]);
   });
 
+  it("keeps water where the new shape can hold it, and says when it is lost", () => {
+    const wet = row(mc("oak_stairs[facing=east,half=top,shape=straight,waterlogged=true]"));
+    assert.match(result(wet, { oak_stairs: "oak_fence" })[0], /^oak_fence\[.*waterlogged=true/);
+    assert.deepEqual(result(wet, { oak_stairs: "stone" }), ["stone"]);
+    const warnings = (to: string) => swapWarnings(wet, swapSources(wet, plain)[0], { to: mc(to), held: false }, catalog);
+    assert.ok(warnings("stone").includes("One of these has water in it, which is lost."));
+    assert.deepEqual(warnings("oak_fence"), []);
+  });
+
   it("keeps wall torches on the wall and floor torches on the floor", () => {
     assert.deepEqual(result(row(mc("wall_torch[facing=south]"), mc("torch")), { torch: "soul_torch" }), ["soul_wall_torch[facing=south]", "soul_torch"]);
   });

@@ -12,7 +12,7 @@ There are two ways to run the viewer, and both can import:
 - **Drop files in this folder.** Each category has a folder in the inbox (`import/inbox/<category>/`, or the `watchFolder` you set in `stamp.config.json` or `STAMP_WATCH_FOLDER`). Copy the path, then save or copy schematics there. They are imported even while the dropdown is closed. Files outside a category folder go into Others.
 - **Upload from your computer.** Choose files or drag them onto the dropdown.
 
-Supported files: `.litematic` (Litematica), `.schem` (Sponge v2, as WorldEdit saves them), and `.zip` files of either. Up to 100 files and 128 MiB at a time.
+Supported files: `.litematic` (Litematica), `.schem` (Sponge versions 1 to 3, as WorldEdit saves them), and `.zip` files of either. Up to 100 files and 128 MiB at a time. A file that cannot be read is named, and the others are still added.
 
 From a terminal: `python tools/add_stamps.py --category redstone FILE ...`, or no arguments for a file picker (needs Tk).
 

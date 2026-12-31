@@ -79,6 +79,8 @@ const NOT_A_BLOCK = /^minecraft:(item_frame|glow_item_frame|piston_head|moving_p
 /** Settings worth keeping between blocks of different shapes. */
 const CARRIED = ["facing", "axis", "half", "rotation"];
 const SIDES = { north: [0, 0, -1], east: [1, 0, 0], south: [0, 0, 1], west: [-1, 0, 0] } as const;
+/** Shapes that can stand in water, as HOLDS_WATER in tools/swap_blocks.py. */
+const HOLDS_WATER = /^(stairs|slab|fence|wall|glass_pane|bars|trapdoor|leaves|chain|lantern|chest|grate|lightning_rod|sign|wall_sign|hanging_sign|wall_hanging_sign)$/;
 /** Shapes that join the blocks beside them. */
 const JOINS = /^(fence|wall|glass_pane|bars)$/;
 
@@ -177,10 +179,12 @@ export function swapWarnings(volume: SchematicVolume, source: SwapSource, swap: 
   const from = baseName(volume.palette[volume.blocks[cells[0] ?? source.held[0]]]);
   const same = sameFamily(catalog, from, target.base);
   const holding = same ? 0 : cells.filter((cell) => volume.contents?.has(cell)).length;
+  const wet = same || HOLDS_WATER.test(shapeOf(target.family)) ? 0 : cells.filter((cell) => parseState(volume.palette[volume.blocks[cell]]).props.waterlogged === "true").length;
   const working = (id: string) => REDSTONE_PART.test(id) || MACHINE_PART.test(id);
   return [
     swapWarning(volume, target.id),
     holding ? `${holding === 1 ? "One of these holds" : `${holding} of these hold`} something, which is lost.` : "",
+    wet ? `${wet === 1 ? "One of these has" : `${wet} of these have`} water in it, which is lost.` : "",
     !same && (working(from) || working(target.base)) ? "This is a working part, so the build may stop working." : "",
     source.power && !target.solid ? "This isn't a full solid block, so it may not carry redstone power." : "",
     swap.held && source.held.length ? "Blocks touching a piston may move differently." : "",
@@ -212,6 +216,7 @@ function placedState(block: SwapBlock, state: string, catalog: SwapCatalog, join
   if (fromFamily === family && shapeOf(family) !== "solid") Object.assign(placed, had);
   else {
     for (const key of CARRIED) if (props[key]?.includes(had[key])) placed[key] = had[key];
+    if (had.waterlogged === "true" && HOLDS_WATER.test(shapeOf(family))) placed.waterlogged = "true";
     if (JOINS.test(shapeOf(family))) {
       for (const side of Object.keys(SIDES) as (keyof typeof SIDES)[]) {
         const join = side in had ? had[side] !== "false" && had[side] !== "none" : joined(side);
