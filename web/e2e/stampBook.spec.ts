@@ -136,6 +136,17 @@ test("block setup tab lists blocks to set by hand and ticks them", async ({ page
   const n = await rows.count();
   await expect(page.locator('[data-list="settings"]')).toHaveText("Block setup");
   await expect(page.locator("#hud-list-tools")).toContainText(`0 of ${n} set`);
+  // Blocks on hidden layers lose their outlines, and get them back.
+  const { outlined, slices } = await snapshot(page);
+  expect(outlined).toBeGreaterThan(0);
+  const layers = page.locator("#hud-slice-list .hud-slice");
+  await page.locator('[data-list="visibility"]').click();
+  for (let i = 0; i < slices.count; i++) await layers.nth(i).click();
+  await page.locator('[data-list="settings"]').click();
+  await expect.poll(async () => (await snapshot(page)).outlined).toBe(0);
+  await page.locator("#world").click({ position: { x: 700, y: 850 } });
+  await page.keyboard.press("0");
+  await expect.poll(async () => (await snapshot(page)).outlined).toBe(outlined);
   await rows.first().click();
   await expect(page.locator("#hud-list-tools")).toContainText(`1 of ${n} set`);
   await page.locator('[data-list="shopping"]').click();
@@ -549,7 +560,7 @@ test("hotkeys: / searches, 1 folds stamps, Backspace goes back", async ({ page }
   await expect(page.locator("#hud-home")).toBeDisabled();
 });
 
-type Snapshot = { viewingId: string; vertices: number; hiddenBlocks: string[]; volume: [number, number, number] | null; slices: { axis: string; count: number; hidden: number[] } };
+type Snapshot = { viewingId: string; vertices: number; hiddenBlocks: string[]; outlined: number; volume: [number, number, number] | null; slices: { axis: string; count: number; hidden: number[] } };
 const snapshot = (page: Page) =>
   page.evaluate(() => (window as unknown as { __stampDebug: { snapshot(): Snapshot } }).__stampDebug.snapshot());
 
