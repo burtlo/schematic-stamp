@@ -57,7 +57,9 @@ export type MaterialRole = "power" | "any";
 
 export type MaterialRow = { id: string; name: string; count: number; role?: MaterialRole };
 
-const BLOCK_INFO_HINT = `<p class="meta">Point at a block in the view, or at a row above. Click a block to keep it here and edit how it is set.</p>`;
+/** A finger points at nothing: it taps. */
+const TOUCH = typeof matchMedia === "function" && matchMedia("(hover: none) and (pointer: coarse)").matches;
+const BLOCK_INFO_HINT = `<p class="meta">${TOUCH ? "Tap a block in the view, or a row above, to see it here and edit how it is set." : "Point at a block in the view, or at a row above. Click a block to keep it here and edit how it is set."}</p>`;
 
 /** At the top of each list of blocks. */
 /** Rows and pictures whose block the foot of the panel names. */
@@ -1406,7 +1408,7 @@ export function mountStampHud(
     const more = row ? (row.classList.contains("fixed") ? "can't be swapped" : text(".free")) : named.held ? "selected" : "";
     line.innerHTML = name
       ? `<b>${esc(name)}</b>${count ? ` <span>${esc(count)}</span>` : ""}${more ? ` · ${esc(more)}` : ""}`
-      : "Point at a block to see its name";
+      : `${TOUCH ? "Tap" : "Point at"} a block to see its name`;
     line.title = !row && named.held ? "Right-click, or click empty space, to let go" : "";
   }
 

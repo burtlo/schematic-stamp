@@ -2931,6 +2931,7 @@ test("on a phone no two buttons lie on each other, and icons sit in the middle o
   await page.locator(".hud-library .panel-fold").evaluate((fold: HTMLButtonElement) => fold.click());
   await expect(page.locator(".hud-library-scroll")).toBeVisible();
   await expect(page.locator(".hud-library")).not.toHaveClass(/collapsed/);
+  await page.waitForTimeout(500); // Sooner would be a double tap.
   await page.locator('[data-pane-tab="stamps"]').click();
   await expect(page.locator(".hud-library")).toBeHidden();
   await page.locator('[data-pane-tab="stamps"]').click();
@@ -2976,3 +2977,101 @@ test("start page: a missing picture gives way to another of the build, and on a 
   await page.locator("#start-page").evaluate((el) => el.scrollTo(0, 0));
   await expect(page.locator(".hud-corner")).toHaveCSS("opacity", "1");
 });
+
+/** On a phone or a small tablet: nothing past the edge, nothing a finger cannot hit, nothing under something else. */
+const unfit = (page: Page) =>
+  page.evaluate(() => {
+    const problems: string[] = [];
+    if (document.documentElement.scrollWidth > innerWidth) problems.push(`the page is ${document.documentElement.scrollWidth} wide`);
+    // The topmost layer counts; what a dialog or the full-screen book covers does not.
+    const top = document.querySelector(".book-view") ?? (document.documentElement.hasAttribute("data-start") && document.documentElement.dataset.pane === "view" ? document.querySelector("#start-page")! : document.body);
+    const start = document.querySelector("#start-page");
+    for (const button of top.querySelectorAll<HTMLElement>("button, select, input")) {
+      const box = button.getBoundingClientRect();
+      const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+      if (!box.width || y < 0 || y > innerHeight || !button.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+      if (top !== start && start?.contains(button)) continue;
+      const name = button.id || button.getAttribute("aria-label") || button.textContent!.trim();
+      if (Math.min(box.width, box.height) < 26) problems.push(`${name} is ${Math.round(box.width)}×${Math.round(box.height)}`);
+      // Lists that scroll cut off what lies past their edges.
+      let cut = false;
+      for (let up = button.parentElement; up; up = up.parentElement) {
+        const { overflowX, overflowY } = getComputedStyle(up);
+        const edge = up.getBoundingClientRect();
+        if (/auto|scroll/.test(overflowY) && (y < edge.top || y > edge.bottom)) cut = true;
+        if (/auto|scroll/.test(overflowX) && up.scrollWidth > up.clientWidth + 1) cut = true;
+      }
+      if (cut) continue;
+      if (box.left < -1 || box.right > innerWidth + 1) problems.push(`${name} runs off the side`);
+      if ((button as HTMLButtonElement).disabled) continue;
+      const over = document.elementFromPoint(x, y)?.closest("button, select, input");
+      if (over && over !== button && !over.contains(button) && !over.closest(".list-tabs, .panel-foot")) problems.push(`${name} is under ${over.id || over.getAttribute("aria-label") || over.textContent!.trim()}`);
+    }
+    return problems;
+  });
+
+for (const [device, width, height] of [["a very small phone", 320, 568], ["a phone", 390, 760], ["a phone on its side", 740, 360], ["a small tablet", 768, 1024]] as const) {
+  test(`everything fits on ${device}`, async ({ browser, baseURL }) => {
+    const context = await browser.newContext({ baseURL, viewport: { width, height }, hasTouch: true, isMobile: true });
+    const page = await context.newPage();
+    const errors = watchErrors(page);
+    const pane = (name: string) => page.locator(`[data-pane-tab="${name}"]`).click();
+    const fits = async (where: string) => expect.poll(() => unfit(page), { message: where }).toEqual([]);
+    await page.goto("/");
+    await expect(page.locator("#start-page .start-card").first()).toBeVisible();
+    await fits("start page");
+    await pane("stamps");
+    await fits("categories");
+    await page.locator('.hud-cat[data-tab="redstone"]').click();
+    await fits("stamps as pictures");
+    await page.locator('.hud-library [data-layout="list"]').click();
+    await fits("stamps as a list");
+    await page.locator("#hud-book-open").click();
+    await expect(page.locator(".book-tile").first()).toBeVisible();
+    await fits("full-screen book");
+    // The stamps get at least a third of it.
+    expect((await page.locator(".book-pages").boundingBox())!.height).toBeGreaterThan(height / 3);
+    await page.locator(".book-close").click();
+    await page.goto(`/#/redstone/${andGate.id}`);
+    await page.reload();
+    await expect(page.locator("#hud-visible-list li").first()).toBeAttached();
+    await pane("view");
+    await fits("the build");
+    await pane("build");
+    await fits("the build's panel");
+    // One finger gets from the name to the last block, with the tabs in reach, and hides no layer or block on its way.
+    const scrolled = () => page.locator("#hud-root").evaluate((el) => el.scrollTop);
+    const swipe = async (target: Locator) => {
+      const box = (await target.boundingBox())!;
+      const touch = await context.newCDPSession(page);
+      const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+      await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+      for (let i = 1; i <= 8; i++) await touch.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: y - i * 12 }] });
+      await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    };
+    await swipe(page.locator("#hud-slice-list .hud-slice").first());
+    if (await page.locator("#hud-root").evaluate((el) => el.scrollHeight > el.clientHeight + 20)) await expect.poll(scrolled).toBeGreaterThan(5);
+    await expect(page.locator(".hud-slice.hidden, #hud-visible-list li.off")).toHaveCount(0);
+    await page.locator("#hud-root").evaluate((el) => el.scrollTo(0, el.scrollHeight));
+    await expect(page.locator("#hud-visible-list li").last()).toBeInViewport();
+    await expect(page.locator(".list-tabs")).toBeInViewport();
+    for (const list of ["design", "settings", "shopping"]) {
+      const tab = page.locator(`.list-tabs [data-list="${list}"]`);
+      if (!(await tab.isVisible())) continue;
+      await tab.click();
+      await fits(`the ${list} tab`);
+    }
+    // An iPhone zooms in on a box with smaller letters, and on a double tap.
+    const zooms = await page.evaluate(() => [
+      ...[...document.querySelectorAll<HTMLElement>("input:not([type=range], [type=checkbox], [type=file]), select, textarea")].filter((box) => parseFloat(getComputedStyle(box).fontSize) < 16),
+      ...[...document.querySelectorAll<HTMLElement>("button")].filter((button) => getComputedStyle(button).touchAction === "auto"),
+    ].map((el) => el.id || el.className || el.textContent));
+    expect(zooms).toEqual([]);
+    await pane("view");
+    await page.waitForTimeout(500);
+    await page.locator('[data-pane-tab="build"]').dblclick();
+    await expect(page.locator("#hud-materials")).toBeVisible();
+    expect(errors).toEqual([]);
+    await context.close();
+  });
+}
