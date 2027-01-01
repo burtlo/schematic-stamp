@@ -1921,6 +1921,15 @@ test("block search: says how many builds use a block, shows the rest on request,
   const said = (await ideas.first().locator("small").innerText()).replace(/\D/g, "");
   await ideas.first().click();
   await expect.poll(() => count(page)).toBe(Number(said));
+  // They come first, without the categories above them, which are back once the block is off.
+  await expect(page.locator("#hud-categories")).toBeHidden();
+  const [list, card] = await Promise.all([page.locator(".hud-library-scroll").boundingBox(), page.locator("#hud-library-grid .hud-thumb").first().boundingBox()]);
+  expect(card!.y - list!.y).toBeLessThan(40);
+  await page.locator("#hud-block-filter [data-unblock]").click();
+  await expect(page.locator("#hud-categories")).toBeVisible();
+  await expect(page.locator("#hud-home")).not.toHaveAttribute("aria-haspopup");
+  await page.locator("#hud-search").fill("stair");
+  await ideas.first().click();
 
   await page.locator("#hud-book-open").click();
   const chip = page.locator(".book-filters .block-chip.on");
