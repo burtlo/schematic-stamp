@@ -63,6 +63,7 @@ import {
   type SwappedCells,
 } from "./viewer/blockSwap";
 import { choicesOn, floorCells, followHouse, partCells, partRows, sourcesOn, swapOn, swapParts, textureOn, withoutEmpty, type FloorCells, type FloorEdit, type SwapPart } from "./viewer/floorSwaps";
+import { buildPalettes, buildParts, wears, type BuildPalette, type PlacedSource } from "./viewer/buildPalette";
 import { isFlat, mixable, otherShapes, palettesFor, type Texture, type TextureChoice } from "./viewer/texture";
 import { occupiedBox, sameSize, standChanges, stepChanges, stepExtras, stepWork, type BuildStep } from "./viewer/buildSteps";
 import { mountStepsBar } from "./viewer/stepsBar";
@@ -76,7 +77,7 @@ import { mountSlicesPanel } from "./viewer/slicesPanel";
 import { icon, type IconName } from "./icons/icons";
 import { installHotkeys, type Hotkey } from "./viewer/hotkeys";
 import { closeOpenDialog, mountAbout, mountHotkeyHelp } from "./viewer/overlays";
-import { createKeptEdits } from "./viewer/keptEdits";
+import { createKeptEdits, type Edits } from "./viewer/keptEdits";
 import { namesShown, restoreNames, showNames } from "./viewer/buttonNames";
 import { createBlockPictures } from "./viewer/blockPicture";
 import { createListPictures } from "./viewer/listPictures";
@@ -496,6 +497,45 @@ function floorList({ key, cells }: NonNullable<typeof floorHere>, volume: Schema
   };
 }
 
+/** The palettes for the whole of the open stamp, worked out once for each build. */
+let dressing: { of: SchematicVolume; placed: PlacedSource[]; palettes: BuildPalette[]; before: Pick<Edits, "swaps" | "textures" | "floors"> | null } | null = null;
+
+/** None for redstone, where blocks are chosen for what they do, nor while one floor is looked at. */
+function dressesFor(stamp: Stamp): typeof dressing {
+  if (!loaded || stamp.category === "redstone" || stamp.steps || floorScope() || !swapBlocks.complete) return null;
+  if (dressing?.of !== loaded.original) {
+    const placed = buildParts(loaded.original, sources, swapBlocks);
+    dressing = { of: loaded.original, placed: placed ?? [], palettes: placed ? buildPalettes(swapBlocks, placed) : [], before: null };
+  }
+  return dressing;
+}
+
+/** Put a palette on the whole build; the one it has comes off, which brings back what was there before. */
+function dress(id: string): void {
+  const stamp = hud?.selected();
+  const all = stamp && stamp.id === viewingId ? dressesFor(stamp) : null;
+  if (!all || !stamp) return;
+  const { placed, palettes } = all;
+  const now = { swaps: ownSwaps.get(stamp.id) ?? {}, textures: ownTextures.get(stamp.id) ?? {}, floors: ownFloors.get(stamp.id) ?? [] };
+  const on = palettes.find((palette) => wears(now.swaps, palette, placed));
+  const next = palettes.find((palette) => palette.id === id && palette !== on);
+  const mine = new Set(placed.map((source) => source.id));
+  const others = <T>(choice: Record<string, T>): Record<string, T> => Object.fromEntries(Object.entries(choice).filter(([from]) => !mine.has(from)));
+  if (next) {
+    if (!on) all.before = now;
+    ownSwaps.set(stamp.id, { ...others(now.swaps), ...next.swaps });
+    ownTextures.set(stamp.id, others(now.textures));
+    ownFloors.set(stamp.id, withoutEmpty(now.floors.map((floor) => ({ ...floor, swaps: others(floor.swaps), textures: others(floor.textures) }))));
+  } else {
+    const { swaps: was, textures: mixed, floors } = all.before ?? { swaps: others(now.swaps), textures: others(now.textures), floors: now.floors };
+    ownSwaps.set(stamp.id, was);
+    ownTextures.set(stamp.id, mixed);
+    ownFloors.set(stamp.id, floors);
+    all.before = null;
+  }
+  void applySwaps();
+}
+
 /** Tell the right panel what the open stamp is made of now. */
 function showLists(stamp: Stamp): void {
   if (!loaded) return;
@@ -541,8 +581,10 @@ function showLists(stamp: Stamp): void {
     },
     finishedSwaps(stamp),
   );
+  const dresses = dressesFor(stamp);
   hud?.setDesign({
     stampId: stamp.id,
+    whole: dresses?.palettes.length ? { palettes: dresses.palettes, on: dresses.palettes.find((palette) => wears(swaps, palette, dresses.placed))?.id ?? null } : null,
     blockName: (id) => swapBlocks.blocks.get(id)?.name ?? titleCaseId(id),
     mixable: (id) => mixable(swapBlocks, id),
     otherShapes: (id) => otherShapes(swapBlocks, id),
@@ -1589,7 +1631,7 @@ async function main(): Promise<void> {
     onRowHover,
     onListView,
     { filter: blockFilter, onChange: onBlocksChanged },
-    { pick: pickSwap, held: holdSwap, texture: setTexture, cells: savedCells, furniture: () => (house ? put.toSave(house.key) : []), scope: setFloorOnly },
+    { pick: pickSwap, held: holdSwap, texture: setTexture, dress, cells: savedCells, furniture: () => (house ? put.toSave(house.key) : []), scope: setFloorOnly },
     { onSave: saveShown, onUndo: undoChanges },
     listPictures.html,
     { pick: pickRoom, point: (room) => inside.pointRoom(room), name: giveRoomName, furnish: put.hasAny ? () => hud?.openListView("furnish") : null },

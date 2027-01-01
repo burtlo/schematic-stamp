@@ -324,8 +324,14 @@ function material(catalog: SwapCatalog, block: SwapBlock): string | undefined {
   return [stem, `${stem}s`, `${stem}_planks`, `${stem}_block`].find((id) => id !== block.id && isFull(catalog.blocks.get(id)));
 }
 
+/** The full block that `id` is, or is made of. */
+export function materialOf(catalog: SwapCatalog, id: string): string | undefined {
+  const block = catalog.blocks.get(id);
+  return block && (isFull(block) ? id : material(catalog, block));
+}
+
 /** `id`, or the same material in the shape of `shown`; undefined when there is no such block. */
-function fitted(catalog: SwapCatalog, id: string, shown: string, fits: Set<string>): string | undefined {
+export function fitted(catalog: SwapCatalog, id: string, shown: string, fits: Set<string>): string | undefined {
   if (fits.has(id)) return id;
   const block = catalog.blocks.get(id);
   if (!block) return undefined;
