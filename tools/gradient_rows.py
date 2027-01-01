@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-A stamp for each color gradient of the viewer's Design tab: its blocks side by side in one row on the ground.
+A stamp for each color gradient and color combination of the viewer's Design tab: its blocks side by side in one row on the ground.
 
-The gradients come from GRADIENTS in web/src/viewer/texture.ts, so both always show the same blocks. Run again after
+They come from GRADIENTS and COMBINATIONS in web/src/viewer/texture.ts, so both always show the same blocks. Run again after
 changing them; rows whose blocks are the same keep their files, and with them their pictures.
 
 Usage:
@@ -23,19 +23,29 @@ from stamp_origin import OURS
 
 CATEGORY = "color_gradients"
 TEXTURES = Path(__file__).resolve().parents[1] / "web" / "src" / "viewer" / "texture.ts"
-ENTRY = re.compile(r'\{ id: "color-([a-z0-9-]+)", name: "([^"]+)", blocks: \[([^\]]+)\] \}')
+ENTRY = re.compile(r'\{ id: "(?:color|combo)-([a-z0-9-]+)", name: "([^"]+)", (?:builds: (\d+), )?blocks: \[([^\]]+)\] \}')
 
 
-def gradients(source: str) -> list[tuple[str, str, list[str]]]:
-    """Id, name and blocks of every gradient, in the Design tab's order."""
-    listed = re.search(r"export const GRADIENTS\b.*?= \[\n(.*?)\n\];", source, re.S)
+def listed_rows(source: str, constant: str) -> list[re.Match[str]]:
+    """Every line of one of the Design tab's lists, in its order."""
+    listed = re.search(rf"export const {constant}\b.*?= \[\n(.*?)\n\];", source, re.S)
     if not listed:
-        raise ValueError("GRADIENTS was not found")
+        raise ValueError(f"{constant} was not found")
     rows = listed.group(1).strip().splitlines()
     found = [ENTRY.search(row) for row in rows]
     if not all(found):
-        raise ValueError("a line of GRADIENTS could not be read")
-    return [(match[1], match[2], re.findall(r'"([^"]+)"', match[3])) for match in found]
+        raise ValueError(f"a line of {constant} could not be read")
+    return found
+
+
+def gradients(source: str) -> list[tuple[str, str, list[str]]]:
+    """Id, name and blocks of every gradient."""
+    return [(match[1], match[2], re.findall(r'"([^"]+)"', match[4])) for match in listed_rows(source, "GRADIENTS")]
+
+
+def combinations(source: str) -> list[tuple[str, str, list[str], int]]:
+    """Id, name and blocks of every combination, and how many builds of the library have it."""
+    return [(match[1], match[2], re.findall(r'"([^"]+)"', match[4]), int(match[3])) for match in listed_rows(source, "COMBINATIONS")]
 
 
 def row(name: str, blocks: list[str]) -> Layout:
@@ -58,13 +68,18 @@ def main() -> None:
     parser.add_argument("--jar", type=Path, default=DEFAULT_JAR)
     args = parser.parse_args()
     lang = load_lang(args.jar)
-    for key, name, blocks in gradients(TEXTURES.read_text(encoding="utf-8")):
-        stamp_id = f"gradient-{key}"
+    source = TEXTURES.read_text(encoding="utf-8")
+    stamps = [(f"gradient-{key}", f"Gradient - {name}", blocks, "") for key, name, blocks in gradients(source)]
+    stamps += [
+        (f"combination-{key}", f"Combination - {name}", blocks, f" Use most of the first and a little of the last. Found together in {builds} different builds.")
+        for key, name, blocks, builds in combinations(source)
+    ]
+    for stamp_id, name, blocks, note in stamps:
         out = args.dest / CATEGORY / stamp_id
         if is_same(out / "schematic.schem", blocks) and json.loads((out / "stamp.json").read_text(encoding="utf-8")).get("sourceId"):
             continue
         names = ", ".join(display_name(f"minecraft:{block}", lang) for block in blocks)
-        save_stamp(build(row(name, blocks)), out, stamp_id, CATEGORY, args.jar, name=f"Gradient - {name}", description=f"From west to east: {names}.")
+        save_stamp(build(row(name, blocks)), out, stamp_id, CATEGORY, args.jar, name=name, description=f"From west to east: {names}.{note}")
         # Gray concrete is left out of lists as a showcase floor, but here it is one of the colors.
         items = materials_for_schem(out / "schematic.schem", args.jar, also_solid=frozenset(f"minecraft:{block}" for block in blocks))
         generated(out, "materials.json", create=True).write_text(json.dumps({"items": items}, indent=2) + "\n", encoding="utf-8")

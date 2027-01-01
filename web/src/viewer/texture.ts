@@ -270,6 +270,48 @@ export const GRADIENTS: { id: string; name: string; blocks: string[] }[] = [
   { id: "color-pastel-rainbow", name: "Pastel rainbow", blocks: ["pink_wool", "stripped_cherry_wood", "smooth_sandstone", "end_stone", "verdant_froglight", "packed_ice", "purpur_block"] },
 ];
 
+/**
+ * Colors that set each other off, from the builds themselves: each row stands together, every block at least 1% of it, in
+ * `builds` different builds of the library, in one or more of their palettes. From the main block to the accents.
+ */
+export const COMBINATIONS: { id: string; name: string; builds: number; blocks: string[] }[] = [
+  { id: "combo-mermaid-cottage", name: "Mermaid cottage", builds: 14, blocks: ["cherry_planks", "magenta_terracotta", "prismarine", "purpur_block", "oak_wood"] },
+  { id: "combo-verdigris-farmhouse", name: "Verdigris farmhouse", builds: 66, blocks: ["jungle_planks", "terracotta", "waxed_oxidized_cut_copper", "stripped_jungle_wood", "bricks"] },
+  { id: "combo-amethyst-manor", name: "Amethyst manor", builds: 48, blocks: ["purpur_block", "stone_bricks", "bone_block", "spruce_planks", "amethyst_block", "purple_wool"] },
+  { id: "combo-tangerine-and-teal", name: "Tangerine and teal", builds: 14, blocks: ["calcite", "diorite", "spruce_planks", "orange_concrete", "warped_planks", "orange_wool"] },
+  { id: "combo-fruit-sherbet", name: "Fruit sherbet", builds: 14, blocks: ["cherry_planks", "magenta_terracotta", "bamboo_planks", "purpur_block", "stripped_cherry_wood", "oak_wood"] },
+  { id: "combo-canyon-pool", name: "Canyon pool", builds: 14, blocks: ["orange_terracotta", "prismarine", "red_sandstone", "oak_planks", "mud_bricks"] },
+  { id: "combo-lilac-and-bamboo", name: "Lilac and bamboo", builds: 14, blocks: ["quartz_block", "calcite", "purpur_block", "diorite", "bamboo_planks"] },
+  { id: "combo-sunflower-and-teal", name: "Sunflower and teal", builds: 14, blocks: ["calcite", "diorite", "spruce_planks", "yellow_concrete", "warped_planks", "yellow_wool"] },
+  { id: "combo-strawberry-shortcake", name: "Strawberry shortcake", builds: 17, blocks: ["smooth_sandstone", "sandstone", "spruce_planks", "pink_concrete", "pink_wool", "moss_block"] },
+  { id: "combo-peacock-hall", name: "Peacock hall", builds: 44, blocks: ["cyan_concrete", "stripped_spruce_wood", "dark_prismarine", "spruce_planks", "warped_planks", "stone_bricks"] },
+  { id: "combo-fox-and-lagoon", name: "Fox and lagoon", builds: 13, blocks: ["waxed_cut_copper", "acacia_planks", "red_sandstone", "warped_planks", "smooth_red_sandstone"] },
+  { id: "combo-copper-and-cream", name: "Copper and cream", builds: 12, blocks: ["waxed_cut_copper", "sandstone", "red_sandstone", "birch_planks", "end_stone_bricks"] },
+  { id: "combo-copper-on-stone", name: "Copper on stone", builds: 14, blocks: ["andesite", "stone_bricks", "waxed_oxidized_cut_copper", "spruce_planks", "acacia_wood"] },
+  { id: "combo-bamboo-and-teal", name: "Bamboo and teal", builds: 14, blocks: ["quartz_block", "calcite", "warped_planks", "diorite", "bamboo_planks"] },
+  { id: "combo-seaside-birch", name: "Seaside birch", builds: 43, blocks: ["smooth_sandstone", "sandstone", "birch_planks", "prismarine_bricks", "stripped_birch_wood"] },
+  { id: "combo-raspberry-parfait", name: "Raspberry parfait", builds: 14, blocks: ["cherry_planks", "crimson_planks", "stripped_cherry_wood", "purpur_block", "magenta_terracotta"] },
+  { id: "combo-grape-and-chalk", name: "Grape and chalk", builds: 17, blocks: ["calcite", "diorite", "spruce_planks", "purple_concrete", "purple_wool", "moss_block"] },
+  { id: "combo-wisteria-inn", name: "Wisteria inn", builds: 139, blocks: ["spruce_planks", "stone_bricks", "purpur_block", "oak_wood", "oak_planks"] },
+  { id: "combo-crimson-temple", name: "Crimson temple", builds: 89, blocks: ["crimson_planks", "spruce_planks", "terracotta", "mangrove_planks", "packed_mud", "stripped_jungle_wood"] },
+  { id: "combo-pagoda-garden", name: "Pagoda garden", builds: 31, blocks: ["andesite", "spruce_planks", "jungle_planks", "prismarine", "mangrove_planks", "packed_mud"] },
+  { id: "combo-swamp-teahouse", name: "Swamp teahouse", builds: 37, blocks: ["waxed_weathered_cut_copper", "mud_bricks", "spruce_planks", "jungle_planks", "mangrove_planks"] },
+  { id: "combo-hunting-lodge", name: "Hunting lodge", builds: 40, blocks: ["spruce_wood", "spruce_planks", "cobblestone", "acacia_planks", "red_sandstone", "white_terracotta"] },
+  { id: "combo-mossy-red-roof", name: "Mossy red roof", builds: 114, blocks: ["stone", "red_sandstone", "spruce_planks", "stone_bricks", "mossy_cobblestone"] },
+  { id: "combo-mustard-and-moss", name: "Mustard and moss", builds: 88, blocks: ["stone", "andesite", "bamboo_planks", "stone_bricks", "mossy_cobblestone"] },
+  { id: "combo-crimson-and-moss", name: "Crimson and moss", builds: 139, blocks: ["stone", "crimson_planks", "spruce_planks", "stone_bricks", "mossy_cobblestone"] },
+  { id: "combo-brick-and-pine", name: "Brick and pine", builds: 39, blocks: ["jungle_planks", "dark_prismarine", "bricks", "oak_planks", "granite"] },
+  { id: "combo-granite-garden", name: "Granite garden", builds: 28, blocks: ["granite", "jungle_planks", "rooted_dirt", "green_concrete", "green_wool"] },
+  { id: "combo-lantern-light", name: "Lantern light", builds: 6, blocks: ["ochre_froglight", "warped_planks", "bricks", "jungle_planks", "dark_prismarine"] },
+  { id: "combo-flamingo-garden", name: "Flamingo garden", builds: 5, blocks: ["pink_concrete", "cherry_planks", "moss_block", "magenta_concrete", "purpur_block", "stripped_cherry_wood"] },
+  { id: "combo-key-lime-pie", name: "Key lime pie", builds: 5, blocks: ["snow_block", "white_concrete", "bone_block", "polished_andesite", "lime_concrete"] },
+  { id: "combo-lime-and-slate", name: "Lime and slate", builds: 5, blocks: ["deepslate", "smooth_basalt", "cyan_terracotta", "polished_andesite", "lime_concrete"] },
+  { id: "combo-honey-and-quartz", name: "Honey and quartz", builds: 6, blocks: ["yellow_terracotta", "bamboo_planks", "smooth_quartz", "white_concrete", "smooth_stone"] },
+];
+
+/** How much of each block of a combination, in order: mostly the first, with the accents kept small. */
+const COMBINATION_AMOUNTS = [4, 3, 2, 2, 1, 1];
+
 /** A palette someone saved: every block in it and how much of each. */
 export type SavedPalette = { name: string; blocks: { id: string; weight: number }[] };
 
@@ -297,8 +339,11 @@ function fitted(catalog: SwapCatalog, id: string, shown: string, fits: Set<strin
 /** Fewer colors than this is not much of a gradient. */
 const MIN_STEPS = 4;
 
-/** A palette on offer. A saved one or a gradient brings its own amounts, `base` being how much of the block itself stays. */
-export type PaletteOffer = { id: string; name: string; blocks: string[]; weights?: number[]; base?: number; saved?: true; gradient?: true };
+/** Fewer blocks than this no longer show what a combination is about. */
+const MIN_COMBINED = 3;
+
+/** A palette on offer. A saved one, a gradient or a combination brings its own amounts, `base` being how much of the block itself stays. */
+export type PaletteOffer = { id: string; name: string; blocks: string[]; weights?: number[]; base?: number; saved?: true; gradient?: true; combination?: true };
 
 /** Someone's own palette for `shown`, in its shape where there is one. */
 function savedOffer(catalog: SwapCatalog, palette: SavedPalette, shown: string, fits: Set<string>): PaletteOffer | null {
@@ -332,7 +377,17 @@ function gradientOffer(catalog: SwapCatalog, { id, name, blocks }: (typeof GRADI
   return amounts && { id, name, ...amounts, gradient: true };
 }
 
-/** The palettes that have something to mix into `shown`: someone's own, then the ones made for that block, then the rest, then gradients. */
+/** A combination for `shown`, in its shape where enough of the blocks have one. */
+function combinationOffer(catalog: SwapCatalog, { id, name, blocks }: (typeof COMBINATIONS)[number], shown: string, fits: Set<string>): PaletteOffer | null {
+  const rows = blocks.flatMap((block, i) => {
+    const to = fitted(catalog, `minecraft:${block}`, shown, fits);
+    return to ? [{ id: to, weight: COMBINATION_AMOUNTS[i] }] : [];
+  });
+  const amounts = new Set(rows.map((row) => row.id)).size >= MIN_COMBINED ? inOrder(rows, shown) : null;
+  return amounts && { id, name, ...amounts, combination: true };
+}
+
+/** The palettes that have something to mix into `shown`: someone's own, then the ones made for that block, then the rest, then gradients and combinations. */
 export function palettesFor(catalog: SwapCatalog, shown: string, saved: SavedPalette[] = []): PaletteOffer[] {
   const fits = new Set(mixable(catalog, shown).map((block) => block.id));
   const offers = PALETTES.map(({ id, name, blocks }) => {
@@ -343,6 +398,7 @@ export function palettesFor(catalog: SwapCatalog, shown: string, saved: SavedPal
     ...saved.flatMap((palette) => savedOffer(catalog, palette, shown, fits) ?? []),
     ...offers.sort((a, b) => Number(b.own) - Number(a.own)).map(({ id, name, blocks }) => ({ id, name, blocks })),
     ...GRADIENTS.flatMap((gradient) => gradientOffer(catalog, gradient, shown, fits) ?? []),
+    ...COMBINATIONS.flatMap((combination) => combinationOffer(catalog, combination, shown, fits) ?? []),
   ];
 }
 

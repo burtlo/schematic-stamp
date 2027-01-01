@@ -1363,6 +1363,23 @@ test("design: a color gradient, and deleting a ready-made palette and bringing i
   expect(errors.filter((text) => !text.startsWith("Failed to load resource"))).toEqual([]);
 });
 
+test("design: a color combination from the builds, mostly its first block", async ({ page }) => {
+  const errors = watchErrors(page);
+  await openLoaded(page, `/#/redstone/${andGate.id}`);
+  await page.locator('[data-list="design"]').click();
+  const combinations = page.locator('[aria-label="Color combinations"] [data-palette]');
+  await expect(combinations).toHaveCount(4);
+  await expect(combinations.first().locator(".design-strip > span")).toHaveCount(5);
+  await page.locator('[data-group="combinations"]').click();
+  expect(await combinations.count()).toBeGreaterThan(25);
+  const mermaid = page.locator('[data-palette="combo-mermaid-cottage"]');
+  await mermaid.click();
+  await expect(mermaid).toHaveAttribute("aria-pressed", "true");
+  const amounts = (await page.locator(".design-row b").allInnerTexts()).map((text) => parseInt(text)).filter(Boolean);
+  expect(amounts).toEqual([33, 25, 17, 17, 8]);
+  expect(errors.filter((text) => !text.startsWith("Failed to load resource"))).toEqual([]);
+});
+
 test("save as: tells what it will do, how it goes and what came of it, until another stamp is opened", async ({ page }) => {
   const errors = watchErrors(page);
   await openLoaded(page, `/#/redstone/${andGate.id}`);
@@ -2495,6 +2512,8 @@ test("block lists: icons turn into the view's pictures on every tab, and follow 
   await expect.poll(() => shown("#hud-materials-list"), { timeout: 20_000 }).toBe(plain);
   await page.locator('[data-list="design"]').click();
   await expect(page.locator("#hud-design-blocks .list-picture").first()).toBeVisible();
+  // Below the gradients and combinations, and drawn once in view.
+  await page.locator('[aria-label="Materials"]').scrollIntoViewIfNeeded();
   await expect(page.locator("#hud-palettes .design-icons .list-picture").first()).toBeVisible();
   expect(errors).toEqual([]);
 });
