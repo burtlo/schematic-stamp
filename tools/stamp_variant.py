@@ -41,6 +41,7 @@ from schem_io import (
 )
 from mc_block_models import MinecraftAssets
 from solid_blocks import EXTRA_SOLIDS, is_swap_target
+from shapes import NAME_PARTS
 from swap_blocks import SwapBlocks, stays_working, swap_blocks
 from world_to_schem import encode_varints
 
@@ -459,8 +460,8 @@ def changed_description(text: str, name: str) -> str:
     return f"Changed from {name} and not tested since. {text}".strip()
 
 
-# Names a voice command finds a stamp by; the copy must not answer to the original's.
-VOICE_KEYS = ("nickname", "variant", "family_size")
+# Names a stamp is found by, and what its name is made of; the copy must not answer to the original's.
+VOICE_KEYS = ("nickname", "variant", "family_size", *NAME_PARTS)
 
 
 def save_swapped(source: Path, swaps: list[tuple[str, list[int]]], name: str, jar: Path, layers: Layers | None = None,

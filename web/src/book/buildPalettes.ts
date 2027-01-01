@@ -1,5 +1,6 @@
 /** The palettes a build comes in, at the top of the Design tab's palettes: click one to see the build in it. */
 import { backdropAttrs } from "./backdrops";
+import { byVersion, paletteName } from "./shapes";
 import type { Stamp } from "./stampBook";
 
 export type BuildPalettesOptions = {
@@ -43,9 +44,11 @@ export function mountBuildPalettes(root: HTMLElement, { onPick, onSend }: BuildP
     if (stamp === open && all === palettes) return;
     if (stamp !== open) sent.textContent = "";
     if (all !== palettes) {
-      list.innerHTML = all.length < 2 ? "" : all
-        .map(({ id, name, thumb, previews, main, photos }) =>
-          `<button type="button"${photos ? "" : ` class="outlined"`} data-build-palette="${esc(id)}"${backdropAttrs({ id })} title="${esc([name, main?.join(", ")].filter(Boolean).join("\n"))}" aria-label="${esc(name)}"><img src="${esc(thumb ?? previews[0] ?? "")}" alt="" loading="lazy" decoding="async"></button>`)
+      list.innerHTML = all.length < 2 ? "" : byVersion(all)
+        .map(([version, some]) => (version ? `<h4>${esc(version)}</h4>` : "") + some.map((one) => {
+          const { id, name, thumb, previews, main, photos } = one;
+          return `<button type="button"${photos ? "" : ` class="outlined"`} data-build-palette="${esc(id)}"${backdropAttrs({ id })} title="${esc([paletteName(one), main?.join(", ")].filter(Boolean).join("\n"))}" aria-label="${esc(name)}"><img src="${esc(thumb ?? previews[0] ?? "")}" alt="" loading="lazy" decoding="async"></button>`;
+        }).join(""))
         .join("");
     }
     open = stamp;

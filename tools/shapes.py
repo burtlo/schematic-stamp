@@ -5,7 +5,8 @@ Two stamps share a shape when they are in one category and fill the same cells, 
 Plants that grow at random on the houses do not count, and neither do a block or two of difference in a whole build.
 Only members of a pack start a group: numbered ones ("river dolphin 7", see house_names.py) and those named after the
 plot they came from ("chests-mild-pebble-x296-z44"). A palette saved from one in the viewer joins it. The catalog names
-each group after its first stamp, and the viewer shows it as one stamp with palettes.
+each group after its first stamp, and the viewer shows it as one stamp with palettes. Stamps given the same "build" in
+stamp.json are one too, also when they fill other cells: the same house furnished, empty or mirrored.
 """
 from __future__ import annotations
 
@@ -37,6 +38,8 @@ GROWTH = frozenset(f"minecraft:{name}" for name in (
 PLOT = re.compile(r"-x-?\d+-z-?\d+$")
 # Smaller than this, filling the same cells says nothing: a flower on a trapdoor is as big as any other.
 LEAST = 8
+# In stamp.json, what a name like "Empty Corner Porch Farmhouse, Coral Kingdom" is made of.
+NAME_PARTS = ("build", "palette", "version", "paletteBlocks")
 # Two builds this alike (cells both fill, of all either fills), and this many cells apart at most, are one.
 NEAR = (0.99, 2)
 # The crane pack changes a wheel's rim or a hook along with the palette.
@@ -147,6 +150,22 @@ def group(outlines: dict[tuple[str, str], list | None]) -> dict[str, str]:
         if len(members) > 1 and any(numbered for _, numbered in members)
         for stamp_id, _ in members
     }
+
+
+def one_build(rows: list[dict]) -> None:
+    """Give all stamps of one named build the same "shape", with every other stamp that shares a shape with one of them:
+    furnished, empty and mirrored versions fill other cells."""
+    shape_for: dict[tuple[str, str], str] = {}
+    renamed: dict[str, str] = {}
+    for row in rows:
+        if row.get("build"):
+            shape = shape_for.setdefault((row["category"], row["build"]), row.get("shape") or row["id"])
+            if "shape" in row:
+                renamed[row["shape"]] = shape
+            row["shape"] = shape
+    for row in rows:
+        if not row.get("build") and row.get("shape") in renamed:
+            row["shape"] = renamed[row["shape"]]
 
 
 def shape_with(stamp_dir: Path, original: Path, original_shape: str | None) -> str | None:

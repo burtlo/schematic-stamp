@@ -14,7 +14,7 @@ import { mountBuildPage, type PageSource } from "./buildPage";
 import { setupDragToToggle } from "../viewer/dragToToggle";
 import { icon } from "../icons/icons";
 import { mountPhotoButton, type PhotoButton } from "./photos";
-import { cardTile, shapeIndex } from "./shapes";
+import { cardName, cardTile, shapeIndex } from "./shapes";
 import type { Stamp } from "./stampBook";
 import { createVirtualGrid, type VirtualGrid } from "./virtualGrid";
 
@@ -459,7 +459,8 @@ export function mountBookView(source: BookSource): BookView {
     const back = stamp.thumb && colour.endsWith('"sky"') ? ` style="background-image:url('${esc(stamp.thumb)}')"` : "";
     const palettes = source.palettes(stamp);
     const card = cardTile(stamp, palettes);
-    const title = esc(stamp.name + (palettes > 1 ? `, ${palettes} palettes` : ""));
+    const name = cardName(stamp, palettes);
+    const title = esc(name + (palettes > 1 ? `, ${palettes} palettes` : ""));
     const star = source.isStarred(stamp.id) ? `<span class="book-star" title="In Favorites">${icon("star", 20)}</span>` : "";
     // On the card itself, which lies somewhere else in its tile for each build.
     const licence = marked ? source.licence(stamp) : null;
@@ -476,9 +477,9 @@ export function mountBookView(source: BookSource): BookView {
       const chips = [...facts, ...more].filter(Boolean).map((text) => chip(text!)).join("") + (stamp.tags ?? []).filter((tag) => tag !== stamp.category && !stamp.name.toLowerCase().includes(tag.toLowerCase())).slice(0, 6).map((tag) => chip(tag, ' class="own"')).join("");
       const main = (stamp.main ?? []).join(", ");
       const lines = (stamp.summary ? `<span class="book-row-line">${esc(stamp.summary)}</span>` : "") + (main ? `<span class="book-row-line of-blocks">${esc(main)}</span>` : "");
-      return `<button type="button" class="book-row${on}" data-index="${index}" title="${title}">${pic}<span class="book-row-text"><b>${esc(stamp.name)}</b>${lines}<span class="row-tags">${badge}${chips}</span></span>${star}</button>`;
+      return `<button type="button" class="book-row${on}" data-index="${index}" title="${title}">${pic}<span class="book-row-text"><b>${esc(name)}</b>${lines}<span class="row-tags">${badge}${chips}</span></span>${star}</button>`;
     }
-    return `<button type="button" class="book-tile${on}" data-index="${index}" title="${title}">${pic}<span class="book-name">${esc(stamp.name)}</span><small class="book-facts">${esc(facts.join(" · "))}</small></button>`;
+    return `<button type="button" class="book-tile${on}" data-index="${index}" title="${title}">${pic}<span class="book-name">${esc(name)}</span><small class="book-facts">${esc(facts.join(" · "))}</small></button>`;
   }
 
   /** Mark the stamp in focus among the tiles on screen. */

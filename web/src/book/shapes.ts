@@ -4,7 +4,7 @@
 import type { Stamp } from "./stampBook";
 
 export type Shapes = {
-  /** Every palette of a stamp's build in library order, itself included; just the stamp when it has no others. */
+  /** Every palette of a stamp's build by version and then in library order, itself included; just the stamp when it has no others. */
   palettesOf: (stamp: Stamp) => Stamp[];
   /** Different builds among these stamps. */
   count: (stamps: Stamp[]) => number;
@@ -23,6 +23,29 @@ function coverOf(palettes: Stamp[], nth: number): Stamp {
   return palettes[Math.floor(((nth * (Math.sqrt(5) - 1)) / 2 % 1) * palettes.length)];
 }
 
+/** What a build's card is called: the build's own name, unless it was given another or has no other palettes. */
+export function cardName(stamp: Pick<Stamp, "name" | "build">, palettes: number): string {
+  return palettes > 1 && stamp.build && stamp.name.includes(stamp.build) ? stamp.build : stamp.name;
+}
+
+/** What a palette is called among the others of its build. */
+export function paletteName(stamp: Pick<Stamp, "name" | "palette" | "paletteBlocks">): string {
+  if (!stamp.palette || !stamp.name.endsWith(stamp.palette)) return stamp.name;
+  return stamp.paletteBlocks ? `${stamp.palette}\n${stamp.paletteBlocks}` : stamp.palette;
+}
+
+/** A build's palettes by version, those without one first: [["Furnished", …], ["Empty", …]]. */
+export function byVersion(palettes: Stamp[]): [string, Stamp[]][] {
+  const versions = new Map<string, Stamp[]>();
+  for (const stamp of palettes) {
+    const version = stamp.version ?? "";
+    versions.set(version, [...(versions.get(version) ?? []), stamp]);
+  }
+  const order = ["", "Furnished", "Empty", "Mirrored"];
+  const place = (version: string) => (order.includes(version) ? order.indexOf(version) : order.length);
+  return [...versions].sort(([a], [b]) => place(a) - place(b));
+}
+
 const keyOf = (stamp: Stamp) => stamp.shape ?? stamp.id;
 
 export function indexShapes(stamps: Stamp[]): Shapes {
@@ -33,6 +56,7 @@ export function indexShapes(stamps: Stamp[]): Shapes {
     if (group) group.push(stamp);
     else groups.set(stamp.shape, [stamp]);
   }
+  for (const [shape, group] of groups) if (group.some(({ version }) => version)) groups.set(shape, byVersion(group).flatMap(([, some]) => some));
   const many = [...groups.values()].filter((group) => group.length >= MANY_PALETTES);
   return {
     covers: new Set(many.map((group, nth) => coverOf(group, nth).id)),

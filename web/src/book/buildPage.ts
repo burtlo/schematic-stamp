@@ -8,6 +8,7 @@ import { paintKeepButton } from "./keepIn";
 import type { GameMenu } from "./gameMenu";
 import { mountRenameTitle } from "./renameTitle";
 import { backdropAttrs, paintBackdrop } from "./backdrops";
+import { paletteName } from "./shapes";
 import { similarBuilds, tellingTags } from "./similar";
 import type { ListRow, Stamp } from "./stampBook";
 import { mountDescription } from "./stampNotes";
@@ -229,7 +230,7 @@ export function mountBuildPage(source: PageSource, actions: PageActions): BuildP
       row.innerHTML = stamps
         .map((other) => {
           const src = angle ? shotAt(other, angle) : other.thumb ?? shotAt(other, 0);
-          return `<button type="button" class="page-thumb${isDrawn(src) && !(other.photos && !angle) ? " outlined" : ""}" data-${name === "palettes" ? "palette" : "visit"}="${esc(other.id)}"${backdropAttrs(other)} title="${esc([other.name, other.main?.join(", ")].filter(Boolean).join("\n"))}" aria-label="${esc(other.name)}"><img src="${esc(src)}" alt="" loading="lazy" decoding="async"></button>`;
+          return `<button type="button" class="page-thumb${isDrawn(src) && !(other.photos && !angle) ? " outlined" : ""}" data-${name === "palettes" ? "palette" : "visit"}="${esc(other.id)}"${backdropAttrs(other)} title="${esc([name === "palettes" ? paletteName(other) : other.name, other.main?.join(", ")].filter(Boolean).join("\n"))}" aria-label="${esc(other.name)}"><img src="${esc(src)}" alt="" loading="lazy" decoding="async"></button>`;
         })
         .join("");
     }

@@ -2587,6 +2587,8 @@ test("book: a card has its star in the top right corner and its number of palett
   await page.locator("#hud-book-open").click();
   const count = page.locator(".card-count").first();
   await page.locator(".book-place").selectOption("");
+  // The redstone it opens at has no palettes; the top of the library does.
+  await page.locator(".book-pages").evaluate((pages) => (pages.scrollTop = 0));
   const stacked = page.locator(".book-tile:has(.stacked)").first();
   await stacked.click();
   await page.keyboard.press("f");
