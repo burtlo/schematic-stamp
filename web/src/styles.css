@@ -3006,6 +3006,15 @@ button.page-over:hover { background: rgba(12, 20, 38, 0.85); }
 .furnish-for[hidden], .furnish-placed[hidden], .furnish-back[hidden], .furnish-more[hidden], .furnish-none[hidden] { display: none; }
 .furnish-for label, .furnish-idea label { display: grid; gap: 0.2rem; min-width: 0; color: var(--muted); font-size: 0.8rem; }
 .furnish-for select, .furnish-idea select { min-width: 0; padding: 0.4rem 0.5rem; border: 1px solid rgba(var(--fg-rgb), 0.2); border-radius: 6px; background: var(--input-bg); color: var(--text); font: inherit; font-size: 0.9rem; }
+.furnish-kinds { margin-bottom: 0.8rem; }
+.furnish-kinds[hidden], .furnish-count[hidden], .room-furnish[hidden] { display: none; }
+.furnish-kinds div { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.furnish-kinds button, .room-furnish { padding: 0.35rem 0.7rem; border: 1px solid rgba(var(--accent-rgb), 0.5); border-radius: 6px; background: rgba(var(--accent-rgb), 0.12); color: var(--text); font: inherit; font-size: 0.9rem; cursor: pointer; }
+.furnish-kinds button:hover, .room-furnish:hover { border-color: var(--gold); color: var(--gold); }
+.room-furnish { width: 100%; margin: 0.6rem 0 0.8rem; }
+.furnish-count { margin: 0 0 0.5rem; }
+.furnish-idea.none { justify-content: start; }
+.furnish-idea.none label, .furnish-idea.none [data-idea="shuffle"] { display: none; }
 .furnish-idea { display: grid; grid-template-columns: 1fr auto auto; align-items: end; gap: 0.4rem; margin-bottom: 0.8rem; }
 .furnish-idea[hidden], .furnish-idea p:empty { display: none; }
 .furnish-idea p { grid-column: 1 / -1; margin: 0; }
