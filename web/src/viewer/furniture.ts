@@ -34,8 +34,8 @@ export type Piece = {
   uses: number[];
 };
 
-/** A piece in a house. `x` and `z` are its corner once turned, `y` the layer it stands in. */
-export type Placed = { stamp: string; x: number; y: number; z: number; turn: number };
+/** A piece in a house. `x` and `z` are its corner once turned, `y` the layer it stands in, `idea` the room idea it came with. */
+export type Placed = { stamp: string; x: number; y: number; z: number; turn: number; idea?: string };
 
 const WORKS = /^minecraft:(.*piston|piston_head|redstone_wire|repeater|comparator|observer)$/;
 const CLEAR_WALL = /(glass|glass_pane|_froglight|sea_lantern|air)$/;
@@ -344,8 +344,8 @@ export function coveredItems({ blocks, palette, width, length }: SchematicVolume
 const KEY = "stamp-book:furniture";
 
 const isPlaced = (value: unknown): value is Placed => {
-  const { stamp, x, y, z, turn } = (value ?? {}) as Partial<Placed>;
-  return typeof stamp === "string" && [x, y, z, turn].every(Number.isInteger);
+  const { stamp, x, y, z, turn, idea } = (value ?? {}) as Partial<Placed>;
+  return typeof stamp === "string" && ["string", "undefined"].includes(typeof idea) && [x, y, z, turn].every(Number.isInteger);
 };
 
 /** What was put in each house, by its stamp, as kept in the browser. */

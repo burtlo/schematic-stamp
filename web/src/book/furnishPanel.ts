@@ -18,6 +18,12 @@ export type FurnishInfo = {
   placed: { name: string; chosen: boolean; warning: string; index: number }[];
   /** How many pieces Undo all took away. */
   cleared: number;
+  /** Kinds of room that can be furnished at once, the one this room is, and why it did not become another. */
+  ideas: { name: string; fits: boolean }[];
+  idea: string;
+  ideaSaid: string;
+  /** Whether the room had another idea before. */
+  earlier: boolean;
 };
 
 export type FurnishActions = {
@@ -28,6 +34,9 @@ export type FurnishActions = {
   drag: (id: string) => void;
   choose: (index: number) => void;
   putBack: () => void;
+  furnishAs: (kind: string) => void;
+  shuffle: () => void;
+  earlier: () => void;
 };
 
 const GROUPS: [FurnishTile["group"], string][] = [["furniture", "Furniture"], ["sets", "Whole sets"], ["more", "Barrels, chests and plants"]];
@@ -41,6 +50,12 @@ export function mountFurnishPanel(root: HTMLElement, actions: FurnishActions): (
       <label><span>Room</span><select data-furnish="room"></select></label>
       <label><span>Show</span><select data-furnish="kind"></select></label>
     </div>
+    <div class="furnish-idea">
+      <label><span>Room idea</span><select data-furnish="idea"></select></label>
+      <button type="button" data-idea="shuffle" title="Furnish it another way. Pieces you moved or added stay">Shuffle</button>
+      <button type="button" data-idea="earlier" title="Back to what it was before">Back</button>
+      <p class="meta" role="status"></p>
+    </div>
     <section class="furnish-placed" aria-label="Put in this room">
       <h3>Put in this room</h3>
       <ul></ul>
@@ -51,6 +66,8 @@ export function mountFurnishPanel(root: HTMLElement, actions: FurnishActions): (
     <button type="button" class="link furnish-more"></button>`;
   const roomBox = root.querySelector<HTMLSelectElement>('[data-furnish="room"]')!;
   const kindBox = root.querySelector<HTMLSelectElement>('[data-furnish="kind"]')!;
+  const ideaBox = root.querySelector<HTMLSelectElement>('[data-furnish="idea"]')!;
+  const ideaRow = root.querySelector<HTMLElement>(".furnish-idea")!;
   const placed = root.querySelector<HTMLElement>(".furnish-placed")!;
   const tiles = root.querySelector<HTMLElement>(".furnish-tiles")!;
   const none = root.querySelector<HTMLElement>(".furnish-none")!;
@@ -69,6 +86,11 @@ export function mountFurnishPanel(root: HTMLElement, actions: FurnishActions): (
     roomBox.innerHTML = rooms.map((name, i) => `<option value="${i}"${i === selected ? " selected" : ""}>${esc(name)}</option>`).join("");
     kindBox.innerHTML = [["", "All furniture"], ...kinds.map((each) => [each, title(each)])].map(([value, text]) => `<option value="${value}"${value === kind ? " selected" : ""}>${text}</option>`).join("");
     root.querySelector<HTMLElement>(".furnish-for")!.hidden = !offered || !rooms.length;
+    ideaRow.hidden = !rooms.length || !info.ideas.length;
+    ideaBox.innerHTML = `<option value="">${info.idea ? "None" : "Choose one"}</option>` + info.ideas.map(({ name, fits }) => `<option value="${name}"${name === info!.idea ? " selected" : ""}${fits ? "" : " disabled"}>${title(name)}${fits ? "" : " (no room)"}</option>`).join("");
+    ideaRow.querySelector<HTMLButtonElement>('[data-idea="shuffle"]')!.disabled = !info.idea;
+    ideaRow.querySelector<HTMLButtonElement>('[data-idea="earlier"]')!.disabled = !info.earlier;
+    ideaRow.querySelector("p")!.textContent = info.ideaSaid;
     placed.hidden = !info.placed.length;
     placed.querySelector("ul")!.innerHTML = info.placed
       .map(({ name, chosen, warning, index }) => `<li class="${chosen ? "chosen" : ""}"><button type="button" class="furnish-name" data-choose="${index}" aria-pressed="${chosen}">${esc(name)}${warning ? `<small>${esc(warning)}</small>` : ""}</button></li>`)
@@ -94,6 +116,12 @@ export function mountFurnishPanel(root: HTMLElement, actions: FurnishActions): (
 
   roomBox.addEventListener("change", () => (actions.room(Number(roomBox.value)), roomBox.blur()));
   kindBox.addEventListener("change", () => (actions.kind(kindBox.value), kindBox.blur()));
+  ideaBox.addEventListener("change", () => (actions.furnishAs(ideaBox.value), ideaBox.blur()));
+  ideaRow.addEventListener("click", (event) => {
+    const does = (event.target as HTMLElement).closest<HTMLElement>("[data-idea]")?.dataset.idea;
+    if (does === "shuffle") actions.shuffle();
+    if (does === "earlier") actions.earlier();
+  });
   more.addEventListener("click", () => {
     all = !all;
     paint();
