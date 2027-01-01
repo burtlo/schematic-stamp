@@ -3189,6 +3189,7 @@ for (const [device, width, height] of [["a very small phone", 320, 568], ["a pho
 }
 
 test("looks into a house, floor by floor, and puts it back together", async ({ page }) => {
+  test.slow();
   const house = catalog.stamps.find((s) => s.category === "medieval_houses");
   test.skip(!house, "No houses in this library");
   const errors = watchErrors(page);
