@@ -3263,8 +3263,12 @@ test("a build's picture flies into the 3D view and back to its tile, and leaves 
   await expect(page.locator("#world canvas").first()).toHaveCSS("opacity", "1");
   // Into the book and out again, without choosing another.
   await page.keyboard.press("o");
+  // The tile it lands on is the one it set out for: nothing draws the gallery anew meanwhile.
+  await page.locator(".book-grid .focus").evaluate((tile) => tile.setAttribute("data-first", ""));
   await expect.poll(flights).toBe(2);
   await over();
+  await expect(page.locator(".book-grid .focus[data-first]")).toBeInViewport();
+  await expect(page.locator(".book-grid .squared")).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect.poll(flights).toBe(3);
   // To the viewer the picture goes under the panels, where the build stands; back to its tile it goes over them.

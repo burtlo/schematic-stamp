@@ -180,7 +180,7 @@ input, textarea, .stamp-about {
   border-color: var(--gold);
 }
 /* A picture as a card in its tile. A build in several palettes lies on another card in the same colour (cardTile in shapes.ts says where). */
-.cards { --card-edge: #fff; position: relative; isolation: isolate; container-type: inline-size; }
+.cards { --card-edge: #c6cddb; --low-edge: #98a2b8; position: relative; isolation: isolate; container-type: inline-size; }
 .cards > .card, .cards.stacked::before, .cards.stacked::after {
   position: absolute;
   box-sizing: border-box;
@@ -191,6 +191,10 @@ input, textarea, .stamp-about {
   box-shadow: 0 0 0 0.5px rgba(20, 35, 80, 0.45), 0 1px 3px rgba(20, 35, 80, 0.45);
 }
 .cards > .card { left: var(--front-x); top: var(--front-y); overflow: hidden; background: var(--thumb-bg) center / cover no-repeat; }
+/* A soft gray, darker further down, so that the white line around each build and the gold of the open one stand out. */
+.cards.stacked::before, .cards.stacked::after { border-color: var(--low-edge); transition: left 0.3s ease-out, top 0.3s ease-out, transform 0.3s ease-out; }
+/* One card while its build is still on the way (viewer/flight.ts); then the others come out from under it. */
+.cards.stacked.squared::before, .cards.stacked.squared::after { left: var(--front-x); top: var(--front-y); transform: none; transition: none; }
 .cards.stacked::before { content: ""; z-index: -1; left: var(--behind-x); top: var(--behind-y); background: var(--backdrop); transform: rotate(var(--turn)); }
 /* A third card, only on tiles large enough for it to read as one. */
 .cards.stacked::after { content: none; z-index: -2; left: var(--low-x); top: var(--low-y); background: var(--backdrop); transform: rotate(var(--low-turn)); }
@@ -203,9 +207,9 @@ input, textarea, .stamp-about {
 .traced { filter: var(--outline-1); border-radius: 0 !important; clip-path: inset(1.5px round 4px); }
 .hud-cat-thumb.traced { border: 0; }
 .hud-thumb.cards { overflow: visible; border-color: transparent; background: none; }
-.hud-thumb.cards:hover { --card-edge: #dbe6ff; }
-.hud-thumb.cards.selected { --card-edge: var(--gold); box-shadow: none; }
-.hud-thumb.cards.selected > .card { box-shadow: 0 0 0 1.5px var(--gold); }
+.hud-thumb.cards:hover { --card-edge: #fff; }
+.hud-thumb.cards.selected { --card-edge: var(--gold); --low-edge: var(--gold); z-index: 1; box-shadow: none; }
+.hud-thumb.cards.selected > .card { box-shadow: 0 0 0 2px var(--gold), 0 0 14px 3px rgba(var(--accent-rgb), 0.6); }
 .hud-empty {
   grid-column: 1 / -1;
   color: var(--muted);
@@ -2132,9 +2136,12 @@ kbd {
 .book-tile:focus-visible, .book-row:focus-visible { outline: none; }
 /* Pictures lie straight on the page: the card is the tile, so it takes the hover and the gold. */
 .book-tile, .book-tile:hover, .book-tile.focus { border-color: transparent; box-shadow: none; background: none; }
-.book-tile:hover .cards { --card-edge: #dbe6ff; }
-.book-tile.focus .cards { --card-edge: var(--gold); }
-.book-tile.focus .cards > .card { box-shadow: 0 0 0 2px var(--gold); }
+.book-tile:hover .cards { --card-edge: #fff; }
+:is(.book-tile, .book-row).focus .cards { --card-edge: var(--gold); --low-edge: var(--gold); }
+.book-tile.focus { z-index: 1; overflow: visible; }
+.book-tile.focus .cards > .card { box-shadow: 0 0 0 2px var(--gold), 0 0 22px 5px rgba(var(--accent-rgb), 0.5); }
+.book-tile.focus .book-name { color: var(--gold); }
+.book-row.focus { background: rgba(var(--accent-rgb), 0.13); box-shadow: 0 0 0 2px var(--gold), 0 0 18px 2px rgba(var(--accent-rgb), 0.3); }
 .book-tile :is(.book-name, .book-facts) { padding-inline: 7%; }
 .book-pic {
   position: relative;

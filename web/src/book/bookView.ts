@@ -7,7 +7,7 @@
  */
 import type { BackdropPicker } from "./backdropPicker";
 import { backdropAttrs } from "./backdrops";
-import { returnTo, takeOff } from "../viewer/flight";
+import { pointOut, returnTo, takeOff } from "../viewer/flight";
 import { shadeEdges } from "../viewer/edgeShade";
 import { pullDrawer, type Sides } from "../viewer/drawerMotion";
 import { mountBuildPage, type PageSource } from "./buildPage";
@@ -489,10 +489,10 @@ export function mountBookView(source: BookSource): BookView {
   }
 
   /** Scroll the stamp in focus into view, keeping the tiles that are already drawn. */
-  function showFocus(): void {
+  function showFocus(block: ScrollLogicalPosition = "nearest"): void {
     const tile = () => el!.querySelector<HTMLElement>(`.book-grid [data-index="${focus}"]`);
     if (!tile()) gallery!.reveal(focus);
-    tile()?.scrollIntoView({ block: "nearest" });
+    tile()?.scrollIntoView({ block });
     markFocus();
   }
 
@@ -707,12 +707,16 @@ export function mountBookView(source: BookSource): BookView {
     gallery.setItems(stamps.length);
     renderHead();
     renderFacing();
-    if (stamps.length) showFocus();
+    if (stamps.length) showFocus("center");
     window.addEventListener("keydown", onKey, true);
     window.addEventListener("resize", onResize);
     lendCorner(el);
     pullDrawer(el, source.sides(), true);
-    if (at >= 0) returnTo(source.selectedId(), pictureOf(stamps[at]));
+    if (at >= 0) {
+      returnTo(source.selectedId(), pictureOf(stamps[at]));
+      const tile = el.querySelector<HTMLElement>(`.book-grid [data-index="${at}"]`);
+      pointOut(tile?.matches(".book-row") ? tile : tile?.querySelector<HTMLElement>(".card"), 200);
+    }
     el.querySelector<HTMLElement>(`[data-index="${focus}"]`)?.focus({ preventScroll: true });
   }
 

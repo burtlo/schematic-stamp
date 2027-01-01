@@ -49,6 +49,8 @@ export function createVirtualGrid(
   let count = 0;
   let shown: [number, number] = [0, -1];
   let raf = 0;
+  /** What the tiles were last all drawn for. */
+  let width = -1;
 
   function metrics() {
     const style = getComputedStyle(grid);
@@ -69,6 +71,7 @@ export function createVirtualGrid(
     const start = firstRow * columns;
     const end = Math.min(count, (lastRow + 1) * columns);
     if (!force && start === shown[0] && end - 1 === shown[1]) return;
+    if (force) width = scroller.clientWidth;
     const [oldStart, oldLast] = shown;
     const overlaps = !force && count > 0 && start <= oldLast && end - 1 >= oldStart && grid.childElementCount === oldLast - oldStart + 1;
     shown = [start, end - 1];
@@ -98,13 +101,11 @@ export function createVirtualGrid(
   scroller.addEventListener("scroll", schedule, { passive: true });
   // A new width changes the tile size, so every tile is redrawn. A new height (a panel easing open
   // below) only changes which rows are near the view: keep the tiles, so they never restart or flash.
-  let width = -1;
   new ResizeObserver(() => {
     const next = scroller.clientWidth;
     // Folded away: nothing to see, and the same tiles are wanted when it opens again.
     if (!next) return;
     render(next !== width);
-    width = next;
   }).observe(scroller);
 
   return {
