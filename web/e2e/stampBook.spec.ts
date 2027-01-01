@@ -1380,6 +1380,51 @@ test("design: a color combination from the builds, mostly its first block", asyn
   expect(errors.filter((text) => !text.startsWith("Failed to load resource"))).toEqual([]);
 });
 
+test("design: a palette for the whole build goes on, changes, and comes off to what was there before", async ({ page }) => {
+  const errors = watchErrors(page);
+  const house = (catalog.stamps as Stamp[]).find((stamp) => stamp.category === "medieval_houses");
+  test.skip(!house, "needs a house pack");
+  await openLoaded(page, `/#/medieval_houses/${house!.id}`);
+  await page.locator('[data-list="design"]').click();
+  const whole = page.locator('[aria-label="Whole build"] [data-dress]');
+  await expect(whole).toHaveCount(4);
+  const shown = () => page.locator("#hud-design-blocks li").evaluateAll((rows) => rows.map((row) => `${(row as HTMLElement).dataset.designBlock} ${(row as HTMLElement).dataset.shown}`).join());
+  // A texture of one's own comes back in the end.
+  await page.locator('[data-palette="color-white-to-black"]').click();
+  await expect(page.locator(".design-mark")).toHaveCount(1);
+  const before = await shown();
+
+  await whole.first().click();
+  await expect(whole.first()).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(shown).toContain("minecraft:prismarine");
+  await expect(page.locator(".design-mark")).toHaveCount(0);
+  const mermaid = await shown();
+  await whole.nth(1).click();
+  await expect(whole.nth(1)).toHaveAttribute("aria-pressed", "true");
+  await expect(whole.first()).toHaveAttribute("aria-pressed", "false");
+  await expect.poll(shown).not.toBe(mermaid);
+
+  await reload(page);
+  await expect(page.locator("#hud-slice-list .hud-slice").first()).toBeAttached({ timeout: 20_000 });
+  await page.locator('[data-list="design"]').click();
+  await expect(whole.nth(1)).toHaveAttribute("aria-pressed", "true");
+  // What was there before is only known until a reload; then it comes off to as built.
+  await whole.nth(1).click();
+  await expect.poll(shown).toBe(before);
+  await page.locator('[data-palette="color-white-to-black"]').click();
+  await whole.first().click();
+  await expect(page.locator(".design-mark")).toHaveCount(0);
+  await whole.first().click();
+  await expect(page.locator(".design-mark")).toHaveCount(1);
+  expect(await shown()).toBe(before);
+
+  // Redstone is built for what its blocks do.
+  await page.goto(`/#/redstone/${andGate.id}`);
+  await expect(page.locator("#hud-design-blocks li", { hasText: "Redstone Lamp" })).toBeVisible();
+  await expect(whole).toHaveCount(0);
+  expect(errors.filter((text) => !text.startsWith("Failed to load resource"))).toEqual([]);
+});
+
 test("save as: tells what it will do, how it goes and what came of it, until another stamp is opened", async ({ page }) => {
   const errors = watchErrors(page);
   await openLoaded(page, `/#/redstone/${andGate.id}`);

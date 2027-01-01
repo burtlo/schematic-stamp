@@ -376,6 +376,8 @@ export type BlockSwapping = {
   held: (from: string, held: boolean) => void;
   /** Mix other blocks into one of the stamp's own, or stop with null. */
   texture: (from: string, texture: Texture | null) => void;
+  /** Put a palette on the whole build, or take it off. */
+  dress: (palette: string) => void;
   cells: () => SwappedCells[];
   /** Furniture put in, to save too. */
   furniture: () => PutPiece[];
@@ -660,7 +662,7 @@ export function mountStampHud(
   onRowHover: (row: ListRowHover | null) => void = () => {},
   onListView: (view: ListView) => void = () => {},
   { filter, onChange }: BlockVisibility = { filter: createBlockFilter(), onChange: () => {} },
-  swapping: BlockSwapping = { pick: () => {}, held: () => {}, texture: () => {}, cells: () => [], furniture: () => [], scope: () => {} },
+  swapping: BlockSwapping = { pick: () => {}, held: () => {}, texture: () => {}, dress: () => {}, cells: () => [], furniture: () => [], scope: () => {} },
   saving: SaveAsOptions = { onSave: async () => {}, onUndo: () => {} },
   /** Puts a picture of a block in place of its icon in the lists. */
   pictured: (id: string, icon: string) => string = (_, icon) => icon,
@@ -2139,6 +2141,7 @@ export function mountStampHud(
       placeDesign();
     },
     onTexture: (id, texture) => swapping.texture(id, texture),
+    onDress: (palette) => swapping.dress(palette),
     onSwap: (own, shown) => swapPicker.open(shown, own),
   });
   /** Kept to draw again once the block pictures arrive. */
