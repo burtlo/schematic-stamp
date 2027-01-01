@@ -55,7 +55,7 @@ import { mountStartPage } from "./startPage";
 import { mountBackdropPicker, type BackdropPicker } from "./backdropPicker";
 import { bindPull } from "../viewer/drawerMotion";
 import { backdropAttrs, EVERYWHERE, mountBackdrops, placeBackdrop, placeBackdropAttrs, readBackdrops, repaintBackdrops, setBackdrop, stampBackdrop, tagPlace, writeBackdrops, type Backdrops } from "./backdrops";
-import { cardTile, indexShapes, onePerShape, shapeIndex } from "./shapes";
+import { cardName, cardTile, indexShapes, onePerShape, shapeIndex } from "./shapes";
 import { isDialogOpen } from "../viewer/overlays";
 import type { Texture } from "../viewer/texture";
 import { readSteps, type BuildStep, type StepItem } from "../viewer/buildSteps";
@@ -116,6 +116,12 @@ export type Stamp = {
   id: string;
   category: string;
   name: string;
+  /** What the name is made of, for builds named by their shape: the build, its palette, and its version (Furnished, Empty or Mirrored). */
+  build?: string;
+  palette?: string;
+  version?: string;
+  /** The blocks the palette is named for. */
+  paletteBlocks?: string;
   tags?: string[];
   size?: string;
   previews: string[];
@@ -570,7 +576,7 @@ export function filterStamps(stamps: Stamp[], tab: string, search: string, favor
     if (options.withBlocks && !options.withBlocks.has(stamp.id)) return false;
     if (!q) return true;
     const facts = (stamp.facts || []).map((row) => row[1]).join(" ");
-    const hay = `${stamp.name} ${stamp.id} ${stamp.category.replaceAll("_", " ")} ${(stamp.tags || []).join(" ")} ${facts}`.toLowerCase();
+    const hay = `${stamp.name} ${stamp.id} ${stamp.category.replaceAll("_", " ")} ${(stamp.tags || []).join(" ")} ${stamp.paletteBlocks ?? ""} ${facts}`.toLowerCase();
     return hay.includes(q);
   });
 }
@@ -996,13 +1002,13 @@ export function mountStampHud(
         const palettes = many ? shapes.palettesOf(stamp).length : 1;
         const detail = `${palettes > 1 ? `${palettes} palettes · ` : ""}${rowDetail(stamp)}`;
         const tail = where ? `<span class="hud-row-cat">${esc(label(stamp.category))}</span>` : "";
-        html += `<button type="button" class="hud-thumb hud-row${selected}" data-id="${esc(stamp.id)}"${backdropAttrs(stamp)} title="${esc(stamp.name + where)}"><img class="${outlineOf(stamp)}" ${imgSrc(src)} alt="" decoding="async"><span class="hud-row-text"><span class="hud-row-name">${esc(stamp.name)}${tail}</span><span class="hud-row-detail">${esc(detail)}</span></span></button>`;
+        html += `<button type="button" class="hud-thumb hud-row${selected}" data-id="${esc(stamp.id)}"${backdropAttrs(stamp)} title="${esc(cardName(stamp, palettes) + where)}"><img class="${outlineOf(stamp)}" ${imgSrc(src)} alt="" decoding="async"><span class="hud-row-text"><span class="hud-row-name">${esc(cardName(stamp, palettes))}${tail}</span><span class="hud-row-detail">${esc(detail)}</span></span></button>`;
         continue;
       }
       const palettes = many ? shapes.palettesOf(stamp).length : 1;
       const card = cardTile(stamp, palettes);
       const also = palettes > 1 ? `, ${palettes} palettes` : "";
-      html += `<button type="button" class="hud-thumb ${card.cls}${selected}" style="${card.style}" data-id="${esc(stamp.id)}"${backdropAttrs(stamp)} title="${esc(stamp.name + also + where)}" aria-label="${esc(stamp.name + also)}"><span class="card"><img ${imgSrc(src)} alt="" decoding="async"></span></button>`;
+      html += `<button type="button" class="hud-thumb ${card.cls}${selected}" style="${card.style}" data-id="${esc(stamp.id)}"${backdropAttrs(stamp)} title="${esc(cardName(stamp, palettes) + also + where)}" aria-label="${esc(cardName(stamp, palettes) + also)}"><span class="card"><img ${imgSrc(src)} alt="" decoding="async"></span></button>`;
     }
     return html;
   }

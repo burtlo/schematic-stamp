@@ -28,7 +28,7 @@ from pathlib import Path
 
 from make_thumbs import cover_of
 from photos import photos_of
-from shapes import shape_with, shapes
+from shapes import NAME_PARTS, one_build, shape_with, shapes
 from stamp_cache import StampCache
 from stamp_origin import OURS, stamp_sources
 
@@ -68,6 +68,16 @@ def stamp_name(stamp_dir: Path) -> str:
         if isinstance(name, str) and name.strip():
             return name.strip()
     return slug_to_name(stamp_dir.name)
+
+
+def stamp_name_parts(stamp_dir: Path) -> dict[str, str]:
+    """What a name like "Empty Corner Porch Farmhouse, Coral Kingdom" is made of, from stamp.json: the build, the
+    palette, which version of the build it is (Furnished, Empty or Mirrored) and the blocks the palette is named for."""
+    try:
+        data = json.loads((stamp_dir / "stamp.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return {key: str(data[key]) for key in NAME_PARTS if data.get(key)}
 
 
 def stamp_tags(stamp_dir: Path) -> list[str]:
@@ -339,6 +349,8 @@ def slim_record(record: dict, details: bool = False) -> dict:
         slim["summary"] = record["summary"]
     if details and record.get("madeFrom"):
         slim["madeFrom"] = record["madeFrom"]
+    if details:
+        slim.update(record.get("parts") or {})
     if details and record.get("facts"):
         slim["facts"] = record["facts"]
     if details and record.get("steps"):
@@ -407,6 +419,7 @@ def write_catalog_json(
         if shape_of and record["id"] in shape_of:
             row["shape"] = shape_of[record["id"]]
         rows.append(row)
+    one_build(rows)
     payload: dict = {"categories": categories, "stamps": rows}
     if sources:
         payload["sources"] = sources
@@ -518,6 +531,7 @@ def stamp_record(guides_dir: Path, category: str, stamp_dir: Path, jar: Path) ->
         "id": stamp_dir.name,
         "category": category,
         "name": stamp_name(stamp_dir),
+        "parts": stamp_name_parts(stamp_dir),
         "tags": stamp_tags(stamp_dir),
         "summary": stamp_summary(stamp_dir),
         "facts": stamp_facts(stamp_dir),

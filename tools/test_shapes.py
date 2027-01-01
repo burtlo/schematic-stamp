@@ -11,7 +11,7 @@ import nbtlib
 import numpy as np
 
 from litematic_to_schem import build_schem
-from shapes import almost, group, outline, packed, shape_with, shapes
+from shapes import almost, group, one_build, outline, packed, shape_with, shapes
 from shopping_list import add_saved_stamp, replace_json
 from slim_games import extras, move
 
@@ -153,10 +153,24 @@ class ShapeTests(unittest.TestCase):
         stamps = [{"id": i, "category": "houses", "shape": "a"} for i in ("a", "b", "used", "edited")]
         files = extras(game, self.root / "library", stamps)
         self.assertEqual(files, [Path("houses/b.schem")])
+        empty = [{**stamp, "version": "Empty"} if stamp["id"] == "b" else stamp for stamp in stamps]
+        self.assertEqual(extras(game, self.root / "library", empty), [])
         self.assertEqual(move(files, game / "schematics", game / "aside"), 1)
         self.assertEqual(sorted(p.stem for p in (game / "schematics/houses").iterdir()), ["a", "edited", "used"])
         self.assertEqual(move(files, game / "aside", game / "schematics"), 1)
         self.assertTrue((game / "schematics/houses/b.schem").is_file())
+
+    def test_versions_of_a_named_build_are_one(self):
+        rows = [
+            {"id": "a", "category": "houses", "build": "Porch House", "shape": "a"},
+            {"id": "b", "category": "houses", "build": "Porch House", "shape": "b"},
+            {"id": "saved", "category": "houses", "shape": "b"},
+            {"id": "alone", "category": "houses", "build": "Porch House"},
+            {"id": "c", "category": "huts", "build": "Porch House", "shape": "c"},
+            {"id": "other", "category": "houses"},
+        ]
+        one_build(rows)
+        self.assertEqual([row.get("shape") for row in rows], ["a", "a", "a", "a", "c", None])
 
 
 if __name__ == "__main__":

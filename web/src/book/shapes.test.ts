@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { CARD, cardBehind, indexShapes, onePerShape, shapeIndex, SLIDE, TURN } from "./shapes";
+import { byVersion, CARD, cardBehind, cardName, indexShapes, onePerShape, paletteName, shapeIndex, SLIDE, TURN } from "./shapes";
 import type { Stamp } from "./stampBook";
 
 const stamp = (id: string, shape?: string) => ({ id, shape, category: "houses", name: id, previews: [], schem: "", materials: [] }) as Stamp;
@@ -52,4 +52,21 @@ test("houses in many palettes stand in the library in different ones, and always
   assert.equal(indexShapes([a1, a2, a3]).covers.size, 0, "a build in a few palettes keeps its first");
   const found = houses[3].filter(({ id }) => !covers.has(id));
   assert.deepEqual(ids(onePerShape(found, "", covers)), [found[0].id], "a search without the cover shows what it found");
+});
+
+test("a card is called by its build, a palette by its own name, until either is renamed", () => {
+  const house = { name: "Empty Corner Porch Farmhouse, Coral Kingdom", build: "Corner Porch Farmhouse", palette: "Coral Kingdom", paletteBlocks: "Cyan Concrete" };
+  assert.equal(cardName(house, 96), "Corner Porch Farmhouse");
+  assert.equal(cardName(house, 1), house.name);
+  assert.equal(paletteName(house), "Coral Kingdom\nCyan Concrete");
+  const own = { ...house, name: "Our house" };
+  assert.equal(cardName(own, 96), "Our house");
+  assert.equal(paletteName(own), "Our house");
+});
+
+test("furnished palettes of a build come before its empty ones", () => {
+  const made = (id: string, version?: string) => ({ ...stamp(id, "a"), version });
+  const all = [made("e1", "Empty"), made("f1", "Furnished"), made("e2", "Empty"), made("f2", "Furnished")];
+  assert.deepEqual(ids(indexShapes(all).palettesOf(all[0])), ["f1", "f2", "e1", "e2"]);
+  assert.deepEqual(byVersion([made("m", "Mirrored"), made("p")]).map(([version]) => version), ["", "Mirrored"]);
 });

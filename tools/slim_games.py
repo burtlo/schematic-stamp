@@ -34,9 +34,13 @@ def extras(profile: Path, library: Path, stamps: list[dict]) -> list[Path]:
     root = profile / "schematics"
     memory = mentioned(profile)
     found = []
+    kept: dict[tuple, str] = {}
     for stamp in stamps:
-        shape = stamp.get("shape")
-        if not shape or shape == stamp["id"]:
+        if not stamp.get("shape"):
+            continue
+        # One palette of each version of a build: an empty house is no spare of a furnished one.
+        shape = kept.setdefault((stamp["category"], stamp["shape"], stamp.get("version")), stamp["id"])
+        if shape == stamp["id"]:
             continue
         file = Path(stamp["category"]) / f"{stamp['id']}.schem"
         if (root / stamp["category"] / f"{shape}.schem").is_file() and (root / file).is_file() \
