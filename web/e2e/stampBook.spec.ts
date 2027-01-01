@@ -2575,6 +2575,7 @@ test("the gallery is the Stamps panel pulled out: what both have stays in its pl
     [".hud-library", ".book-drawer"],
     ['.hud-corner [data-extra="theme"]', '.book-foot [data-extra="theme"]'],
     ['.hud-library-foot [data-size-step="-1"]', '.book-foot [data-book-size="-1"]'],
+    ['.hud-library-foot [data-size-step="1"]', '.book-foot [data-book-size="1"]'],
   ];
   const before = [];
   for (const [viewer] of same) before.push(await corner(viewer));
@@ -2938,7 +2939,7 @@ test("on a phone the build and one panel share the screen", async ({ page }) => 
   await drag(120);
   await expect.poll(height).toBeGreaterThan(200);
   await drag(120);
-  await expect(tab("3D view")).toHaveAttribute("aria-pressed", "true");
+  await expect(tab("View")).toHaveAttribute("aria-pressed", "true");
   await expect.poll(height).toBe(whole);
 
   // Stamps is the gallery itself, and opening a build from it leads to the build.
@@ -2948,15 +2949,15 @@ test("on a phone the build and one panel share the screen", async ({ page }) => 
   await other.click();
   await expect(tab("Stamps")).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("button", { name: "Open in 3D" }).click();
-  await expect(tab("3D view")).toHaveAttribute("aria-pressed", "true");
+  await expect(tab("View")).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator(".book-view")).toHaveCount(0);
   expect(page.url()).not.toContain(andGate.id);
   await tab("Home").click();
   await expect(page.locator("#start-page")).toBeVisible();
   await expect(tab("Home")).toHaveAttribute("aria-pressed", "true");
-  await expect(tab("3D view")).toBeDisabled();
+  await expect(tab("View")).toBeDisabled();
   await page.locator(".start-card").first().click();
-  await expect(tab("3D view")).toHaveAttribute("aria-pressed", "true");
+  await expect(tab("View")).toHaveAttribute("aria-pressed", "true");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
 
   await page.setViewportSize({ width: 1400, height: 900 });

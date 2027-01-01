@@ -1,11 +1,12 @@
 /**
- * Between the viewer and the gallery: the Stamps panel is pulled out until it fills the window, and the panel on the
- * right turns over to the summary of the build. Going back runs the other way.
+ * Between the viewer and the gallery: the Stamps panel is pulled out until it fills the window, and its edge pushes the
+ * panel on the right over, to the summary of the build on its back. Going back, it pulls the panel over again.
  */
 import { EASE, fadePage, reducedMotion } from "./panelMotion";
 
-const PULL_MS = 420;
-const HALF_TURN_MS = 170;
+/** How long the panel slides, and the turn of the other: when its edge gets there, until it is halfway, until it is over. */
+const OPENING = { slide: 420, hit: 90, half: 240, over: 480 };
+const CLOSING = { slide: 480, hit: 0, half: 210, over: 480 };
 const ROUND = "10px";
 
 /** The viewer's panels; `right` is what the summary is on the back of, when it is there. */
@@ -28,9 +29,10 @@ export function pullDrawer(page: HTMLElement, sides: Sides, out: boolean, done: 
 
   const mine: Animation[] = (running = []);
   const play = (el: HTMLElement | null, frames: Keyframe[], options: KeyframeAnimationOptions) => {
-    if (el) mine.push(el.animate(out ? frames : [...frames].reverse(), { fill: "both", easing: EASE, duration: PULL_MS, ...options }));
+    if (el) mine.push(el.animate(out ? frames : [...frames].reverse(), { fill: "both", easing: EASE, duration: (out ? OPENING : CLOSING).slide, ...options }));
   };
   page.style.pointerEvents = out ? "" : "none";
+  const time = out ? OPENING : CLOSING;
 
   const from = sides.left.getBoundingClientRect();
   const to = drawer.getBoundingClientRect();
@@ -39,21 +41,22 @@ export function pullDrawer(page: HTMLElement, sides: Sides, out: boolean, done: 
   play(page.querySelector(".book-frame"), [{ right: `${gone.right - 1}px`, bottom: `${gone.bottom - 1}px` }, { right: "-1px", bottom: "-1px" }], {});
   play(page.querySelector(".book-divider"), [{ transform: `translateX(${-gone.right}px)` }, { transform: "none" }], {});
   // One panel gives way to the other where they are the same, then what is new comes up.
-  play(drawer, [{ opacity: 0 }, { opacity: 1 }], { duration: 140, delay: out ? 0 : PULL_MS - 140, easing: "linear" });
+  play(drawer, [{ opacity: 0 }, { opacity: 1 }], { duration: 140, delay: out ? 0 : time.slide - 140, easing: "linear" });
   for (const part of page.querySelectorAll<HTMLElement>(".book-tools, .book-filters, .book-pages, .book-aside")) {
     play(part, [{ opacity: 0 }, { opacity: 1 }], { duration: 240, delay: out ? 100 : 0, easing: "ease-out" });
   }
-  play(page.querySelector(".book-scrim"), [{ opacity: 0 }, { opacity: 1 }], { duration: 240, delay: out ? 80 : 0, easing: "ease-out" });
+  // The panel on the right is under it, and has to be seen until it stands on its edge.
+  play(page.querySelector(".book-scrim"), [{ opacity: 0 }, { opacity: 1 }], { duration: 200, delay: out ? time.half - 20 : 0, easing: "linear" });
 
   const front = shown(sides.right) ? sides.right : null;
   const back = summary.getBoundingClientRect();
   const face = front?.getBoundingClientRect();
   const aside = face ? back.left + back.width / 2 - face.left - face.width / 2 : 0;
-  const first = { duration: HALF_TURN_MS, easing: "ease-in" };
-  const second = { duration: PULL_MS - HALF_TURN_MS, delay: HALF_TURN_MS, easing: "ease-out" };
+  const first = { duration: time.half - time.hit, delay: time.hit, easing: "ease-in" };
+  const second = { duration: time.over - time.half, delay: time.half, easing: "ease-out" };
   if (front) {
-    play(front, [{ transform: turned(0) }, { transform: turned(90, aside) }], out ? first : second);
-    play(summary, [{ transform: turned(-90) }, { transform: turned(0) }], out ? second : first);
+    play(front, [{ transform: turned(0) }, { transform: turned(-90, aside) }], out ? first : second);
+    play(summary, [{ transform: turned(90) }, { transform: turned(0) }], out ? second : first);
   } else play(summary, [{ opacity: 0 }, { opacity: 1 }], { duration: 240, easing: "ease-out" });
 
   void Promise.all(mine.map((animation) => animation.finished)).then(
