@@ -39,6 +39,14 @@ describe("block search", () => {
     assert.deepEqual(suggestBlocks(index, "copper", 6, undefined, ["minecraft:copper_bulb"]).map((s) => s.id), ["minecraft:oxidized_copper"]);
   });
 
+  it("counts a build once, however many of its palettes use the block", () => {
+    const index = buildBlockIndex(file, ids)!;
+    const buildOf = (id: string) => (id.includes("clock") ? "clock" : id);
+    assert.equal(suggestBlocks(index, "redstone")[0].count, 2);
+    assert.equal(suggestBlocks(index, "redstone", 6, undefined, [], buildOf)[0].count, 1);
+    assert.equal(suggestBlocks(index, "redstone", 6, new Set(["bulb-clock", "roof"]), [], buildOf)[0].count, 1);
+  });
+
   it("finds stamps that use every chosen block", () => {
     const index = buildBlockIndex(file, ids)!;
     assert.deepEqual([...stampsUsingAll(index, ["minecraft:redstone", "minecraft:copper_bulb"])], ["bulb-clock"]);

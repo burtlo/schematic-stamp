@@ -48,9 +48,10 @@ const plainId = (id: string) => id.replace(/^minecraft:/, "").replaceAll("_", " 
 
 /**
  * Blocks whose name or id matches the query, ranked: names that start with it, then words that start
- * with it, then anywhere; ties go to the block more stamps use. `within` counts only stamps in view.
+ * with it, then anywhere; ties go to the block more stamps use. `within` counts only stamps in view, and stamps with
+ * the same `buildOf` count once, as they share a card.
  */
-export function suggestBlocks(index: BlockIndex, query: string, limit = 6, within?: Set<string>, skip: string[] = []): BlockSuggestion[] {
+export function suggestBlocks(index: BlockIndex, query: string, limit = 6, within?: Set<string>, skip: string[] = [], buildOf?: (stampId: string) => string): BlockSuggestion[] {
   const q = query.trim().toLowerCase().replace(/^minecraft:/, "").replaceAll("_", " ");
   if (q.length < 2) return [];
   const found: (BlockSuggestion & { rank: number })[] = [];
@@ -65,9 +66,10 @@ export function suggestBlocks(index: BlockIndex, query: string, limit = 6, withi
     if (rank < 0) continue;
     const users = index.stampsWith.get(id)!;
     let count = users.size;
-    if (within) {
-      count = 0;
-      for (const stampId of users) if (within.has(stampId)) count++;
+    if (within || buildOf) {
+      const counted = new Set<string>();
+      for (const stampId of users) if (!within || within.has(stampId)) counted.add(buildOf ? buildOf(stampId) : stampId);
+      count = counted.size;
     }
     if (count) found.push({ id, name, count, rank });
   }

@@ -36,6 +36,8 @@ export type BookSource = PageSource & {
   setSearch: (text: string) => void;
   /** Block filter chips, as HTML (the panel draws them the same way). */
   filtersHtml: () => string;
+  /** Why the search found nothing; "" when it is not for a search. */
+  whyEmpty: () => string;
   /** A click inside the filter chips (add or remove a block). */
   onFilterClick: (target: HTMLElement) => boolean;
   selectedId: () => string;
@@ -190,6 +192,9 @@ export function mountBookView(source: BookSource): BookView {
     onBlock: (target) => source.onFilterClick(target),
   });
 
+  /** What each opened gallery last drew there, so that a list scrolled down stays where it is. */
+  const filtersDrawn = new WeakMap<Element, string>();
+
   function build(): HTMLElement {
     const node = document.createElement("section");
     node.className = "book-view";
@@ -306,6 +311,7 @@ export function mountBookView(source: BookSource): BookView {
     const step = target.closest<HTMLElement>("[data-book-size]");
     if (step) return setSize(sizes[layout] + Number(step.dataset.bookSize));
     if (target.closest(".book-filters") && source.onFilterClick(target)) {
+      if (target.closest("[data-all-ideas]")) return renderHead();
       focus = 0;
       other = null;
       return refresh();
@@ -436,7 +442,7 @@ export function mountBookView(source: BookSource): BookView {
       (start, end) =>
         stamps.length
           ? stamps.slice(start, end).map((stamp, i) => tileHtml(stamp, start + i)).join("")
-          : `<p class="book-empty">No stamps here. Try another place or clear the search.</p>`,
+          : `<p class="book-empty">${esc(source.whyEmpty() || "No stamps here. Try another place or clear the search.")}</p>`,
       () => {
         const { columns, rowHeight } = shape();
         grid.style.gridTemplateColumns = `repeat(${columns}, minmax(0, 1fr))`;
@@ -543,9 +549,13 @@ export function mountBookView(source: BookSource): BookView {
       btn.disabled = !BOOK_SIZES[layout][size + Number(btn.dataset.bookSize)];
     }
     const filters = el!.querySelector<HTMLElement>(".book-filters")!;
-    filters.innerHTML = source.filtersHtml();
-    filters.hidden = !filters.innerHTML.trim();
-    source.paintIcons(filters);
+    const html = source.filtersHtml();
+    if (filtersDrawn.get(filters) !== html) {
+      filtersDrawn.set(filters, html);
+      filters.innerHTML = html;
+      filters.hidden = !html;
+      source.paintIcons(filters);
+    }
     renderShare();
   }
 
