@@ -1781,6 +1781,9 @@ test("book: choosing another build changes the details once, with everything the
   await openLoaded(page, `/#/redstone/${andGate.id}`);
   await page.locator("#hud-book-open").click();
   await expect(page.locator('.book-facing [data-part="similar"] img').first()).toBeVisible();
+  // The book slides open first.
+  await expect.poll(() => page.evaluate(() => document.getAnimations().filter((move) => move.playState === "running" && move.effect?.getComputedTiming().endTime !== Infinity).length)).toBe(0);
+  await page.waitForTimeout(300);
   await page.evaluate(() => {
     const seen: string[] = ((window as unknown as { seen: string[] }).seen = []);
     const look = () => {
@@ -2897,7 +2900,7 @@ test("a house in many palettes is one stamp, and Design switches between them", 
   expect(new Set(await cardShare("#hud-library-grid .cards")).size).toBe(1);
   await page.locator("#hud-book-open").click();
   const tile = page.locator(".book-tile.focus");
-  await expect(tile).toHaveAttribute("title", `${first.name}, ${house!.length} palettes`);
+  await expect(tile).toHaveAttribute("title", `${first.build ?? first.name}, ${house!.length} palettes`);
   await expect(tile.locator(".cards")).toHaveClass(/stacked/);
   // A drawn picture has a line around the build, from a filter that is in the page.
   if (!first.photos) await expect(tile.locator(".card img")).toHaveCSS("filter", /picture-outline-\d/);
