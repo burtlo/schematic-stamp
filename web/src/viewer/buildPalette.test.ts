@@ -1,0 +1,71 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import type { SchematicVolume } from "../schem/parseSchem";
+import { BUILD_PARTS, buildPalettes, buildParts, wears } from "./buildPalette";
+import { swapCatalog, swapSources } from "./blockSwap";
+import { COMBINATIONS } from "./texture";
+
+const solids = [...new Set([...COMBINATIONS.flatMap(({ blocks }) => blocks), "stone", "white_wool", "birch_wood", "dirt", "nether_bricks"])];
+const shaped = ["stone_stairs", "prismarine_stairs", "nether_brick_stairs", "cherry_stairs", "oak_door", "cherry_door", "spruce_door"];
+const catalog = swapCatalog({
+  solids: solids.map((id) => [`minecraft:${id}`, id, 1]),
+  blocks: [
+    ...solids.map((id): [string, string, string, string] => [`minecraft:${id}`, `minecraft:${id}`, id, "solid"]),
+    ...shaped.map((id): [string, string, string, string] => [`minecraft:${id}`, `minecraft:${id}`, id, id.endsWith("door") ? "door" : "stairs"]),
+    ["minecraft:lantern", "minecraft:lantern", "lantern", "lantern"],
+  ],
+  families: { solid: { props: {}, usual: {} }, lantern: { props: {}, usual: {} }, stairs: { props: {}, usual: {} }, door: { props: { half: ["lower", "upper"] }, usual: { half: "lower" } } },
+  looks: ["solid", "stairs", "door"],
+});
+
+/** Layers from the ground up, each 5 by 5 of one block, with a post in the corner and a lantern on top. */
+function house(layers: string[]): SchematicVolume {
+  const palette = ["minecraft:air", ...new Set([...layers, "minecraft:birch_wood", "minecraft:lantern"])];
+  const blocks = new Uint16Array(25 * (layers.length + 1));
+  layers.forEach((block, y) => blocks.fill(palette.indexOf(block), y * 25, y * 25 + 25));
+  for (let y = 0; y < layers.length - 1; y++) blocks[y * 25] = palette.indexOf("minecraft:birch_wood");
+  blocks[layers.length * 25 + 12] = palette.indexOf("minecraft:lantern");
+  return { width: 5, height: layers.length + 1, length: 5, palette, blocks } as SchematicVolume;
+}
+const S = "minecraft:stone";
+const W = "minecraft:white_wool";
+const cottage = house([S, S, W, W, W, W, "minecraft:nether_bricks", "minecraft:nether_brick_stairs"]);
+const sources = swapSources(cottage, () => true);
+
+describe("a palette for a whole build", () => {
+  const placed = buildParts(cottage, sources, catalog)!;
+  const part = (id: string) => placed.find((source) => source.id === `minecraft:${id}`)?.part;
+
+  it("tells base, walls, posts and roof apart, and leaves lights alone", () => {
+    assert.deepEqual(["stone", "white_wool", "birch_wood", "nether_bricks", "nether_brick_stairs", "lantern"].map(part), ["base", "wall", "post", "roof", "roof", undefined]);
+  });
+
+  it("gives each part its block, in the same shape", () => {
+    const palettes = buildPalettes(catalog, placed);
+    const mermaid = palettes.find(({ id }) => id === "combo-mermaid-cottage")!;
+    const to = Object.fromEntries(Object.entries(mermaid.swaps).map(([from, swap]) => [from.slice(10), swap.to.slice(10)]));
+    assert.deepEqual(to, { stone: "magenta_terracotta", white_wool: "cherry_planks", birch_wood: "oak_wood", nether_bricks: "prismarine", nether_brick_stairs: "prismarine_stairs" });
+    assert.ok(wears(mermaid.swaps, mermaid, placed));
+    assert.equal(wears({}, mermaid, placed), false);
+    assert.ok(wears({ ...mermaid.swaps, "minecraft:lantern": { to: S } }, mermaid, placed), "other swaps do not count");
+    assert.equal(wears({ ...mermaid.swaps, [S]: { to: W } }, mermaid, placed), false);
+  });
+
+  it("makes doors the trim's, and leaves a shape none of the blocks come in as built", () => {
+    const door = [{ id: "minecraft:oak_door", part: "trim" as const, turn: 0 }];
+    const palettes = buildPalettes(catalog, door);
+    assert.equal(palettes.find(({ id }) => id === "combo-mermaid-cottage")!.swaps["minecraft:oak_door"].to, "minecraft:cherry_door");
+    assert.deepEqual(palettes.find(({ id }) => id === "combo-key-lime-pie")!.swaps, {});
+  });
+
+  it("is not offered for something small or of few blocks", () => {
+    assert.equal(buildParts(house([S]), swapSources(house([S]), () => true), catalog), null);
+    const plain = house([S, S, S, S, S]);
+    assert.equal(buildParts(plain, swapSources(plain, () => true), catalog), null);
+  });
+
+  it("has parts for every combination, from its own blocks", () => {
+    assert.deepEqual(Object.keys(BUILD_PARTS).sort(), COMBINATIONS.map(({ id }) => id).sort());
+    for (const { id, blocks } of COMBINATIONS) for (const block of Object.values(BUILD_PARTS[id])) assert.ok(blocks.includes(block), `${id}: ${block}`);
+  });
+});

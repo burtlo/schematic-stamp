@@ -21,6 +21,8 @@ export type DesignItem = {
 
 export type DesignInfo = {
   stampId: string;
+  /** Palettes for the whole build, and the one it has; null where it takes none. */
+  whole: { palettes: { id: string; name: string; blocks: string[] }[]; on: string | null } | null;
   items: DesignItem[];
   /** Blocks that take the place of this one neatly, and every other block that can stand there. */
   mixable: (id: string) => SwapBlock[];
@@ -48,6 +50,8 @@ export type DesignPanelOptions = {
   onTexturable: (some: boolean) => void;
   /** Mix blocks into one of the stamp's own, or stop with null. */
   onTexture: (id: string, texture: Texture | null) => void;
+  /** Put a palette on the whole build; the one it has comes off. */
+  onDress: (id: string) => void;
   /** Choose another block to stand in place of one of the stamp's own. */
   onSwap: (own: string, shown: string) => void;
 };
@@ -66,7 +70,7 @@ const MAX_OTHERS = 60;
 export type DesignPlaces = { blocks: HTMLElement; mix: HTMLElement; palettes: HTMLElement };
 
 /** The Design tab: choose a block, a palette to mix into it and the pattern that places it. */
-export function mountDesignPanel(places: DesignPlaces, { iconHtml, sliceHtml, onBlocksDrawn, onTexturable, onTexture, onSwap }: DesignPanelOptions): DesignPanel {
+export function mountDesignPanel(places: DesignPlaces, { iconHtml, sliceHtml, onBlocksDrawn, onTexturable, onTexture, onDress, onSwap }: DesignPanelOptions): DesignPanel {
   const roots = [places.blocks, places.mix, places.palettes];
   places.blocks.innerHTML = `
     <h3>Block to texture</h3>
@@ -74,8 +78,10 @@ export function mountDesignPanel(places: DesignPlaces, { iconHtml, sliceHtml, on
     <ol id="hud-design-blocks" role="radiogroup" aria-label="Block to texture"></ol>
     <p class="meta design-hint" hidden>Nothing in this build can be textured.</p>`;
   places.palettes.innerHTML = `
+    <div class="design-groups design-whole"></div>
+    <h3 class="design-one"></h3>
     <p class="meta design-forgot" role="status" hidden></p>
-    <div class="design-groups"></div>
+    <div class="design-groups design-each"></div>
     <button type="button" class="design-back" hidden></button>`;
   places.mix.innerHTML = `
     <section aria-label="Blocks in the mix">
@@ -167,7 +173,7 @@ export function mountDesignPanel(places: DesignPlaces, { iconHtml, sliceHtml, on
   function renderPalettes(own: DesignItem): void {
     const offers = offersFor(own);
     const on = offerOn(own, offers);
-    const face = ({ name, blocks, gradient, combination }: PaletteOffer) => {
+    const face = ({ name, blocks, gradient, combination }: Pick<PaletteOffer, "name" | "blocks" | "gradient" | "combination">) => {
       const strip = gradient || combination;
       const icons = strip ? blocks.map(sliceHtml) : blocks.length <= 4 ? blocks.map(iconHtml) : [...blocks.slice(0, 3).map(iconHtml), `<small>+${blocks.length - 3}</small>`];
       const picture = strip ? `<span class="design-strip">${icons.map((icon) => `<span>${icon}</span>`).join("")}</span>` : `<span class="design-icons">${icons.join("")}</span>`;
@@ -177,7 +183,7 @@ export function mountDesignPanel(places: DesignPlaces, { iconHtml, sliceHtml, on
       const { id, name } = offer;
       return `<span class="design-own"><button type="button" data-palette="${esc(id)}" aria-pressed="${offer === on}">${face(offer)}</button><button type="button" data-forget="${esc(id)}" title="Delete ${esc(name)}" aria-label="Delete ${esc(name)}">×</button></span>`;
     };
-    const group = (key: string, title: string, all: PaletteOffer[]) => {
+    const group = <T extends Pick<PaletteOffer, "id" | "name" | "blocks">>(key: string, title: string, all: T[], on: T | undefined, tile: (offer: T) => string) => {
       if (!all.length) return "";
       const whole = key === "own" || all.length <= FEW;
       const open = whole || openGroups.has(key);
@@ -188,14 +194,21 @@ export function mountDesignPanel(places: DesignPlaces, { iconHtml, sliceHtml, on
       const pill = (text: string) => `<button type="button" class="design-more" data-group="${key}" aria-expanded="${open}" aria-label="${title}: ${text}"><span>${text}</span></button>`;
       const more = whole ? "" : open
         ? `<div class="design-fewer">${pill("Show fewer")}</div>`
-        : `<div class="design-peek"><div class="design-palettes" aria-hidden="true">${next.map((offer) => `<span class="design-ghost">${face(offer)}</span>`).join("")}</div>${pill(`${all.length - shown.length} more`)}</div>`;
+        : `<div class="design-peek"><div class="design-palettes" aria-hidden="true">${next.map((offer) => `<span class="design-ghost">${face({ combination: key === "whole" || undefined, ...offer })}</span>`).join("")}</div>${pill(`${all.length - shown.length} more`)}</div>`;
       return `<section><h4>${title}</h4><div class="design-palettes" role="group" aria-label="${title}">${shown.map(tile).join("")}</div>${more}</section>`;
     };
-    $(".design-groups").innerHTML =
-      group("own", "Yours", offers.filter((offer) => offer.saved)) +
-      group("colors", "Color gradients", offers.filter((offer) => offer.gradient)) +
-      group("combinations", "Color combinations", offers.filter((offer) => offer.combination)) +
-      group("materials", "Materials", offers.filter((offer) => !offer.saved && !offer.gradient && !offer.combination));
+    const each = (key: string, title: string, all: PaletteOffer[]) => group(key, title, all, on, tile);
+    const { palettes: whole, on: worn } = info!.whole ?? { palettes: [], on: null };
+    const dress = ({ id, name, blocks }: (typeof whole)[number]) =>
+      `<button type="button" data-dress="${esc(id)}" aria-pressed="${id === worn}" title="${id === worn ? `Take ${esc(name)} off` : `Put ${esc(name)} on the whole build`}">${face({ name, blocks, combination: true })}</button>`;
+    $(".design-whole").innerHTML = group("whole", "Whole build", whole, whole.find(({ id }) => id === worn), dress);
+    $(".design-one").hidden = !whole.length;
+    $(".design-one").textContent = `Mix into ${own.shown.name}`;
+    $(".design-each").innerHTML =
+      each("own", "Yours", offers.filter((offer) => offer.saved)) +
+      each("colors", "Color gradients", offers.filter((offer) => offer.gradient)) +
+      each("combinations", "Color combinations", offers.filter((offer) => offer.combination)) +
+      each("materials", "Materials", offers.filter((offer) => !offer.saved && !offer.gradient && !offer.combination));
     const back = $(".design-back");
     back.hidden = !deleted.length;
     back.textContent = `Bring back ${deleted.length} deleted ${deleted.length === 1 ? "palette" : "palettes"}`;
@@ -317,7 +330,7 @@ export function mountDesignPanel(places: DesignPlaces, { iconHtml, sliceHtml, on
     const focused = roots.some((root) => root.contains(document.activeElement)) ? { ...(document.activeElement as HTMLElement).dataset } : {};
     draw();
     // Blocks and palettes were drawn again: keep the keyboard where it was.
-    const again = focused.designSwap ? `[data-design-swap="${CSS.escape(focused.designSwap)}"]` : focused.designBlock ? `[data-design-block="${CSS.escape(focused.designBlock)}"]` : focused.palette ? `[data-palette="${CSS.escape(focused.palette)}"]` : "";
+    const again = focused.designSwap ? `[data-design-swap="${CSS.escape(focused.designSwap)}"]` : focused.designBlock ? `[data-design-block="${CSS.escape(focused.designBlock)}"]` : focused.dress ? `[data-dress="${CSS.escape(focused.dress)}"]` : focused.palette ? `[data-palette="${CSS.escape(focused.palette)}"]` : "";
     if (again) maybe(again)?.focus({ preventScroll: true });
   }
 
@@ -364,10 +377,11 @@ export function mountDesignPanel(places: DesignPlaces, { iconHtml, sliceHtml, on
     const button = (event.target as HTMLElement).closest<HTMLElement>("button, li");
     const own = item();
     if (!button || !own) return;
-    const { designBlock, designSwap, palette, pattern, drop, add, forget, group } = button.dataset;
+    const { designBlock, designSwap, palette, pattern, drop, add, forget, group, dress } = button.dataset;
     const texture = own.texture ?? newTexture();
     if (designSwap) swap(info?.items.find((other) => other.id === designSwap));
     else if (designBlock) choose(designBlock);
+    else if (dress) onDress(dress);
     else if (palette) {
       const offer = offersFor(own).find((other) => other.id === palette)!;
       // A gradient shows best from top to bottom, and it or a combination along a flat build in clean steps, until another pattern is chosen.
