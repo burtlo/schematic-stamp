@@ -91,9 +91,19 @@ const SAND_ENOUGH = 0.05;
 const SAND_COVERED = 0.9;
 /** A flat top of at least this many blocks is a roof of its own, when it is nearly all its material has on top. */
 const FLAT_ROOF = 16;
+/** A windmill's sails are at least this many blocks, this wide and high. */
+const SAIL_CELLS = 8;
+const SAIL_SPAN = 5;
+/** This much of them lies on their four arms, and each arm has at least this much. */
+const ON_ARMS = 0.85;
+const EACH_ARM = 0.12;
+/** Cloth hangs this much of the span to the side of its arm. */
+const BESIDE_ARM = 0.2;
+/** Of a block used for sails, this much is in them. */
+const IN_SHEET = 0.75;
 
 type Material = { id: string; cells: number; top: number; height: number; layers: number[] };
-type Role = Part | "accent" | "ridge";
+type Role = Part | "accent" | "ridge" | "sail";
 
 /** One of the build's own blocks, and the part it plays. Accents take turns: `turn` counts the materials before it. */
 export type PlacedSource = { id: string; part: Role; turn: number };
@@ -168,6 +178,35 @@ export function flatTop(columns: number[], heightOf: (column: number) => number,
     most = Math.max(most, piece.length);
   }
   return most;
+}
+
+/** Whether these points, across and up, lie on four arms about as long as each other, as an X or a plus. A gable has only the upper two. */
+function onFourArms(points: number[][]): boolean {
+  const [low, high] = [Math.min, Math.max].map((end) => [0, 1].map((axis) => points.reduce((most, point) => end(most, point[axis]), points[0][axis])));
+  const [wide, tall] = [0, 1].map((axis) => high[axis] - low[axis] + 1);
+  if (Math.min(wide, tall) < SAIL_SPAN || Math.abs(wide - tall) > 1) return false;
+  const from = points.map((point) => point.map((value, axis) => value - (low[axis] + high[axis]) / 2));
+  const beside = Math.max(1.5, wide * BESIDE_ARM);
+  const hasArms = (arms: ((across: number, up: number) => boolean)[]) => {
+    const on = arms.map((arm) => from.filter(([across, up]) => arm(across, up)).length);
+    return on.reduce((sum, count) => sum + count, 0) >= points.length * ON_ARMS && Math.min(...on) >= points.length * EACH_ARM;
+  };
+  const sides = [-1, 1];
+  return (
+    hasArms(sides.flatMap((a) => sides.map((b) => (across: number, up: number) => across * a > 0 && up * b > 0 && Math.abs(Math.abs(across) - Math.abs(up)) <= beside))) ||
+    hasArms(sides.flatMap((a) => [(across: number, up: number) => across * a > Math.abs(up) && Math.abs(up) <= beside, (across: number, up: number) => up * a > Math.abs(across) && Math.abs(across) <= beside]))
+  );
+}
+
+/** Whether these blocks are a windmill's sails: most of them in an upright sheet one or two deep, on four arms. */
+export function isSails(cells: number[], width: number, layer: number): boolean {
+  const at = cells.map((cell) => [cell % width, Math.floor(cell / layer), Math.floor((cell % layer) / width)]);
+  return [0, 2].some((deep) => {
+    const starts = new Set(at.map((point) => point[deep]));
+    const sheets = [...starts].map((start) => at.filter((point) => point[deep] === start || point[deep] === start + 1));
+    const most = sheets.reduce((best, sheet) => (sheet.length > best.length ? sheet : best), []);
+    return most.length >= Math.max(SAIL_CELLS, cells.length * IN_SHEET) && onFourArms(most.map((point) => [point[2 - deep], point[1]]));
+  });
 }
 
 /** What each of the build's own blocks is for, or null for a build too small to tell. */
@@ -279,6 +318,7 @@ export function buildParts(volume: SchematicVolume, sources: SwapSource[], catal
     ...body.map(({ source, material: id }) => {
       const material = materials.get(id)!;
       const part = placed.get(material)!;
+      if (/^(roof|ridge|accent)$/.test(part) && isSails(source.cells, volume.width, layer)) return { id: source.id, part: "sail" as const, turn: 0 };
       if (/^(base|wall|accent|trim)$/.test(part) && onRoof(source)) return { id: source.id, part: ridged(source) ? "ridge" as const : "roof" as const, turn: 0 };
       return { id: source.id, part, turn: Math.max(0, accents.indexOf(material)) };
     }),
@@ -301,6 +341,9 @@ function standIns(block: string): string[] {
     .sort((a, b) => difference(id, `minecraft:${a}`) - difference(id, `minecraft:${b}`));
 }
 
+/** How light a block is, from 0 to 100. */
+const lightness = (block: string) => BLOCK_COLORS[block]?.[0] ?? 0;
+
 /** The swaps for every combination. A block stays as built when none of the combination comes in its shape. */
 export function buildPalettes(catalog: SwapCatalog, placed: PlacedSource[]): BuildPalette[] {
   const fits = new Map(placed.map(({ id }) => [id, new Set(mixable(catalog, id).map((block) => block.id))]));
@@ -317,10 +360,13 @@ export function buildPalettes(catalog: SwapCatalog, placed: PlacedSource[]): Bui
     const main = [at.wall, at.roof, at.post, at.base, at.trim];
     const accents = blocks.filter((block) => !main.includes(block));
     const likeWall = standIns(at.wall);
+    // Sails are canvas.
+    const sail = blocks.filter((block) => block !== at.roof).sort((a, b) => lightness(b) - lightness(a))[0];
+    const likeSail = standIns(sail);
     const swaps: SwapChoice = {};
     for (const source of placed) {
-      const own = source.part === "ridge" ? ridge : source.part === "accent" ? accents[source.turn % accents.length] ?? at.trim : at[source.part];
-      for (const block of [own, ...(source.part === "wall" && !isBeam(source) ? likeWall : []), at.trim, at.roof, at.wall, at.base, ...blocks]) {
+      const own = source.part === "sail" ? sail : source.part === "ridge" ? ridge : source.part === "accent" ? accents[source.turn % accents.length] ?? at.trim : at[source.part];
+      for (const block of [own, ...(source.part === "sail" ? likeSail : source.part === "wall" && !isBeam(source) ? likeWall : []), at.trim, at.roof, at.wall, at.base, ...blocks]) {
         const to = fitted(catalog, `minecraft:${block}`, source.id, fits.get(source.id)!);
         if (!to) continue;
         if (to !== source.id) swaps[source.id] = { to };
