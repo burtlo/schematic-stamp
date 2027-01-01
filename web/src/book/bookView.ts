@@ -362,14 +362,16 @@ export function mountBookView(source: BookSource): BookView {
     const palettes = source.palettes(stamp);
     const card = cardTile(stamp, palettes);
     const title = esc(stamp.name + (palettes > 1 ? `, ${palettes} palettes` : ""));
-    const pic = `<span class="book-pic ${card.cls}" style="${card.style}"${colour}><span class="card"${back}><img src="${esc(big)}" alt="" decoding="async" draggable="false"></span></span>`;
-    const star = source.isStarred(stamp.id) ? `<span class="book-star" title="In Favorites">★</span>` : "";
-    const facts = [stamp.fit ? stamp.fit.join("×") : stamp.size, stamp.blocks ? `${stamp.blocks} blocks` : ""].filter(Boolean).join(" · ");
+    const star = source.isStarred(stamp.id) ? `<span class="book-star" title="In Favorites">${icon("star", 20)}</span>` : "";
+    // On the card itself, which lies somewhere else in its tile for each build.
+    const marks = layout === "list" ? "" : star + (palettes > 1 ? `<span class="card-count" title="${palettes} palettes">${palettes}</span>` : "");
+    const pic = `<span class="book-pic ${card.cls}" style="${card.style}"${colour}><span class="card"${back}><img src="${esc(big)}" alt="" decoding="async" draggable="false">${marks}</span></span>`;
+    const facts = [stamp.fit ? stamp.fit.join("×") : stamp.size, stamp.blocks ? `${stamp.blocks} blocks` : "", layout === "list" && palettes > 1 ? `${palettes} palettes` : ""].filter(Boolean).join(" · ");
     const on = index === focus ? " focus" : "";
     if (layout === "list") {
       return `<button type="button" class="book-row${on}" data-index="${index}" title="${title}">${pic}<span class="book-row-text"><b>${esc(stamp.name)}</b><span class="book-row-line">${esc(source.describe(stamp))}</span><small>${esc(source.label(stamp.category))}${facts ? ` · ${esc(facts)}` : ""}</small></span>${star}</button>`;
     }
-    return `<button type="button" class="book-tile${on}" data-index="${index}" title="${title}">${pic}<span class="book-name">${esc(stamp.name)}</span><small class="book-facts">${esc(facts)}</small>${star}</button>`;
+    return `<button type="button" class="book-tile${on}" data-index="${index}" title="${title}">${pic}<span class="book-name">${esc(stamp.name)}</span><small class="book-facts">${esc(facts)}</small></button>`;
   }
 
   /** Mark the stamp in focus among the tiles on screen. */

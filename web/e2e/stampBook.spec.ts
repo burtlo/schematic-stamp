@@ -2509,6 +2509,52 @@ test("a house in many palettes is one stamp, and Design switches between them", 
   expect(new Set(await cardShare(".book-tile .cards")).size).toBe(1);
 });
 
+test("book: a card has its star in the top right corner and its number of palettes in the bottom right, at any size", async ({ page }) => {
+  await openLoaded(page, `/#/redstone/${andGate.id}`);
+  await page.locator("#hud-book-open").click();
+  const count = page.locator(".card-count").first();
+  await page.locator(".book-place").selectOption("");
+  const stacked = page.locator(".book-tile:has(.stacked)").first();
+  await stacked.click();
+  await page.keyboard.press("f");
+  const star = page.locator(".book-tile.focus .card > .book-star svg");
+  await expect(star).toBeVisible();
+  const palettes = (await page.locator(".book-tile.focus").getAttribute("title"))!.match(/, (\d+) palettes$/)![1];
+  await expect(page.locator(".book-tile.focus .card-count")).toHaveText(palettes);
+  await expect(page.locator(".book-tile:not(:has(.stacked)) .card-count")).toHaveCount(0);
+
+  // How far each is from the card's own corner, wherever the card lies in its tile.
+  const gaps = () =>
+    page.locator(".book-tile.focus .card").evaluate((card) => {
+      const box = card.getBoundingClientRect();
+      const mark = card.querySelector(".book-star svg")!.getBoundingClientRect();
+      const ear = card.querySelector(".card-count")!.getBoundingClientRect();
+      return [mark.top - box.top, box.right - mark.right, box.right - ear.right, box.bottom - ear.bottom].map(Math.round);
+    });
+  const size = page.locator(".book-view input[type=range]");
+  for (const end of ["min", "max"]) {
+    await size.evaluate((input: HTMLInputElement, at) => {
+      input.value = at === "min" ? input.min : input.max;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    }, end);
+    await expect(star).toBeVisible();
+    for (const gap of await gaps()) expect(Math.abs(gap - 5), end).toBeLessThanOrEqual(4);
+  }
+
+  // The list says it in words, with the star at the end of the row.
+  await page.keyboard.press("b");
+  await expect(page.locator(".book-row.focus small")).toContainText(`${palettes} palettes`);
+  await expect(page.locator(".book-row.focus > .book-star svg")).toBeVisible();
+  await expect(count).toHaveCount(0);
+
+  // The color dot sits in the middle of its button.
+  const off = await page.locator(".book-backdrop").evaluate((button) => {
+    const [a, b] = [button, button.firstElementChild!].map((el) => el.getBoundingClientRect());
+    return [a.x + a.width / 2 - b.x - b.width / 2, a.y + a.height / 2 - b.y - b.height / 2].map(Math.abs);
+  });
+  expect(Math.max(...off)).toBeLessThan(0.6);
+});
+
 test("book page: palettes keep the picture's angle and mark new blocks; similar builds come and go in place", async ({ page }) => {
   const errors = watchErrors(page);
   const byShape = new Map<string, Stamp[]>();
