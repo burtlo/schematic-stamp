@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { SchematicVolume } from "../schem/parseSchem";
-import { alike, BUILD_PARTS, buildPalettes, buildParts, isRidge, isRim, sameHue, wears } from "./buildPalette";
+import { alike, BUILD_PARTS, buildPalettes, buildParts, flatTop, isRidge, isRim, sameHue, wears } from "./buildPalette";
 import { swapCatalog, swapSources } from "./blockSwap";
 import { COMBINATIONS } from "./texture";
 
@@ -13,8 +13,9 @@ const catalog = swapCatalog({
     ...solids.map((id): [string, string, string, string] => [`minecraft:${id}`, `minecraft:${id}`, id, "solid"]),
     ...shaped.map((id): [string, string, string, string] => [`minecraft:${id}`, `minecraft:${id}`, id, id.endsWith("door") ? "door" : "stairs"]),
     ["minecraft:lantern", "minecraft:lantern", "lantern", "lantern"],
+    ["minecraft:sand", "minecraft:sand", "sand", "concrete_powder"],
   ],
-  families: { solid: { props: {}, usual: {} }, lantern: { props: {}, usual: {} }, stairs: { props: {}, usual: {} }, door: { props: { half: ["lower", "upper"] }, usual: { half: "lower" } } },
+  families: { solid: { props: {}, usual: {} }, concrete_powder: { props: {}, usual: {} }, lantern: { props: {}, usual: {} }, stairs: { props: {}, usual: {} }, door: { props: { half: ["lower", "upper"] }, usual: { half: "lower" } } },
   looks: ["solid", "stairs", "door"],
 });
 
@@ -92,6 +93,26 @@ describe("a palette for a whole build", () => {
     const mixed = house([S, S, W, W, W, "minecraft:white_concrete", W, W, "minecraft:iron_block", W, W, "minecraft:nether_bricks", "minecraft:nether_brick_stairs"]);
     const roles = buildParts(mixed, swapSources(mixed, () => true), catalog)!;
     for (const id of ["white_wool", "white_concrete", "iron_block"]) assert.equal(roles.find((source) => source.id === `minecraft:${id}`)?.part, "wall", id);
+  });
+
+  it("takes sand packed into a wall for the wall, and leaves sand on the ground or beside other walls", () => {
+    const wall = "minecraft:smooth_sandstone";
+    const sand = "minecraft:sand";
+    const roofed = ["minecraft:nether_bricks", "minecraft:nether_brick_stairs"];
+    const part = (layers: string[]) => {
+      const build = house(layers);
+      return buildParts(build, swapSources(build, () => true), catalog)!.find((source) => source.id === sand)?.part;
+    };
+    assert.equal(part([S, S, wall, wall, sand, wall, sand, wall, ...roofed]), "wall");
+    assert.equal(part([sand, S, wall, wall, wall, wall, wall, wall, ...roofed]), undefined, "ground");
+    assert.equal(part([S, S, W, W, sand, W, sand, W, ...roofed]), undefined, "nothing like the wall");
+  });
+
+  it("measures a flat top", () => {
+    const columns = [0, 1, 2, 10, 11, 12, 25];
+    assert.equal(flatTop(columns, () => 4, 10), 6);
+    assert.equal(flatTop(columns, (column) => column % 10, 10), 2, "steps are not flat");
+    assert.equal(flatTop([9, 10], () => 4, 10), 1, "the edges of two rows do not touch");
   });
 
   it("knows what looks alike and what is a shade of the same color", () => {

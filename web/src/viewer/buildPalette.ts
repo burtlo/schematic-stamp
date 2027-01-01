@@ -81,6 +81,12 @@ const COLORFUL = 10;
 const SAME_HUE = 25;
 /** Blocks that builders also use for walls, where they look like the rest of the wall. */
 const SOMETIMES_WALL = /^minecraft:(iron_block|.*_concrete_powder)$/;
+/** Sand is mostly ground or goods. It is wall where it looks like the wall, makes up this much of the build, and nearly all of it is built over. */
+const SAND = /^minecraft:(red_)?sand$/;
+const SAND_ENOUGH = 0.05;
+const SAND_COVERED = 0.9;
+/** A flat top of at least this many blocks is a roof of its own, when it is nearly all its material has on top. */
+const FLAT_ROOF = 16;
 
 type Material = { id: string; cells: number; top: number; height: number; layers: number[] };
 type Role = Part | "accent" | "ridge";
@@ -139,14 +145,36 @@ export function isRim(columns: number[], all: ReadonlySet<number>, width: number
   return columns.filter((column) => [-2, -1, 1, 2].some((by) => out(column, by, 0) || out(column, 0, by))).length >= columns.length * RIM;
 }
 
+/** The most of these columns that lie side by side at one height. */
+export function flatTop(columns: number[], heightOf: (column: number) => number, width: number): number {
+  const left = new Set(columns);
+  let most = 0;
+  for (const start of columns) {
+    if (!left.delete(start)) continue;
+    const piece = [start];
+    for (const column of piece) for (const by of [column % width ? -1 : 0, (column + 1) % width ? 1 : 0, -width, width]) {
+      if (left.has(column + by) && heightOf(column + by) === heightOf(column)) {
+        left.delete(column + by);
+        piece.push(column + by);
+      }
+    }
+    most = Math.max(most, piece.length);
+  }
+  return most;
+}
+
 /** What each of the build's own blocks is for, or null for a build too small to tell. */
 export function buildParts(volume: SchematicVolume, sources: SwapSource[], catalog: SwapCatalog): PlacedSource[] | null {
   const layer = volume.width * volume.length;
   const body: { source: SwapSource; material: string }[] = [];
   const trim: SwapSource[] = [];
   const sometimes: SwapSource[] = [];
+  const sands: SwapSource[] = [];
+  const over = new Map<number, number>();
   for (const source of sources) {
     const shape = shapeOf(catalog.blocks.get(source.id)?.family);
+    for (const cell of source.cells) if (cell > (over.get(cell % layer) ?? -1)) over.set(cell % layer, cell);
+    if (SAND.test(source.id) && source.cells.length) sands.push(source);
     if (SOMETIMES_WALL.test(source.id) && source.cells.length) sometimes.push(source);
     const material = source.cells.length ? materialFor(catalog, source.id) : undefined;
     if (!material) continue;
@@ -216,14 +244,26 @@ export function buildParts(volume: SchematicVolume, sources: SwapSource[], catal
   // Planks that lie low are floors.
   for (const material of left.filter(isLow)) put(material, PLANKS.test(material.id) ? "trim" : "base");
   walls.forEach((material, i) => put(material, !i || material.cells >= total * FEW ? "wall" : "accent"));
+  // A small flat roof beside larger ones.
+  for (const material of left) {
+    const on = tops.get(material) ?? [];
+    const flat = placed.get(material) === "accent" ? flatTop(on, (column) => Math.floor(highest.get(column)!.cell / layer), volume.width) : 0;
+    if (roof && flat >= FLAT_ROOF && flat >= on.length * ONE_PIECE) put(material, "roof");
+  }
   // A little of something that looks like the wall or the roof is part of it, and so is more of it all over the wall.
-  const mixedIn = ({ cells, layers }: Material) => layers.reduce((sum, count, y) => sum + ((y - low) / Math.max(1, most - low) >= LOW ? count : 0), 0) > cells * ABOVE_BASE;
+  const aboveBase = (y: number) => (y - low) / Math.max(1, most - low) >= LOW;
+  const mixedIn = ({ cells, layers }: Material) => layers.reduce((sum, count, y) => sum + (aboveBase(y) ? count : 0), 0) > cells * ABOVE_BASE;
   const main = all.filter((material) => /^(wall|roof)$/.test(placed.get(material)!));
   for (const material of left) {
     if ((material.cells >= total * FEW && !mixedIn(material)) || !/^(accent|base)$/.test(placed.get(material)!)) continue;
     const like = main.find((other) => other.cells > material.cells && alike(other.id, material.id) && (placed.get(material) === "accent" || placed.get(other) === "wall"));
     if (like) put(material, placed.get(like)!);
   }
+  const isWallSand = ({ id, cells }: SwapSource) =>
+    cells.length >= total * SAND_ENOUGH &&
+    cells.filter((cell) => over.get(cell % layer) !== cell).length >= cells.length * SAND_COVERED &&
+    cells.filter((cell) => aboveBase(Math.floor(cell / layer))).length > cells.length * ABOVE_BASE &&
+    main.some((other) => placed.get(other) === "wall" && alike(other.id, id));
   const accents = all.filter((material) => placed.get(material) === "accent");
   /** Stairs and slabs mixed into the roof, of a material that is mostly used elsewhere. */
   const onRoof = (source: SwapSource) =>
@@ -236,6 +276,7 @@ export function buildParts(volume: SchematicVolume, sources: SwapSource[], catal
       return { id: source.id, part, turn: Math.max(0, accents.indexOf(material)) };
     }),
     ...sometimes.filter(({ id }) => main.some((other) => placed.get(other) === "wall" && (alike(other.id, id) || sameHue(other.id, id)))).map(({ id }) => ({ id, part: "wall" as const, turn: 0 })),
+    ...sands.filter(isWallSand).map(({ id }) => ({ id, part: "wall" as const, turn: 0 })),
     ...trim.map(({ id }) => ({ id, part: "trim" as const, turn: 0 })),
   ];
 }
