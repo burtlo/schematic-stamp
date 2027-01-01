@@ -25,7 +25,7 @@ export type PageSource = {
   pressKeep: (id: string) => void;
   /** The stamp's facts table rows (dt/dd HTML), "" when it has none. */
   facts: (stamp: Stamp) => string;
-  licence: (stamp: Stamp) => { short: string; title: string; kind: string };
+  licence: (stamp: Stamp) => { short: string; tiny: string; title: string; kind: string };
   /** Fetch what the catalog leaves out (materials, author, source, description, setup). */
   details: (stamp: Stamp) => Promise<void>;
   blocks: (stamp: Stamp) => ListRow[];
