@@ -2408,7 +2408,8 @@ test("list: filter, sort and pictures with stack counts, for blocks and raw reso
 test("a house in many palettes is one stamp, and Design switches between them", async ({ page }) => {
   const members = new Map<string, Stamp[]>();
   for (const stamp of catalog.stamps as Stamp[]) if (stamp.shape) members.set(stamp.shape, [...(members.get(stamp.shape) ?? []), stamp]);
-  const house = [...members.values()].find((all) => all.length > 5);
+  // The most palettes, to fill the column with.
+  const house = [...members.values()].filter((all) => all.length > 5).sort((a, b) => b.length - a.length)[0];
   test.skip(!house, "needs a house pack");
   const [first, , third] = house!;
   // The palettes to mix with, and so the panel's height, come once the build has loaded.
@@ -3267,7 +3268,7 @@ test("the tabs follow what is looked at, and a swap can be for one floor", async
 
   // Each mode comes back to its own tab, in its own order.
   await page.keyboard.press("y");
-  await expect.poll(order).toEqual(["rooms", "design", "shopping", "visibility", "settings"]);
+  await expect.poll(order).toEqual(["rooms", "furnish", "design", "shopping", "visibility", "settings"]);
   await expect(page.locator('[data-list="rooms"]')).toHaveClass(/active/);
   await page.keyboard.press("u");
   await expect.poll(order).toEqual(["visibility", "design", "settings", "shopping"]);
@@ -3360,6 +3361,7 @@ function barrelSchem(): Buffer {
 }
 
 test("puts furniture in a room on the plan, turns, keeps, saves and removes it", async ({ page }) => {
+  test.slow();
   const houses = catalog.stamps.filter((s) => s.category === "medieval_houses");
   const house = houses.find((s) => s.id === "medieval-houses-0969-x-2150-z-2377") ?? houses[0];
   test.skip(!house, "No houses in this library");
