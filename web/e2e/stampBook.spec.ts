@@ -3209,15 +3209,38 @@ test("looks into a house, floor by floor, and puts it back together", async ({ p
   }
   await page.keyboard.press("y");
   await expect(picker.getByRole("button", { name: "Plan" })).toHaveAttribute("aria-pressed", "true");
-  await expect(picker.locator(".floor-key")).toContainText("Open floor");
+
+  // The floors are drawn on the house, in the panel.
+  const panel = page.locator("#hud-floors");
+  await expect(panel.locator("[data-side]")).toHaveCount(floors);
+  if (floors > 1) {
+    await panel.locator('[data-side="1"]').click();
+    await expect(picker.locator('[data-floor="1"]')).toHaveAttribute("aria-pressed", "true");
+    await panel.locator('[data-side="0"]').click();
+  }
 
   // A name given by hand is there again on the next visit.
-  await picker.getByRole("button", { name: "Change the floors" }).click();
-  await picker.getByLabel("Name of this floor").fill("Cellar");
+  await panel.getByRole("button", { name: "Change floors" }).click();
+  await panel.getByLabel("Name of this floor").fill("Cellar");
   await page.keyboard.press("Enter");
   await expect(picker.locator('[data-floor="0"]')).toHaveText("Cellar");
 
-  await picker.getByRole("button", { name: "Whole house" }).click();
+  // Its line can be dragged, and all put back as found.
+  const line = panel.locator('[data-line="0"]');
+  const base = Number(await line.getAttribute("aria-valuenow"));
+  const spot = (await line.boundingBox())!;
+  await page.mouse.move(spot.x + 60, spot.y + spot.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(spot.x + 60, spot.y - 200, { steps: 4 });
+  await page.mouse.up();
+  await expect.poll(async () => Number(await line.getAttribute("aria-valuenow"))).toBeGreaterThan(base);
+  await panel.getByRole("button", { name: "As found" }).click();
+  await expect(line).toHaveAttribute("aria-valuenow", String(base));
+  await panel.getByLabel("Name of this floor").fill("Cellar");
+  await page.keyboard.press("Enter");
+  await expect(picker.locator('[data-floor="0"]')).toHaveText("Cellar");
+
+  await picker.getByRole("button", { name: "Back outside" }).click();
   await expect.poll(async () => (await probe()).vertices, { timeout: 15_000 }).toBe(whole);
   await page.reload();
   await picker.getByRole("button", { name: "Look inside" }).click({ timeout: 30_000 });

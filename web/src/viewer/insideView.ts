@@ -33,6 +33,8 @@ const LONGEST_STEP = 34;
 const FACING = { sinks: 0.38, rises: 0.28 };
 const FRAME: Record<Opening["kind"], number> = { window: 0x9fdcff, door: 0xffc861 };
 const CAP = 0x20263f;
+/** The key beside a plan, in blocks for a house of the usual size, and how far off it lies. */
+const KEY = { width: 16, length: 2, away: 1.2, usual: 26 };
 /** Clear stretches of floor on a plan, told apart by these. */
 /** Of spaces and rooms on a plan. */
 export const SPACE_COLORS = [0x7fc8ff, 0xffc27a, 0x9be39b, 0xe5a5ff, 0xff9c94, 0x7fe3d6];
@@ -54,6 +56,8 @@ export type InsideView = {
   draw: (loaded: LoadedSchematic, assets: McAssets, hidden: VoxelHidden, landed: () => void) => void;
   /** Show the outline of an upper floor, or with null of none. */
   point: (floor: number | null) => void;
+  /** How far a plan goes on each side with its key there. */
+  keyEnds: (loaded: LoadedSchematic) => { x0: number; x1: number; z0: number; z1: number };
   /** On a plan, show the roomiest clear space where the pointer is; null for none. */
   measure: (ray: THREE.Raycaster | null) => void;
   /** Mark these rooms on a plan, with the open floor of one, or with null all of the open floor. */
@@ -118,6 +122,83 @@ function withoutHoles(marks: Uint8Array, width: number, length: number): Uint8Ar
 /** Something that comes and goes with the walls on some sides: blocks one by one, or a frame once they are there. */
 type Wall = { bits: number; mesh: THREE.Object3D; materials: THREE.Material[] | null; up: number };
 
+/** One block of a door or window: stripes across for a door, panes for a window, so they differ by more than color. */
+function pattern(g: CanvasRenderingContext2D, kind: Opening["kind"], x: number, y: number, size: number, ink: string): void {
+  g.save();
+  g.beginPath();
+  g.rect(x, y, size, size);
+  g.clip();
+  g.strokeStyle = ink;
+  g.beginPath();
+  if (kind === "door") {
+    g.lineWidth = size * 0.17;
+    for (let i = -2; i <= 2; i++) {
+      g.moveTo(x + (i * size) / 2 - size * 0.25, y + size * 1.25);
+      g.lineTo(x + (i * size) / 2 + size * 1.25, y - size * 0.25);
+    }
+  } else {
+    g.lineWidth = size * 0.1;
+    g.moveTo(x, y + size / 2);
+    g.lineTo(x + size, y + size / 2);
+    g.moveTo(x + size / 2, y);
+    g.lineTo(x + size / 2, y + size);
+  }
+  g.stroke();
+  g.restore();
+}
+
+/** That block over and over, one for each of the surface's own. */
+function patternTexture(kind: Opening["kind"], ground: string, ink: string): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 64;
+  const g = canvas.getContext("2d")!;
+  g.fillStyle = ground;
+  g.fillRect(0, 0, 64, 64);
+  pattern(g, kind, 0, 0, 64, ink);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.anisotropy = 4;
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+const css = (color: number) => `#${color.toString(16).padStart(6, "0")}`;
+const ON_PLAN: Record<Opening["kind"], string> = { window: "#ffffff", door: "#5a3c00" };
+const KINDS = ["window", "door"] as const;
+
+/** What the marks on a plan mean, drawn as they are on it. */
+function keyTexture(): THREE.CanvasTexture {
+  const px = 60;
+  const canvas = document.createElement("canvas");
+  [canvas.width, canvas.height] = [KEY.width * px, KEY.length * px];
+  const g = canvas.getContext("2d")!;
+  g.fillStyle = css(CAP);
+  g.strokeStyle = "#dfe7ff";
+  g.lineWidth = 4;
+  g.fillRect(0, 0, canvas.width, canvas.height);
+  g.strokeRect(5, 5, canvas.width - 10, canvas.height - 10);
+  g.font = "600 42px system-ui, sans-serif";
+  g.textBaseline = "middle";
+  const swatch = (x: number, color: string, text: string, kind: Opening["kind"] | null) => {
+    g.globalAlpha = kind ? 1 : 0.3;
+    g.fillStyle = color;
+    g.fillRect(x, 36, 96, 48);
+    g.globalAlpha = 1;
+    if (kind) for (const at of [0, 48]) pattern(g, kind, x + at, 36, 48, ON_PLAN[kind]);
+    g.strokeStyle = color;
+    g.strokeRect(x, 36, 96, 48);
+    g.fillStyle = "#ffffff";
+    g.fillText(text, x + 114, 63);
+  };
+  swatch(40, css(FRAME.window), "Window", "window");
+  swatch(345, css(FRAME.door), "Door", "door");
+  swatch(585, css(SPACE_COLORS[0]), "Open floor", null);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.anisotropy = 4;
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
 const landingOf = (material: THREE.Material): THREE.Vector4 => (material.userData.landing as { value: THREE.Vector4 }).value;
 
 export function createInsideView(scene: THREE.Scene, renderer: THREE.WebGLRenderer, camera: THREE.Camera, target: THREE.Vector3, redraw: () => void): InsideView {
@@ -165,9 +246,19 @@ export function createInsideView(scene: THREE.Scene, renderer: THREE.WebGLRender
   let ticking = false;
 
   const frameLines = { window: line(FRAME.window, 3, 0.95), door: line(FRAME.door, 3, 0.95) };
+  /** The same lying on a plan, where nothing hides them. */
+  const planFrames = { window: line(FRAME.window, 2, 1), door: line(FRAME.door, 2, 1) };
+  for (const each of Object.values(planFrames)) each.depthTest = false;
   const upperLines = line(0xf2d489, 3, 0.95);
   const planLines = line(0xdfe7ff, 2, 0.95);
   const glow = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
+  const byKind = (make: (kind: Opening["kind"]) => THREE.MeshBasicMaterial) => Object.fromEntries(KINDS.map((kind) => [kind, make(kind)])) as Record<Opening["kind"], THREE.MeshBasicMaterial>;
+  const glows = byKind((kind) => Object.assign(glow.clone(), { map: patternTexture(kind, "#707070", "#ffffff") }));
+  const onPaper = (map: THREE.Texture) => new THREE.MeshBasicMaterial({ map, toneMapped: false, transparent: true, depthTest: false, depthWrite: false });
+  const planFills = byKind((kind) => onPaper(patternTexture(kind, css(FRAME[kind]), ON_PLAN[kind])));
+  let keyMaterial: THREE.MeshBasicMaterial | null = null;
+  /** The key on the paper beside a plan, and the house it lies beyond. */
+  let keyOn: { mesh: THREE.Mesh; house: ReturnType<typeof endsOf>; scale: number } | null = null;
   // From as far off as a plan is seen, depth is too coarse to lay this on the walls; nothing stands above it.
   const cap = new THREE.MeshBasicMaterial({ color: CAP, toneMapped: false, transparent: true, depthTest: false, depthWrite: false });
   planLines.depthTest = false;
@@ -181,7 +272,7 @@ export function createInsideView(scene: THREE.Scene, renderer: THREE.WebGLRender
     return new LineMaterial({ color, linewidth, transparent: true, opacity, depthWrite: false, toneMapped: false });
   }
   const syncResolution = () => {
-    for (const each of [frameLines.window, frameLines.door, upperLines, planLines, measureLines, roomLines, ...spaceLines, ...Object.values(pieceLines)]) each.resolution.set(renderer.domElement.clientWidth, renderer.domElement.clientHeight);
+    for (const each of [...Object.values(frameLines), ...Object.values(planFrames), upperLines, planLines, measureLines, roomLines, ...spaceLines, ...Object.values(pieceLines)]) each.resolution.set(renderer.domElement.clientWidth, renderer.domElement.clientHeight);
   };
   window.addEventListener("resize", syncResolution);
 
@@ -212,6 +303,21 @@ export function createInsideView(scene: THREE.Scene, renderer: THREE.WebGLRender
     return out;
   }
 
+  /** The sides of all that is built, and how large the key is beside it. */
+  function endsOf({ volume: { width, length, height, blocks, palette } }: LoadedSchematic): { x0: number; x1: number; z0: number; z1: number } {
+    const air = palette.map((state) => state.endsWith("air"));
+    const ends = { x0: width, x1: 0, z0: length, z1: 0 };
+    for (let y = 0; y < height; y++) for (let z = 0; z < length; z++) for (let x = 0; x < width; x++) {
+      if (air[blocks[idxXyz(x, y, z, width, length)]]) continue;
+      if (x < ends.x0) ends.x0 = x;
+      if (x >= ends.x1) ends.x1 = x + 1;
+      if (z < ends.z0) ends.z0 = z;
+      if (z >= ends.z1) ends.z1 = z + 1;
+    }
+    return ends;
+  }
+  const keyScale = ({ x0, x1, z0, z1 }: ReturnType<typeof endsOf>) => Math.max(0.6, Math.min(1.5, Math.max(x1 - x0, z1 - z0) / KEY.usual));
+
   function sunk(bits: number): boolean {
     return (bits & facing) !== 0;
   }
@@ -226,6 +332,14 @@ export function createInsideView(scene: THREE.Scene, renderer: THREE.WebGLRender
       label.position.set(middle.x + beyond[0], middle.y, middle.z + beyond[1]);
     }
     const turned = Math.abs(into) > Math.abs(right);
+    if (keyOn) {
+      const { mesh, house, scale } = keyOn;
+      const [downX, downZ] = Math.abs(upX) > Math.abs(upZ) ? [-Math.sign(upX), 0] : [0, -Math.sign(upZ)];
+      const off = KEY.away + (KEY.length * scale) / 2;
+      mesh.rotation.y = Math.atan2(downX, downZ);
+      mesh.position.x = (downX ? (downX > 0 ? house.x1 : house.x0) + downX * off : (house.x0 + house.x1) / 2) - origin.x;
+      mesh.position.z = (downZ ? (downZ > 0 ? house.z1 : house.z0) + downZ * off : (house.z0 + house.z1) / 2) - origin.z;
+    }
     for (const { label, space } of sizes) label.material = labelOf(turned ? `${space.length} × ${space.width}` : `${space.width} × ${space.length}`, "size");
   }
 
@@ -315,6 +429,7 @@ export function createInsideView(scene: THREE.Scene, renderer: THREE.WebGLRender
     marks = null;
     fillsOf = [];
     chosenName = null;
+    keyOn = null;
     outlines.clear();
   }
 
@@ -445,7 +560,7 @@ export function createInsideView(scene: THREE.Scene, renderer: THREE.WebGLRender
       const frame = new LineSegments2(new LineSegmentsGeometry().setPositions(edges), frameLines[kind]);
       frame.frustumCulled = false;
       frame.renderOrder = 8;
-      each.add(frame, pane(corners, FRAME[kind], [0.16, 0.16, 0.16, 0.16]));
+      each.add(frame, pane(corners, FRAME[kind], [0.34, 0.34, 0.34, 0.34], { material: glows[kind], wide: to - from + 1, high: high - low + 1 }));
       const side = SIDES.findIndex(([dx, dz]) => (along === "z" ? dx === out : dz === out));
       addWall(each, (1 << side) | PLAN_ONLY);
       // On a plan these lie in the walls.
@@ -467,13 +582,14 @@ export function createInsideView(scene: THREE.Scene, renderer: THREE.WebGLRender
     }
   }
 
-  function pane(corners: [number, number, number][], color: number, strength: number[]): THREE.Mesh {
+  function pane(corners: [number, number, number][], color: number, strength: number[], patterned: { material: THREE.Material; wide: number; high: number } | null = null): THREE.Mesh {
     const geometry = new THREE.BufferGeometry();
     const tint = new THREE.Color().setHex(color, THREE.LinearSRGBColorSpace);
     geometry.setAttribute("position", new THREE.BufferAttribute(new Float32Array(corners.flat()), 3));
     geometry.setAttribute("color", new THREE.BufferAttribute(new Float32Array(strength.flatMap((each) => [tint.r * each, tint.g * each, tint.b * each])), 3));
     geometry.setIndex([0, 1, 2, 0, 2, 3]);
-    const mesh = new THREE.Mesh(geometry, glow);
+    if (patterned) geometry.setAttribute("uv", new THREE.BufferAttribute(new Float32Array([0, 0, patterned.wide, 0, patterned.wide, patterned.high, 0, patterned.high]), 2));
+    const mesh = new THREE.Mesh(geometry, patterned?.material ?? glow);
     mesh.renderOrder = 7;
     return mesh;
   }
@@ -518,25 +634,44 @@ export function createInsideView(scene: THREE.Scene, renderer: THREE.WebGLRender
     const filled = new THREE.Mesh(geometry, cap);
     filled.renderOrder = 4;
     group.add(filled);
-    const edges = outlineOf(wall, width, length, base + 1.04).map((n, i) => n - [center[0], min[1], center[2]][i % 3]);
+    // The line stops at a door or window, which has its own.
+    const walls = wall.slice();
+    for (const { along, across, from, to } of openings) for (let i = from; i <= to; i++) walls[along === "x" ? across * width + i : i * width + across] = 0;
+    const edges = outlineOf(walls, width, length, base + 1.04).map((n, i) => n - [center[0], min[1], center[2]][i % 3]);
     if (edges.length) {
       const lines = new LineSegments2(new LineSegmentsGeometry().setPositions(edges), planLines);
       lines.frustumCulled = false;
       lines.renderOrder = 8;
       group.add(lines);
     }
-    const flatPiece = (x0: number, z0: number, x1: number, z1: number, height: number, color: number, opacity: number, order: number) => {
-      const geometry = new THREE.PlaneGeometry(x1 - x0, z1 - z0).rotateX(-Math.PI / 2);
-      const mesh = new THREE.Mesh(geometry, flatFill(color, opacity));
-      mesh.position.set((x0 + x1) / 2 - center[0], base + height - min[1], (z0 + z1) / 2 - center[2]);
-      mesh.renderOrder = order;
-      group.add(mesh);
-    };
     for (const { kind, along, across, from, to } of openings) {
-      const box = (inset: number): [number, number, number, number] => (along === "x" ? [from, across + inset, to + 1, across + 1 - inset] : [across + inset, from, across + 1 - inset, to + 1]);
-      flatPiece(...box(0), 1.05, kind === "window" ? 0xeaf6ff : CAP, 1, 5);
-      flatPiece(...box(kind === "window" ? 0.3 : 0.12), 1.06, FRAME[kind], 1, 6);
+      const wide = to - from + 1;
+      const geometry = new THREE.PlaneGeometry(wide, 1).rotateX(-Math.PI / 2);
+      // One piece of the pattern for each block.
+      const uv = geometry.getAttribute("uv");
+      for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * wide);
+      const mesh = new THREE.Mesh(geometry, planFills[kind]);
+      const [x, z] = along === "x" ? [from + wide / 2, across + 0.5] : [across + 0.5, from + wide / 2];
+      if (along === "z") mesh.rotation.y = Math.PI / 2;
+      mesh.position.set(x - center[0], base + 1.05 - min[1], z - center[2]);
+      mesh.renderOrder = 5;
+      const [x0, x1, z0, z1] = along === "x" ? [from, to + 1, across, across + 1] : [across, across + 1, from, to + 1];
+      const y = base + 1.06;
+      const border = [[x0, z0, x1, z0], [x1, z0, x1, z1], [x1, z1, x0, z1], [x0, z1, x0, z0]].flatMap(([a, b, c, d]) => [a - center[0], y - min[1], b - center[2], c - center[0], y - min[1], d - center[2]]);
+      const frame = new LineSegments2(new LineSegmentsGeometry().setPositions(border), planFrames[kind]);
+      frame.frustumCulled = false;
+      frame.renderOrder = 9;
+      group.add(mesh, frame);
     }
+    const house = endsOf(loaded);
+    const scale = keyScale(house);
+    keyMaterial ??= onPaper(keyTexture());
+    const key = new THREE.Mesh(new THREE.PlaneGeometry(KEY.width * scale, KEY.length * scale).rotateX(-Math.PI / 2), keyMaterial);
+    key.position.y = base + 1.05 - min[1];
+    key.renderOrder = 5;
+    keyOn = { mesh: key, house, scale };
+    group.add(key);
+    nameSizes();
     addMarks();
   }
 
@@ -778,6 +913,11 @@ export function createInsideView(scene: THREE.Scene, renderer: THREE.WebGLRender
 
   return {
     active: () => plan !== null,
+    keyEnds(loaded) {
+      const ends = endsOf(loaded);
+      const more = KEY.away * 2 + KEY.length * keyScale(ends);
+      return { x0: ends.x0 - more, x1: ends.x1 + more, z0: ends.z0 - more, z1: ends.z1 + more };
+    },
     point(floor) {
       let changed = false;
       outlines.forEach((lines, at) => {

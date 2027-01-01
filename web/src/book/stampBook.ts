@@ -1975,6 +1975,7 @@ export function mountStampHud(
       </div>
       <div class="hud-stage">
       <div class="hud-lists">
+      <section class="hud-floors" id="hud-floors" aria-label="Floors" hidden></section>
       <div class="list-tabs" role="tablist" aria-label="List">
         <button type="button" role="tab" data-list="visibility">Visibility<span class="tab-off" hidden></span></button>
         <button type="button" role="tab" data-list="design" title="Mix other blocks into one, in a pattern (L switches tabs)">Design</button>
