@@ -213,6 +213,15 @@ export function isSails(cells: number[], width: number, layer: number, thick = 2
   });
 }
 
+/** Whether these blocks, at least one for each arm, are all among some sails or at their tips. */
+export function inSails(cells: number[], sails: number[], width: number, layer: number): boolean {
+  const at = (cell: number) => [cell % width, Math.floor(cell / layer), Math.floor((cell % layer) / width)];
+  const own = sails.map(at);
+  const ends = [0, 1, 2].map((axis) => own.reduce(([low, high], point) => [Math.min(low, point[axis]), Math.max(high, point[axis])], [Infinity, -Infinity]));
+  const deep = ends[0][1] - ends[0][0] < ends[2][1] - ends[2][0] ? 0 : 2;
+  return cells.length >= 4 && cells.every((cell) => at(cell).every((value, axis) => value >= ends[axis][0] - (axis === deep ? 0 : 1) && value <= ends[axis][1] + (axis === deep ? 0 : 1)));
+}
+
 /** What each of the build's own blocks is for, or null for a build too small to tell. */
 export function buildParts(volume: SchematicVolume, sources: SwapSource[], catalog: SwapCatalog): PlacedSource[] | null {
   const layer = volume.width * volume.length;
@@ -318,12 +327,13 @@ export function buildParts(volume: SchematicVolume, sources: SwapSource[], catal
   /** Stairs and slabs mixed into the roof, of a material that is mostly used elsewhere. */
   const onRoof = (source: SwapSource) =>
     roof && /^(stairs|slab)$/.test(shapeOf(catalog.blocks.get(source.id)?.family)) && (tops.get(source)?.length ?? 0) / source.cells.length >= Math.max(0.5, roof.top / roof.cells / 2);
+  const sails = body.filter(({ source, material }) => /^(roof|ridge|accent)$/.test(placed.get(materials.get(material)!)!) && isSails(source.cells, volume.width, layer)).map(({ source }) => source);
   const isTrapdoorSail = (id: string, cells: number[]) => cells.length >= SAIL_TRAPDOORS && shapeOf(catalog.blocks.get(id)?.family) === "trapdoor" && isSails(cells, volume.width, layer, SAIL_THICK);
   return [
     ...body.map(({ source, material: id }) => {
       const material = materials.get(id)!;
       const part = placed.get(material)!;
-      if (/^(roof|ridge|accent)$/.test(part) && isSails(source.cells, volume.width, layer)) return { id: source.id, part: "sail" as const, turn: 0 };
+      if (/^(roof|ridge|accent)$/.test(part) && (sails.includes(source) || sails.some((sail) => inSails(source.cells, sail.cells, volume.width, layer)))) return { id: source.id, part: "sail" as const, turn: 0 };
       if (/^(base|wall|accent|trim)$/.test(part) && onRoof(source)) return { id: source.id, part: ridged(source) ? "ridge" as const : "roof" as const, turn: 0 };
       return { id: source.id, part, turn: Math.max(0, accents.indexOf(material)) };
     }),

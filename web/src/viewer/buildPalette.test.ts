@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { SchematicVolume } from "../schem/parseSchem";
-import { alike, BUILD_PARTS, buildPalettes, buildParts, flatTop, isRidge, isRim, isSails, sameHue, wears } from "./buildPalette";
+import { alike, BUILD_PARTS, buildPalettes, buildParts, flatTop, inSails, isRidge, isRim, isSails, sameHue, wears } from "./buildPalette";
 import { swapCatalog, swapSources } from "./blockSwap";
 import { COMBINATIONS } from "./texture";
 
@@ -138,6 +138,16 @@ describe("a palette for a whole build", () => {
     assert.ok(isSails([...cross, ...cross.map((cell) => cell + 20)], 10, 100, 3), "cloth on both sides of a frame");
     assert.equal(isSails([0, 1, 2, 3, 4].flatMap((i) => [at(i, i), at(9 - i, i)]), 10, 100), false, "a gable");
     assert.equal(isSails(Array.from({ length: 49 }, (_, i) => at(i % 7, Math.floor(i / 7))), 10, 100), false, "a wall");
+  });
+
+  it("counts what is only at the tips of the sails with them", () => {
+    const at = (x: number, y: number, z = 4) => x + z * 10 + y * 100;
+    const spars = [2, 3, 5, 6].flatMap((i) => [at(4, i), at(i, 4)]);
+    const tips = [at(4, 1), at(4, 7), at(1, 4), at(7, 4)];
+    assert.ok(inSails(tips, spars, 10, 100));
+    assert.equal(inSails([...tips, at(4, 1, 2)], spars, 10, 100), false, "also in the house behind");
+    assert.equal(inSails([...tips, at(9, 4)], spars, 10, 100), false, "beyond the tips");
+    assert.equal(inSails([at(4, 4)], spars, 10, 100), false, "only the hub");
   });
 
   it("gives sails the lightest color, in a shape that has it", () => {
