@@ -268,6 +268,19 @@ export const GRADIENTS: { id: string; name: string; blocks: string[] }[] = [
   { id: "color-red-to-blue", name: "Red to blue", blocks: ["red_wool", "pink_terracotta", "magenta_terracotta", "purple_terracotta", "purple_concrete", "blue_wool", "lapis_block", "light_blue_concrete"] },
   { id: "color-rainbow", name: "Rainbow", blocks: ["red_wool", "orange_wool", "yellow_wool", "lime_wool", "waxed_oxidized_copper", "light_blue_concrete", "purple_wool", "magenta_wool"] },
   { id: "color-pastel-rainbow", name: "Pastel rainbow", blocks: ["pink_wool", "stripped_cherry_wood", "smooth_sandstone", "end_stone", "verdant_froglight", "packed_ice", "purpur_block"] },
+  // From the builds: blocks near in color that are mixed side by side in their walls and roofs.
+  { id: "color-sandstone-cottage", name: "Sandstone cottage", blocks: ["end_stone_bricks", "smooth_sandstone", "cut_sandstone", "sandstone", "birch_planks", "stripped_birch_wood"] },
+  { id: "color-wheat-field", name: "Wheat field", blocks: ["sandstone", "birch_planks", "bamboo_planks", "oak_planks", "jungle_planks"] },
+  { id: "color-birch-bark", name: "Birch bark", blocks: ["birch_wood", "bone_block", "smooth_sandstone", "sandstone", "birch_planks"] },
+  { id: "color-marble", name: "Marble", blocks: ["smooth_quartz", "bone_block", "calcite", "polished_diorite", "diorite"] },
+  { id: "color-castle-wall", name: "Castle wall", blocks: ["light_gray_concrete", "andesite", "stone", "stone_bricks", "mossy_stone_bricks", "mossy_cobblestone"] },
+  { id: "color-slate-roof", name: "Slate roof", blocks: ["cobbled_deepslate", "polished_deepslate", "deepslate_bricks", "deepslate_tiles", "blackstone", "nether_bricks"] },
+  { id: "color-sea-roof", name: "Sea roof", blocks: ["stripped_warped_hyphae", "prismarine", "prismarine_bricks", "waxed_oxidized_cut_copper", "waxed_weathered_cut_copper"] },
+  { id: "color-stormy-teal", name: "Stormy teal", blocks: ["cyan_concrete", "warped_planks", "dark_prismarine", "deepslate_bricks", "deepslate_tiles"] },
+  { id: "color-timber-frame", name: "Timber frame", blocks: ["terracotta", "stripped_spruce_wood", "spruce_planks", "oak_wood", "brown_terracotta", "dark_oak_planks"] },
+  { id: "color-clay-cottage", name: "Clay cottage", blocks: ["stripped_jungle_wood", "jungle_planks", "terracotta", "bricks", "granite"] },
+  { id: "color-adobe", name: "Adobe", blocks: ["waxed_exposed_cut_copper", "granite", "packed_mud", "mud_bricks", "spruce_planks"] },
+  { id: "color-red-rock", name: "Red rock", blocks: ["waxed_cut_copper", "stripped_acacia_wood", "acacia_planks", "orange_terracotta", "smooth_red_sandstone", "red_sandstone"] },
 ];
 
 /**
