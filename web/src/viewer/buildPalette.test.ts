@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { SchematicVolume } from "../schem/parseSchem";
-import { BUILD_PARTS, buildPalettes, buildParts, wears } from "./buildPalette";
+import { BUILD_PARTS, buildPalettes, buildParts, isRidge, isRim, wears } from "./buildPalette";
 import { swapCatalog, swapSources } from "./blockSwap";
 import { COMBINATIONS } from "./texture";
 
 const solids = [...new Set([...COMBINATIONS.flatMap(({ blocks }) => blocks), "stone", "white_wool", "birch_wood", "dirt", "nether_bricks"])];
-const shaped = ["stone_stairs", "prismarine_stairs", "nether_brick_stairs", "cherry_stairs", "oak_door", "cherry_door", "spruce_door"];
+const shaped = ["stone_stairs", "prismarine_stairs", "nether_brick_stairs", "cherry_stairs", "oak_stairs", "sandstone_stairs", "oak_door", "cherry_door", "spruce_door"];
 const catalog = swapCatalog({
   solids: solids.map((id) => [`minecraft:${id}`, id, 1]),
   blocks: [
@@ -49,6 +49,29 @@ describe("a palette for a whole build", () => {
     assert.equal(wears({}, mermaid, placed), false);
     assert.ok(wears({ ...mermaid.swaps, "minecraft:lantern": { to: S } }, mermaid, placed), "other swaps do not count");
     assert.equal(wears({ ...mermaid.swaps, [S]: { to: W } }, mermaid, placed), false);
+  });
+
+  it("tells a ridge from blocks mixed into a roof", () => {
+    const at = (test: (x: number, z: number) => boolean) => Array.from({ length: 400 }, (_, i) => i).filter((i) => test(i % 20, Math.floor(i / 20)));
+    assert.ok(isRidge(at((x, z) => x === z || x === 19 - z), 20), "a hip roof's ridges");
+    assert.ok(isRidge(at((x, z) => x === 0 || x === 19 || z === 0 || z === 19), 20), "an edge all around");
+    assert.equal(isRidge(at((x, z) => x < 10 && z < 20), 20), false, "half the roof");
+    assert.equal(isRidge(at((x, z) => x % 5 < 2 && z % 5 < 2), 20), false, "patches");
+    assert.equal(isRidge(at((x, z) => z % 2 === 0 && (x === 0 || x === 19)), 20), false, "the two sides do not touch");
+  });
+
+  it("tells an edge two wide from the roof inside it", () => {
+    const all = new Set(Array.from({ length: 225 }, (_, i) => i));
+    const edge = (i: number) => Math.min(i % 15, 14 - (i % 15), Math.floor(i / 15), 14 - Math.floor(i / 15)) < 2;
+    assert.ok(isRim([...all].filter(edge), all, 15));
+    assert.equal(isRim([...all].filter((i) => !edge(i)), all, 15), false);
+  });
+
+  it("gives ridges the trim's block, or another with stairs where the roof has that", () => {
+    const palettes = buildPalettes(catalog, [{ id: "minecraft:nether_brick_stairs", part: "ridge", turn: 0 }]);
+    const on = (id: string) => palettes.find((palette) => palette.id === id)!.swaps["minecraft:nether_brick_stairs"]?.to;
+    assert.equal(on("combo-mermaid-cottage"), "minecraft:cherry_stairs");
+    assert.equal(on("combo-strawberry-shortcake"), "minecraft:sandstone_stairs");
   });
 
   it("makes doors the trim's, and leaves a shape none of the blocks come in as built", () => {
