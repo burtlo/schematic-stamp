@@ -2902,6 +2902,55 @@ test("a background color set for a place or a tag is behind its pictures everywh
   expect(errors).toEqual([]);
 });
 
+test("on a phone choosing a block has the panel to itself, from wherever it was scrolled, and fits above the keyboard", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.setViewportSize({ width: 402, height: 760 });
+  // An iPhone's keyboard covers the page and only tells the visual viewport.
+  await page.addInitScript(() => {
+    const seen = Object.assign(new EventTarget(), { height: 760, offsetTop: 0, scale: 1 });
+    Object.defineProperty(window, "visualViewport", { value: seen });
+    Object.assign(window, { keyboard: (height: number, offsetTop = 0) => seen.dispatchEvent(Object.assign(seen, { height: 760 - height, offsetTop }) && new Event("resize")) });
+  });
+  const keyboard = (height: number, top = 0) => page.evaluate(([h, t]) => (window as unknown as { keyboard(h: number, t: number): void }).keyboard(h, t), [height, top]);
+  await page.goto(`/#/redstone/${andGate.id}`);
+  await expect.poll(async () => (await snapshot(page).catch(() => null))?.viewingId, { timeout: 20_000 }).toBe(andGate.id);
+  await page.locator('[data-pane-tab="build"]').click();
+  await page.locator('[data-list="design"]').click();
+  const panel = page.locator("#hud-root");
+  const top = () => panel.evaluate((el) => el.scrollTop);
+  const inPanel = async (selector: string) => {
+    const [box, own] = [(await page.locator(selector).first().boundingBox())!, (await panel.boundingBox())!];
+    return box.y >= own.y - 1 && box.y + box.height <= own.y + own.height + 1;
+  };
+  await expect(page.locator("#hud-mix")).toBeVisible();
+  await panel.evaluate((el) => el.scrollTo(0, 150));
+  const before = await top();
+  expect(before).toBeGreaterThan(50);
+
+  await page.locator("[data-design-swap]").first().evaluate((el) => (el as HTMLElement).click());
+  await expect(page.locator(".swap-search")).toBeVisible();
+  await expect(page.locator("#hud-mix")).toBeHidden();
+  expect(await top()).toBe(0);
+  // No keyboard until the box is tapped.
+  await expect(page.locator(".swap-search")).not.toBeFocused();
+  for (const part of [".swap-back", ".swap-search", ".swap-tile"]) await expect.poll(() => inPanel(part)).toBe(true);
+
+  await page.locator(".swap-search").click();
+  await keyboard(390, 40);
+  await expect.poll(() => panel.boundingBox()).toMatchObject({ y: 40, height: 370 });
+  await expect(page.locator(".hud-corner")).toBeHidden();
+  await page.locator(".swap-search").fill("cy con");
+  for (const part of [".swap-back", ".swap-search", ".swap-tile"]) await expect.poll(() => inPanel(part)).toBe(true);
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".swap-search")).not.toBeFocused();
+  await keyboard(0);
+  await expect(page.locator("html")).not.toHaveAttribute("data-typing", "");
+  await page.locator(".swap-back").click();
+  await expect(page.locator("#hud-mix")).toBeVisible();
+  await expect.poll(top).toBe(before);
+  expect(errors).toEqual([]);
+});
+
 test("a wide screen starts with the start page and has none of the phone's buttons", async ({ page }) => {
   await page.goto("/");
   await expect(page.locator("#start-page .start-card").first()).toBeVisible();

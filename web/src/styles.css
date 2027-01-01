@@ -2808,7 +2808,13 @@ button.page-over:hover { background: rgba(12, 20, 38, 0.85); }
 /* The panel scrolls at its own edge, so the lists need no strip for a scroll bar. */
 :root[data-phone] .hud-materials:not(.picking) :is(.hud-slice-scroll, ol, .design-scroll) { margin-right: 0; padding-right: 0; }
 /* Choosing a block takes the whole panel; its own back button leads out. */
-:root[data-phone] .hud-materials.picking .hud-materials-head { display: none; }
+:root[data-phone] .hud-materials.picking .hud-materials-head,
+:root[data-phone] #hud-root:has(.hud-materials.picking) :is(.hud-mix, .hud-palettes, .hud-info) { display: none; }
+/* While typing the panel has all that the keyboard leaves, and searching is down to the box and what it finds. */
+:root[data-phone][data-typing][data-pane="build"] #hud-root { z-index: 7; inset: var(--seen-top) 0 auto; height: var(--seen-height); border-top: 0; scroll-padding: 4rem 0 0.5rem; }
+:root[data-phone][data-typing][data-pane="build"] :is(#phone-handle, .hud-corner) { display: none; }
+:root[data-phone][data-typing] .hud-materials.picking { padding-top: 0.5rem; }
+:root[data-phone][data-typing] .hud-materials.picking :is(.swap-from, .swap-now, .swap-note, .swap-held, .swap-warning) { display: none; }
 :root[data-phone] .swap-head h3 { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* The name starts level with its buttons. */
 :root[data-phone] .hud-materials:not(.collapsed) .hud-materials-head h2 { align-self: center; margin-bottom: 0; font-size: 1.05rem; }

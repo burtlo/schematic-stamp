@@ -1,7 +1,7 @@
 /**
  * On a screen too narrow for a panel on each side the tabs along the edge lead to four places: the start page, the
  * stamps (the full-screen gallery, with the list of categories behind it), the build in 3D, and the build's own panel.
- * styles.css lays them out from what is set on the page here: data-phone, data-pane and data-tall.
+ * styles.css lays them out from what is set on the page here: data-phone, data-pane, data-tall and data-typing.
  */
 import { icon, type IconName } from "../icons/icons";
 
@@ -24,6 +24,15 @@ const TABS: { pane: Pane | "home"; icon: IconName; label: string }[] = [
 ];
 /** How far the handle is dragged before it counts, in pixels. */
 const DRAG = 24;
+
+/** What hides less than this of the page, in pixels, is a browser's own bar and not a keyboard. */
+const KEYBOARD = 150;
+
+/** How much of the page a keyboard leaves to see, or null when none is up. Zoomed in, less shows without one. */
+export function aboveKeyboard(page: number, seen: { height: number; offsetTop: number; scale: number }): { top: number; height: number } | null {
+  if (page - seen.height * seen.scale < KEYBOARD) return null;
+  return { top: Math.round(seen.offsetTop), height: Math.round(seen.height) };
+}
 
 /** What the handle does after being dragged `by` pixels down (up is negative), or tapped: how the panel stands next. */
 export function afterHandle(tall: boolean, by: number): "tall" | "half" | "away" {
@@ -83,6 +92,23 @@ export function mountPhoneLayout(hudRoot: HTMLElement, gallery: Gallery): void {
     // The categories lie under the same tab as the gallery: it leads back there.
     if (next && (next !== pane || (next === "stamps" && !gallery.isOpen()))) go(next);
   });
+
+  // An iPhone lays its keyboard over the page, which stays as tall as it was, so the panel moves into what is left to see.
+  const seen = window.visualViewport;
+  const fitTyping = () => {
+    const field = document.activeElement;
+    const typing = narrow.matches && pane === "build" && field instanceof HTMLInputElement && hudRoot.contains(field);
+    const left = typing && seen ? aboveKeyboard(window.innerHeight, seen) : null;
+    const began = Boolean(left) && !page.hasAttribute("data-typing");
+    page.toggleAttribute("data-typing", Boolean(left));
+    if (!left) return;
+    page.style.setProperty("--seen-top", `${left.top}px`);
+    page.style.setProperty("--seen-height", `${left.height}px`);
+    if (began) (field as HTMLElement).scrollIntoView({ block: "nearest" });
+  };
+  seen?.addEventListener("resize", fitTyping);
+  seen?.addEventListener("scroll", fitTyping);
+  document.addEventListener("focusout", () => requestAnimationFrame(fitTyping));
 
   let from: number | null = null;
   let by = 0;

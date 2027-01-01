@@ -85,6 +85,10 @@ export function mountSwapPicker(screen: HTMLElement, panel: HTMLElement, options
   let source = "";
   let every = false;
   let opener: HTMLElement | null = null;
+  /** On a phone the panel scrolls with all that is under it; where it stood before the screen took its place. */
+  let scrolled = 0;
+  const onPhone = () => document.documentElement.hasAttribute("data-phone");
+  const scroller = () => panel.closest<HTMLElement>("#hud-root");
 
   const items = () => (info?.sources ?? []).filter((item) => ids.includes(item.id));
   const picked = () => items().find((item) => item.id === source) ?? items()[0];
@@ -151,11 +155,13 @@ export function mountSwapPicker(screen: HTMLElement, panel: HTMLElement, options
     isOpen = true;
     opener = document.activeElement as HTMLElement | null;
     $(".swap-back span").textContent = options.from();
+    scrolled = onPhone() ? scroller()?.scrollTop ?? 0 : 0;
     panel.classList.add("picking");
     search.value = "";
     render();
     results.scrollTop = 0;
-    search.focus({ preventScroll: true });
+    // A phone's keyboard would cover the blocks to choose from, so it waits for a tap on the box.
+    (onPhone() ? $(".swap-back") : search).focus({ preventScroll: true });
   }
 
   function close(): void {
@@ -163,6 +169,7 @@ export function mountSwapPicker(screen: HTMLElement, panel: HTMLElement, options
     const focused = screen.contains(document.activeElement);
     isOpen = false;
     panel.classList.remove("picking");
+    if (scrolled && onPhone()) scroller()!.scrollTop = scrolled;
     if (focused && opener?.isConnected) opener.focus({ preventScroll: true });
     else if (focused) (document.activeElement as HTMLElement).blur();
   }
@@ -202,6 +209,8 @@ export function mountSwapPicker(screen: HTMLElement, panel: HTMLElement, options
       const first = results.querySelector<HTMLElement>("[data-block-id]")?.dataset.blockId;
       const item = picked();
       if (first && item) options.onPick(item.id, first);
+      // Out of the way, to see it in the build.
+      if (onPhone()) search.blur();
     }
   });
   return {
