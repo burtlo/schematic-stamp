@@ -2583,10 +2583,12 @@ test("a house in many palettes is one stamp, and Design switches between them", 
 });
 
 test("book: a card has its star in the top right corner and its number of palettes in the bottom right, at any size", async ({ page }) => {
-  await openLoaded(page, `/#/redstone/${andGate.id}`);
+  const all = catalog.stamps as Stamp[];
+  const build = all.find(({ id, shape }) => shape && all.some((other) => other.shape === shape && other.id !== id));
+  test.skip(!build, "No build with palettes in the library");
+  await openLoaded(page, `/#/${build!.category}/${build!.id}`);
   await page.locator("#hud-book-open").click();
   const count = page.locator(".card-count").first();
-  await page.locator(".book-place").selectOption("");
   const stacked = page.locator(".book-tile:has(.stacked)").first();
   await stacked.click();
   await page.keyboard.press("f");
@@ -2709,6 +2711,8 @@ test("book page: palettes keep the picture's angle and mark new blocks; similar 
   await expect(about.locator(".page-effort")).toHaveText(/stacks? .*to bring/);
   await expect(about.locator(".page-block").first()).toBeVisible();
   await expect(about.locator(".page-block.new")).toHaveCount(0);
+  // The same pictures as the lists of the view.
+  await expect(about.locator(".page-block .list-picture").first()).toBeVisible({ timeout: 20_000 });
 
   // The pager only shows with the pointer on the picture.
   await page.mouse.move(5, 5);

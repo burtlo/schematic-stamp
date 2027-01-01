@@ -416,7 +416,7 @@ input, textarea, .stamp-about {
 }
 #hud-hidden-elsewhere { margin-bottom: 0.25rem; }
 :is(#hud-visible-list, #hud-design-blocks) { user-select: none; }
-:is(#hud-visible-list, #hud-design-blocks) li { gap: 0.6rem; margin: 0.1rem 0; padding: 0.2rem 0.4rem 0.2rem 0.25rem; cursor: pointer; }
+:is(#hud-visible-list, #hud-design-blocks) li { gap: 0.6rem; margin: 0.1rem 0; padding: calc(0.2rem - 2px) 0.4rem calc(0.2rem - 2px) 0.25rem; cursor: pointer; }
 :is(#hud-visible-list, #hud-design-blocks) li:hover { background: rgba(var(--fg-rgb), 0.07); }
 :is(#hud-visible-list, #hud-design-blocks) li.hovered { background: rgba(var(--accent-rgb), 0.2); }
 :is(#hud-visible-list, #hud-design-blocks) .item-icon { flex-basis: 32px; width: 32px !important; height: 32px !important; min-width: 32px; min-height: 32px; }
@@ -429,10 +429,11 @@ input, textarea, .stamp-about {
 /* Every other row is shaded, counting only the rows a filter leaves, and each block sits on a tile it stands out from. */
 :where(#hud-visible-list, #hud-design-blocks, #hud-materials-list) > :where(li:nth-child(even of :not([hidden]))) { background: rgba(var(--fg-rgb), 0.055); }
 :is(#hud-visible-list, #hud-design-blocks, #hud-materials-list) .item-icon { background-color: var(--icon-bg); border-radius: 6px; }
-/* Room at the sides, where a block reaches the edge. A border, because it also covers the icon sheet around a sprite. */
-:is(#hud-visible-list, #hud-design-blocks, #hud-materials-list):not(.gallery) .item-icon { border: solid var(--icon-bg); border-width: 0 4px; }
-:is(#hud-visible-list, #hud-design-blocks):not(.gallery) .item-icon { flex-basis: 40px; width: 40px !important; min-width: 40px; }
-#hud-materials-list .item-icon { flex-basis: 72px; width: 72px; min-width: 72px; max-width: 72px; }
+/* A square with room around the block, which reaches the edge. A border, because it also covers the icon sheet around a sprite. */
+:is(#hud-visible-list, #hud-design-blocks, #hud-materials-list):not(.gallery) .item-icon { border: 2px solid var(--icon-bg); }
+:is(#hud-visible-list, #hud-design-blocks):not(.gallery) .item-icon { flex-basis: 36px; width: 36px !important; height: 36px !important; min-width: 36px; min-height: 36px; }
+#hud-materials-list:not(.gallery) li:not(.role-head) { padding-block: calc(0.15rem - 2px); }
+#hud-materials-list:not(.gallery) .item-icon { flex-basis: 68px; width: 68px !important; height: 68px !important; min-width: 68px; min-height: 68px; max-width: 68px; max-height: 68px; }
 /* The same row as over the stamps on the left: pictures or a list, then a box that filters. */
 .block-tools { display: flex; flex: none; gap: 0.4rem; margin: 0 0 0.45rem; }
 .block-tools .hud-layout { flex: 0 0 auto; }
@@ -2314,10 +2315,10 @@ button.page-over:hover { background: rgba(12, 20, 38, 0.85); }
 .page-effort { margin: -0.2rem 0 0.5rem; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .page-effort:empty { display: none; }
 .page-blocks { display: grid; grid-template-columns: repeat(var(--columns, 4), minmax(0, 1fr)); gap: 6px; }
-.page-block { position: relative; display: flex; flex-direction: column; align-items: center; gap: 0.1rem; min-width: 0; padding: 0.45rem 0.3rem; border: 1px solid transparent; border-radius: 8px; background: rgba(var(--fg-rgb), 0.05); color: var(--text); font: inherit; cursor: pointer; }
+.page-block { position: relative; display: flex; flex-direction: column; align-items: center; gap: 0.1rem; min-width: 0; padding: 0.3rem; border: 1px solid transparent; border-radius: 8px; background: rgba(var(--fg-rgb), 0.05); color: var(--text); font: inherit; cursor: pointer; }
 .page-block:hover, .page-block:focus-visible { border-color: rgba(var(--fg-rgb), 0.4); outline: none; }
 .page-block[aria-pressed="true"] { border-color: var(--gold); }
-.page-block .item-icon { flex: none; width: 34px; height: 34px; min-width: 34px; min-height: 34px; max-width: 34px; max-height: 34px; background-color: transparent; }
+.page-block .item-icon { flex: none; width: 52px !important; height: 52px !important; min-width: 52px; min-height: 52px; max-width: 52px; max-height: 52px; margin-bottom: 0.15rem; border: 2px solid var(--icon-bg); border-radius: 6px; background-color: var(--icon-bg); }
 .page-block b { font-size: 13px; color: var(--gold); font-variant-numeric: tabular-nums; }
 .page-block > span:last-child { width: 100%; color: var(--muted); font-size: 11px; line-height: 1.25; text-align: center; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .page-block.new::after { content: "new"; position: absolute; top: 4px; right: 5px; padding: 0 0.3rem; border-radius: 999px; background: var(--gold); color: rgb(var(--panel-rgb)); font-size: 10px; line-height: 1.5; }
