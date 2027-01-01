@@ -31,7 +31,7 @@ def listed_rows(source: str, constant: str) -> list[re.Match[str]]:
     listed = re.search(rf"export const {constant}\b.*?= \[\n(.*?)\n\];", source, re.S)
     if not listed:
         raise ValueError(f"{constant} was not found")
-    rows = listed.group(1).strip().splitlines()
+    rows = [line for line in listed.group(1).strip().splitlines() if not line.strip().startswith("//")]
     found = [ENTRY.search(row) for row in rows]
     if not all(found):
         raise ValueError(f"a line of {constant} could not be read")
