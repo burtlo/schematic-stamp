@@ -1910,7 +1910,6 @@ export function mountStampHud(
           <h2 id="hud-library-title">Stamps</h2>
           <span class="hud-nav-count" id="hud-library-count"></span>
         </div>
-        <button type="button" class="panel-corner hud-book-open" id="hud-book-open" title="Open the gallery (O)" aria-label="Open the gallery">${icon("maximize", 15)}</button>
         <input id="hud-search" type="search" placeholder="Search stamps or blocks" autocomplete="off">
         <div class="hud-block-filter" id="hud-block-filter" hidden></div>
         <div class="hud-library-tools">
@@ -1937,6 +1936,7 @@ export function mountStampHud(
           <button type="button" data-size-step="1" title="Larger" aria-label="Larger">${icon("grid", 19)}</button>
         </span>
         <button type="button" class="hud-share-toggle" id="hud-share-toggle" title="Share stamps: pick some to download as a pack, with their licences" aria-label="Share stamps" aria-pressed="false">${icon("share", 16)}</button>
+        <button type="button" class="hud-share-toggle hud-book-open" id="hud-book-open" title="Open the gallery (O)" aria-label="Open the gallery">${icon("maximize", 15)}</button>
       </div>
       <div class="hud-share-bar" id="hud-share-bar" hidden>
         <div class="hud-share-line">

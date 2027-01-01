@@ -91,7 +91,7 @@ export function mountBuildPage(source: PageSource, actions: PageActions): BuildP
     <div class="page-picture">
       <div class="page-shot"><img alt="" decoding="async" draggable="false"></div>
       <button type="button" class="page-over page-back" data-back hidden></button>
-      <button type="button" class="page-over page-open" data-open title="Open it in the 3D view (Enter)">${icon("maximize", 14)}<span>Open</span></button>
+      <button type="button" class="page-over page-open" data-open title="Open it in the viewer (Enter)">${icon("maximize", 14)}<span>Open</span></button>
       <div class="page-over page-pager" role="group" aria-label="Pictures">
         <button type="button" data-turn="-1" title="Previous picture" aria-label="Previous picture">${icon("chevronLeft", 16)}</button>
         <span class="page-dots"></span>

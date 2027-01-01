@@ -189,7 +189,6 @@ export function mountBookView(source: BookSource): BookView {
               <button type="button" class="book-only-phone" data-to-categories title="All categories" aria-label="All categories">${icon("bookOpen", 18)}</button>
               <select class="book-place" aria-label="Browse"></select>
               <span class="book-count book-aside" aria-live="polite"></span>
-              <button type="button" class="panel-corner book-close" data-close title="Back to the viewer (Esc)" aria-label="Back to the viewer">${icon("minimize", 15)}</button>
             </div>
             <div class="book-tools">
               <input class="book-search" type="search" placeholder="Search names or blocks" autocomplete="off" aria-label="Search">
@@ -210,6 +209,7 @@ export function mountBookView(source: BookSource): BookView {
               <input type="range" min="0" max="${BOOK_SIZES.pictures.length - 1}" step="1" title="Size of the stamps" aria-label="Size">
               <button type="button" data-book-size="1" title="Larger" aria-label="Larger">${icon("grid", 19)}</button>
             </span>
+            <button type="button" class="book-close" data-close title="Back to the viewer (Esc)">${icon("minimize", 15)}<span>View</span></button>
           </footer>
         </div>
         <div class="book-divider" role="separator" aria-orientation="vertical" aria-label="Width of the details" tabindex="0" title="Drag to resize; double-click for the usual size"></div>
@@ -593,6 +593,9 @@ export function mountBookView(source: BookSource): BookView {
     if (document.documentElement.hasAttribute("data-phone")) return;
     const corner = source.corner();
     const home = corner.parentElement!;
+    // As wide as the one it takes the place of.
+    const slider = home.querySelector(".hud-library-foot .hud-size")?.getBoundingClientRect().width;
+    if (slider) node.querySelector<HTMLElement>(".book-size")!.style.flexBasis = `${slider}px`;
     node.querySelector(".book-foot")!.append(corner);
     returnCorner = () => {
       returnCorner = null;

@@ -864,9 +864,10 @@ h2.collapsible-head { display: flex; align-items: center; min-height: var(--hud-
 .hud-library.collapsed .hud-library-tools { display: none; }
 /* Only the title row shares its line with the fold button; search and tools use the full width. */
 .hud-library-head.collapsible-head { padding-right: 0.45rem; }
-.hud-library .hud-nav { padding-right: calc(2 * var(--hud-btn) + 0.4rem); }
-/* Full screen sits just left of the fold button: the stretch arrows say the panel grows to fill the window. */
-.hud-library .hud-book-open { right: calc(var(--hud-btn) + 0.75rem); }
+.hud-library .hud-nav { padding-right: calc(var(--hud-btn) + 0.3rem); }
+/* In the corner the panel is pulled out by: the stretch arrows say it grows to fill the window. */
+.hud-library-foot .hud-share-toggle { flex: none; }
+.hud-library.sharing .hud-book-open { display: none; }
 .hud-library .hud-book-open:hover svg { transform: scale(1.15); }
 .hud-library .hud-book-open svg { transition: transform 0.15s ease; }
 /* Categories: Pictures / List fill the row. Inside a category they slide left to make room for the sort menu. */
@@ -1557,6 +1558,10 @@ kbd {
 }
 .hud-corner button:hover { color: var(--text); border-color: rgba(var(--fg-rgb), 0.35); }
 .hud-library-foot { padding-left: 7.1rem; }
+/* Room for the slider between the buttons at both ends; the gallery has the same, so nothing moves. */
+:root:not([data-phone]) :is(.hud-library-foot, .book-foot) { gap: 0.25rem; padding-left: 6.85rem; }
+:root:not([data-phone]) :is(.hud-library-foot, .book-foot) .hud-size { gap: 0.1rem; }
+:root:not([data-phone]) :is(.hud-library-foot, .book-foot) .hud-size button { flex-basis: 1.35rem; }
 .hud-library .hud-share-bar { margin-bottom: 2.4rem; }
 .hud-share-toggle {
   display: grid;
@@ -2039,8 +2044,6 @@ kbd {
 .book-head .book-home { padding: 0; background: rgba(var(--fg-rgb), 0.06); border-color: rgba(var(--fg-rgb), 0.2); border-radius: 8px; color: var(--muted); }
 .book-head .book-home:disabled { opacity: 1; border-color: transparent; background: none; color: var(--gold); }
 .book-head .book-home:hover:not(:disabled) { border-color: var(--gold); color: var(--gold); }
-.book-head .book-close { position: static; flex: none; padding: 0; border-color: rgba(var(--fg-rgb), 0.15); border-radius: 8px; background: none; color: var(--muted); }
-.book-head .book-close:hover { color: var(--text); }
 /* The name of the place, where the panel has it too. */
 :root:not([data-phone]) .book-head .book-place { margin-left: -4px; padding: 0.15rem 0.2rem 0.15rem 0; border-color: transparent; background: none; color: var(--gold); font-size: 1.05rem; font-weight: 700; cursor: pointer; field-sizing: content; }
 :root:not([data-phone]) .book-head .book-place:hover { border-color: rgba(var(--fg-rgb), 0.35); }
@@ -2053,8 +2056,11 @@ kbd {
 .book-layout button:last-child { border-radius: 0 7px 7px 0; border-left: 0; }
 .book-layout button[aria-pressed="true"] { background: rgba(var(--accent-rgb), 0.18); border-color: var(--gold); color: var(--gold); }
 .book-count { margin-right: auto; color: var(--muted); font-size: 0.75rem; font-variant-numeric: tabular-nums; }
-.book-photos { order: 1; flex: none; display: inline-flex; margin-left: auto; height: 2rem; padding: 0 0.6rem; border: 1px solid rgba(var(--fg-rgb), 0.15); border-radius: 7px; background: none; color: var(--text); font: inherit; cursor: pointer; align-items: center; gap: 0.4rem; font-variant-numeric: tabular-nums; }
-.book-photos:hover:not(:disabled) { border-color: rgba(var(--fg-rgb), 0.35); }
+.book-close { order: 2; margin-left: 0.4rem; }
+.book-photos[hidden] ~ .book-close { margin-left: auto; }
+.book-photos { order: 1; margin-left: auto; }
+.book-photos, .book-close { flex: none; display: inline-flex; height: 2rem; padding: 0 0.6rem; border: 1px solid rgba(var(--fg-rgb), 0.15); border-radius: 7px; background: none; color: var(--text); font: inherit; cursor: pointer; align-items: center; gap: 0.4rem; font-variant-numeric: tabular-nums; }
+:is(.book-photos, .book-close):hover:not(:disabled) { border-color: rgba(var(--fg-rgb), 0.35); }
 .book-photos:disabled { opacity: 0.4; cursor: default; }
 .book-photos[hidden] { display: none; }
 .book-photos.working { border-color: var(--gold); color: var(--gold); }
@@ -2957,7 +2963,7 @@ button.page-over:hover { background: rgba(12, 20, 38, 0.85); }
   .book-layout { order: 3; }
   .book-count, .book-sort { order: 4; }
   .book-size { order: 5; }
-  .book-nav .hud-crumb-sep, .book-frame, .book-foot, .book-home, .book-head .book-close { display: none; }
+  .book-nav .hud-crumb-sep, .book-frame, .book-foot, .book-home { display: none; }
   /* What to do with the build in focus, said in full. */
   .page-open { display: none; }
   .page-go { display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; width: 100%; max-width: 20rem; min-height: 2.6rem; margin: 0.6rem 0 0.35rem; padding: 0 1rem; border: 0; border-radius: 9px; background: var(--gold); color: rgb(var(--panel-rgb)); font: inherit; font-size: 1rem; font-weight: 700; cursor: pointer; transition: transform 0.12s ease; }

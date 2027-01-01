@@ -19,7 +19,7 @@ export type Gallery = { home: () => void; open: () => void; leave: () => void; i
 const TABS: { pane: Pane | "home"; icon: IconName; label: string }[] = [
   { pane: "home", icon: "house", label: "Home" },
   { pane: "stamps", icon: "grid", label: "Stamps" },
-  { pane: "view", icon: "cube", label: "3D view" },
+  { pane: "view", icon: "cube", label: "View" },
   { pane: "build", icon: "list", label: "Build" },
 ];
 /** How far the handle is dragged before it counts, in pixels. */
