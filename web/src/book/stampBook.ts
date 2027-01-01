@@ -15,7 +15,7 @@ import { mountRoomsPanel, type RoomActions, type RoomsInfo } from "./roomsPanel"
 import { loadRecipes, rawResources, type Recipes } from "./rawResources";
 import { makeCollapsible } from "../viewer/collapsible";
 import { fadeIn, redraw } from "../viewer/contentMotion";
-import { EASE, hidePanel, reducedMotion, showPanel } from "../viewer/panelMotion";
+import { animateResize, EASE, hidePanel, reducedMotion, showPanel } from "../viewer/panelMotion";
 import { icon } from "../icons/icons";
 import { LONGEST_NAME } from "../viewer/floorPlans";
 import { mountPlansBar, type PlanActions, type PlansInfo } from "./plansBar";
@@ -523,6 +523,8 @@ export const LIBRARY_SIZES: Record<LibraryLayout, { columns: number; categoryCol
 const USUAL_SIZE = 2;
 /** What a list row adds to its picture: 4px padding each side and the 4px gap, as .hud-row in styles.css. */
 const LIST_ROW_EXTRA = 12;
+/** Room under the selected stamp for the cards behind it and its glow. */
+const SELECTED_MARGIN = 12;
 
 /** A size that exists, from whatever was stored or asked for. */
 export function librarySize(value: unknown): number {
@@ -1056,12 +1058,45 @@ export function mountStampHud(
     if (!vgrid) {
       const grid = root.querySelector("#hud-library-grid") as HTMLElement;
       const scroller = root.querySelector(".hud-library-scroll") as HTMLElement;
+      // Before the grid's own look at its size, which takes away the tiles that are out of view.
+      followSelected(scroller);
       vgrid = createVirtualGrid(scroller, grid, libraryColumns, tileHtml, () => {
         thumbLoader.watch(grid);
       }, 3,
         () => (state.layout === "list" ? sizeNow().picture + LIST_ROW_EXTRA : null));
     }
     return vgrid;
+  }
+
+  /** A panel growing under the stamps pushes the selected one up ahead of its edge, and lets it back down as it goes. */
+  function followSelected(scroller: HTMLElement): void {
+    let height = 0;
+    let width = 0;
+    let pushed = 0;
+    let leftAt = 0;
+    new ResizeObserver(() => {
+      const before = height;
+      const same = width === scroller.clientWidth;
+      height = scroller.clientHeight;
+      width = scroller.clientWidth;
+      if (!same || Math.round(scroller.scrollTop) !== leftAt) pushed = 0;
+      if (!before || !height || !same) return;
+      if (height < before) {
+        // Not from its tile: the grid may have taken that away already, as it is out of view now.
+        const index = gridStamps.findIndex(({ id }) => id === state.selectedId);
+        const end = index < 0 ? 0 : libraryGrid().endOf(index) - scroller.scrollTop + SELECTED_MARGIN;
+        if (end > height && end - SELECTED_MARGIN <= before) {
+          const from = scroller.scrollTop;
+          scroller.scrollTop += end - height;
+          pushed += scroller.scrollTop - from;
+        }
+      } else if (pushed) {
+        const back = Math.min(pushed, height - before);
+        scroller.scrollTop -= back;
+        pushed -= back;
+      }
+      leftAt = Math.round(scroller.scrollTop);
+    }).observe(scroller);
   }
 
   function renderLibrary(): void {
@@ -1527,8 +1562,16 @@ export function mountStampHud(
     const stamp = selectedStamp();
     const palettes = stamp ? shapes.palettesOf(stamp) : [];
     showBuildPalettes(stamp, palettes);
-    comeAndGo("#hud-palettes", (on || (currentListView() === "design" && palettes.length > 1)) && !sharing);
-    (root.querySelector("#hud-palettes .design-picks") as HTMLElement).hidden = !on;
+    const panel = root.querySelector("#hud-palettes") as HTMLElement;
+    const picks = panel.querySelector(".design-picks") as HTMLElement;
+    const shown = (on || (currentListView() === "design" && palettes.length > 1)) && !sharing;
+    // What is in the panel sets the height it grows to, and stays in it while it goes.
+    if (shown && picks.hidden === on) {
+      const from = panel.hidden ? null : panel.getBoundingClientRect().height;
+      picks.hidden = !on;
+      if (from !== null) animateResize(panel, from);
+    }
+    comeAndGo("#hud-palettes", shown);
   }
 
   let planTabs: HTMLElement[] = [];
@@ -1940,8 +1983,8 @@ export function mountStampHud(
           <input type="range" id="hud-size" min="0" max="${LIBRARY_SIZES.grid.length - 1}" step="1" title="Size of the stamps" aria-label="Size">
           <button type="button" data-size-step="1" title="Larger" aria-label="Larger">${icon("grid", 19)}</button>
         </span>
-        <button type="button" class="hud-share-toggle" id="hud-share-toggle" title="Share stamps: pick some to download as a pack, with their licences" aria-label="Share stamps" aria-pressed="false">${icon("share", 16)}</button>
         <button type="button" class="hud-share-toggle hud-book-open" id="hud-book-open" title="Open the gallery (O)" aria-label="Open the gallery">${icon("maximize", 15)}</button>
+        <button type="button" class="hud-share-toggle" id="hud-share-toggle" title="Share stamps: pick some to download as a pack, with their licences" aria-label="Share stamps" aria-pressed="false">${icon("share", 16)}</button>
       </div>
       <div class="hud-share-bar" id="hud-share-bar" hidden>
         <div class="hud-share-line">

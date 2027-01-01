@@ -15,6 +15,8 @@ export type VirtualGrid = {
   reveal: (index: number, redraw?: boolean) => void;
   /** Make a change to the tile size, keeping `index` (or, if it is out of view, the first tile showing) where it is. */
   rescale: (change: () => void, index?: number) => void;
+  /** Where item `index` ends, from the top of what scrolls, whether or not it is in the DOM. */
+  endOf: (index: number) => number;
   /** First/last item index currently in the DOM. */
   range: () => [number, number];
 };
@@ -115,6 +117,10 @@ export function createVirtualGrid(
       render(true);
     },
     refresh: () => render(true),
+    endOf(index) {
+      const { gap, rowHeight, offset, columns } = metrics();
+      return offset + (Math.floor(index / columns) + 1) * rowHeight - gap;
+    },
     reveal(index, redraw = true) {
       if (index < 0 || index >= count) return;
       const { rowHeight, offset, columns } = metrics();

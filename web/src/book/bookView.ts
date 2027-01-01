@@ -225,9 +225,9 @@ export function mountBookView(source: BookSource): BookView {
               <button type="button" data-book-size="1" title="Larger" aria-label="Larger">${icon("grid", 19)}</button>
             </span>
             <div class="book-acts book-aside">
-              <button type="button" class="book-share" data-share title="Share stamps: pick some to download as a pack, with their licenses" aria-label="Share stamps">${icon("share", 15)}<span>Share</span></button>
               <button type="button" class="book-photos" hidden></button>
               <button type="button" class="book-close" data-close title="Back to the viewer (Esc)">${icon("minimize", 15)}<span>View</span></button>
+              <button type="button" class="book-share" data-share title="Share stamps: pick some to download as a pack, with their licenses" aria-label="Share stamps">${icon("share", 15)}<span>Share</span></button>
             </div>
             <div class="book-acts book-picks" hidden>
               <b class="book-picked" role="status"></b>
