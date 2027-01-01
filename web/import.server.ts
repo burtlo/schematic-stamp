@@ -3,6 +3,7 @@ import type { ServerResponse } from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import type { Plugin, ViteDevServer } from "vite";
+import { KeptFile } from "./kept.server";
 
 /** The Python that runs the tools: STAMP_PYTHON, else stamp.config.json "python", else the repo's .venv, else python. */
 function python(repo: string): string {
@@ -93,8 +94,29 @@ export function importStamps(repo: string): Plugin {
       server.watcher.on("change", (file) => {
         if (path.resolve(file) !== catalog) return;
         clearTimeout(timer);
-        timer = setTimeout(() => server.ws.send({ type: "custom", event: "stamp:catalog" }), 300);
+        timer = setTimeout(() => {
+          server.ws.send({ type: "custom", event: "stamp:catalog" });
+          tellGames();
+        }, 300);
       });
+
+      const keptFile = new KeptFile(process.env.STAMP_KEPT ?? path.join(library, "collections.json"));
+      let gameTimer: ReturnType<typeof setTimeout> | undefined;
+      let telling = Promise.resolve();
+      /** Give the games the favorites and collections, once a few changes in a row are over. */
+      const tellGames = () => {
+        if (process.env.STAMP_NO_WATCH) return;
+        clearTimeout(gameTimer);
+        gameTimer = setTimeout(() => {
+          telling = telling.then(async () => {
+            const { json } = await runTool(repo, [path.join(repo, "tools", "game_collections.py")]);
+            const said = JSON.parse(json);
+            const problems = said.error ? [said.error] : said.problems ?? [];
+            if (problems.length) server.config.logger.warn(`[collections] ${problems.join("; ")}`);
+          });
+        }, 1500);
+      };
+      tellGames();
 
       if (!process.env.STAMP_NO_WATCH) {
         watcher = spawn(python(repo), [path.join(repo, "tools", "watch_stamps.py")], {
@@ -127,6 +149,26 @@ export function importStamps(repo: string): Plugin {
         if (req.method === "GET" && url.pathname === "/import/game") {
           const reply = await runTool(repo, [path.join(repo, "tools", "add_stamps.py"), "--game"]);
           send(res, reply.status, reply.json);
+          return;
+        }
+        if (url.pathname === "/import/kept" && (req.method === "GET" || req.method === "POST")) {
+          try {
+            if (req.method === "GET") {
+              send(res, 200, JSON.stringify(keptFile.read()));
+              return;
+            }
+            if (req.headers["x-stamp-import"] !== "1" || req.headers.origin !== `http://${req.headers.host ?? ""}`) {
+              send(res, 403, JSON.stringify({ error: "Forbidden" }));
+              return;
+            }
+            const { kept, changed } = keptFile.change(JSON.parse((await readBody(req, 8 * 1024 ** 2)).toString("utf8")));
+            send(res, 200, JSON.stringify(kept));
+            if (!changed) return;
+            server.ws.send({ type: "custom", event: "stamp:kept" });
+            tellGames();
+          } catch (error) {
+            send(res, 400, JSON.stringify({ error: error instanceof Error ? error.message : String(error) }));
+          }
           return;
         }
         if (url.pathname === "/photos") {
