@@ -882,6 +882,8 @@ h2.collapsible-head { display: flex; align-items: center; min-height: var(--hud-
   text-overflow: ellipsis;
 }
 .hud-nav-count { color: var(--muted); font-size: 0.75rem; white-space: nowrap; }
+/* How many a search or a block left. */
+.hud-nav-count.found { color: var(--text); font-weight: 600; }
 /* View and sort, between the search box and the results. */
 .hud-library-tools {
   display: flex;

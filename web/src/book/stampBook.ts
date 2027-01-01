@@ -939,7 +939,8 @@ export function mountStampHud(
     const sorting = !showingCategories();
     root.querySelector(".hud-library-tools")!.classList.toggle("has-sort", sorting);
     (root.querySelector("#hud-sort") as HTMLElement).inert = !sorting;
-    if (state.tab) {
+    // With a block chosen the builds that use it come first; the categories would only push them out of sight.
+    if (state.tab || state.blocks.length) {
       nav.hidden = true;
       return;
     }
@@ -1132,9 +1133,11 @@ export function mountStampHud(
       gridStamps = visibleStamps();
       lastRevealedId = "";
       const count = root.querySelector("#hud-library-count") as HTMLElement;
+      const narrowed = Boolean(state.search.trim() || state.blocks.length);
+      count.classList.toggle("found", narrowed);
       count.textContent = showingCategories()
         ? `${catalog.categories.length} categories`
-        : state.search.trim() || state.blocks.length ? `${gridStamps.length} found` : String(gridStamps.length);
+        : narrowed ? `${gridStamps.length} found` : String(gridStamps.length);
       grid.setItems(gridStamps.length);
     }
     const open = selectedStamp();
@@ -2337,8 +2340,10 @@ export function mountStampHud(
     }
     book?.toStart();
   }
+  // Only the open book has the button.
+  const noPlace = document.createElement("button");
   const placeMenu = mountPlaceMenu({
-    button: () => document.querySelector<HTMLButtonElement>(".book-view .book-place") ?? root.querySelector<HTMLButtonElement>("#hud-home")!,
+    button: () => document.querySelector<HTMLButtonElement>(".book-view .book-place") ?? noPlace,
     places: () => [
       { tab: "", label: "All stamps", count: shapes.count(catalog.stamps), unit: "build", picture: `<span class="hud-cat-thumb hud-cat-thumb-empty">${icon("bookOpen", 18)}</span>`, attrs: "" },
       ...["favorites", ...collections.map((item) => collectionTab(item.id)), ...catalog.categories].map((tab) => ({
