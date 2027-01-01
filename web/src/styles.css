@@ -2121,7 +2121,31 @@ kbd {
   text-overflow: ellipsis;
 }
 .book-facts { display: block; padding: 0 0.5rem 0.35rem; color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.book-star { position: absolute; top: 6px; right: 8px; color: var(--gold); text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6); }
+.book-star { position: absolute; top: 6px; right: 6px; display: block; line-height: 0; color: var(--gold); }
+.book-star svg { fill: currentColor; }
+.card > .book-star { filter: drop-shadow(0 0 1px rgba(20, 30, 60, 0.9)) drop-shadow(0 1px 1.5px rgba(20, 30, 60, 0.55)); }
+/* How many palettes a build comes in: a rounded corner cut from the card's own edge, so it turns gold along with it. */
+.card-count {
+  --ear: clamp(1.6rem, 17cqi, 2.1rem);
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: var(--ear);
+  height: var(--ear);
+  padding: calc(var(--ear) * 0.2) 0 0 calc(var(--ear) * 0.2);
+  border-top-left-radius: 100%;
+  background: var(--card-edge);
+  color: #3d4a66;
+  font-size: max(10.5px, var(--ear) * 0.39);
+  font-weight: 500;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+@container (max-width: 105px) { .card > .book-star { top: 3px; right: 3px; } .card > .book-star svg { width: 14px; height: 14px; } }
 .book-grid.as-list .book-row { height: var(--row); align-items: center; gap: 0.7rem; padding-right: 1.6rem; }
 .book-grid.as-list .book-pic { flex: 0 0 calc(var(--row) - 2px); height: calc(var(--row) - 2px); }
 .book-row-text { display: flex; flex-direction: column; gap: 0.15rem; min-width: 0; }
@@ -2919,14 +2943,14 @@ button.page-over:hover { background: rgba(12, 20, 38, 0.85); }
 }
 
 /* The colour behind the pictures (book/backdrops.ts) and the panel that sets it. */
-.backdrop-chip { display: block; width: 1.05rem; height: 1.05rem; border-radius: 50%; background: var(--backdrop); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18), 0 0 0 1.5px rgba(var(--fg-rgb), 0.3); }
+.backdrop-chip { display: block; width: 16px; height: 16px; border-radius: 50%; background: var(--backdrop); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18), 0 0 0 1px rgba(var(--fg-rgb), 0.35); }
 .backdrop-button { flex: none; display: inline-grid; place-items: center; width: var(--hud-btn, 2.35rem); min-height: 2rem; padding: 0; border: 1px solid rgba(var(--fg-rgb), 0.2); border-radius: 8px; background: rgba(var(--fg-rgb), 0.06); cursor: pointer; transition: border-color 0.15s ease, background 0.15s ease; }
 #hud-backdrop { margin-left: 0.4rem; }
 .backdrop-button:hover { border-color: var(--gold); background: rgba(var(--fg-rgb), 0.12); }
 .backdrop-picker { z-index: 300; border-color: var(--gold); font-size: 0.85rem; }
 .backdrop-picker:not([hidden]) { display: flex; flex-direction: column; }
 .backdrop-picker > .pop-head { flex: none; }
-.pop-head .backdrop-chip { position: absolute; right: calc((var(--button) - 1.05rem) / 2 - 1px); }
+.pop-head .backdrop-chip { position: absolute; right: calc((var(--button) - 16px) / 2 - 1px); }
 .backdrop-body { min-height: 0; overflow-y: auto; padding: 0.7rem 0.75rem 0.75rem; }
 .backdrop-for { margin: 0 0 0.55rem; color: var(--muted); }
 .backdrop-for b { color: var(--text); font-weight: 600; }
@@ -2944,6 +2968,7 @@ button.page-over:hover { background: rgba(12, 20, 38, 0.85); }
 .backdrop-set button:hover { background: rgba(var(--fg-rgb), 0.1); color: var(--text); }
 .backdrop-show { display: flex; align-items: center; gap: 0.5rem; min-height: 2rem; margin-top: 0.5rem; padding-top: 0.45rem; border-top: 1px solid var(--line); cursor: pointer; }
 .backdrop-show input { width: 1.05rem; height: 1.05rem; margin: 0; accent-color: var(--gold); }
+.backdrop-button.book-backdrop { padding: 0; }
 :root[data-phone] .book-backdrop { width: 2.6rem; min-height: 2.35rem; }
 
 /* Looking into a house (viewer/floorPicker.ts). */
