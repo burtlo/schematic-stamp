@@ -1758,6 +1758,25 @@ test("a link pasted into an open tab opens that stamp", async ({ page }) => {
   expect(errors.filter((e) => !missingCircuit.test(e))).toEqual([]);
 });
 
+test("scroll bars are the same slim ones on the left, on the right and in the gallery", async ({ page }) => {
+  await openLoaded(page, `/#/redstone/${withSettings.id}`);
+  await page.locator("#hud-size").fill("4");
+  const bar = (list: string) => page.locator(list).evaluate((el) => {
+    const thumb = getComputedStyle(el, "::-webkit-scrollbar-thumb");
+    return { width: (el as HTMLElement).offsetWidth - el.clientWidth - 2 * el.clientLeft, color: thumb.backgroundColor, round: thumb.borderRadius };
+  });
+  const right = await bar("#hud-visible-list");
+  expect(right.width).toBeGreaterThan(5);
+  expect(right.width).toBeLessThan(12);
+  expect(await bar(".hud-library-scroll")).toEqual(right);
+  await page.locator("#hud-home").click();
+  await page.locator("#hud-search").fill("stairs");
+  await page.locator("#hud-block-filter [data-all-ideas]").click({ timeout: 20_000 });
+  expect(await bar("#hud-block-filter .block-ideas")).toEqual(right);
+  await page.locator("#hud-book-open").click();
+  for (const list of [".book-pages", ".book-facing", ".book-filters .block-ideas"]) expect(await bar(list), list).toEqual(right);
+});
+
 test("block search: suggestions under the search box filter by block; chips come off", async ({ page }) => {
   test.skip(!fs.existsSync(path.join(web, "public/blocks.json")), "No blocks.json: run npm run generate-guides");
   const errors = watchErrors(page);
