@@ -94,6 +94,10 @@ const FLAT_ROOF = 16;
 /** A windmill's sails are at least this many blocks, this wide and high. */
 const SAIL_CELLS = 8;
 const SAIL_SPAN = 5;
+/** Fewer trapdoors than this are shutters. */
+const SAIL_TRAPDOORS = 12;
+/** Trapdoors can hang on both sides of a frame. */
+const SAIL_THICK = 3;
 /** This much of them lies on their four arms, and each arm has at least this much. */
 const ON_ARMS = 0.85;
 const EACH_ARM = 0.12;
@@ -198,12 +202,12 @@ function onFourArms(points: number[][]): boolean {
   );
 }
 
-/** Whether these blocks are a windmill's sails: most of them in an upright sheet one or two deep, on four arms. */
-export function isSails(cells: number[], width: number, layer: number): boolean {
+/** Whether these blocks are a windmill's sails: most of them in an upright sheet this thick, on four arms. */
+export function isSails(cells: number[], width: number, layer: number, thick = 2): boolean {
   const at = cells.map((cell) => [cell % width, Math.floor(cell / layer), Math.floor((cell % layer) / width)]);
   return [0, 2].some((deep) => {
     const starts = new Set(at.map((point) => point[deep]));
-    const sheets = [...starts].map((start) => at.filter((point) => point[deep] === start || point[deep] === start + 1));
+    const sheets = [...starts].map((start) => at.filter((point) => point[deep] >= start && point[deep] < start + thick));
     const most = sheets.reduce((best, sheet) => (sheet.length > best.length ? sheet : best), []);
     return most.length >= Math.max(SAIL_CELLS, cells.length * IN_SHEET) && onFourArms(most.map((point) => [point[2 - deep], point[1]]));
   });
@@ -314,6 +318,7 @@ export function buildParts(volume: SchematicVolume, sources: SwapSource[], catal
   /** Stairs and slabs mixed into the roof, of a material that is mostly used elsewhere. */
   const onRoof = (source: SwapSource) =>
     roof && /^(stairs|slab)$/.test(shapeOf(catalog.blocks.get(source.id)?.family)) && (tops.get(source)?.length ?? 0) / source.cells.length >= Math.max(0.5, roof.top / roof.cells / 2);
+  const isTrapdoorSail = (id: string, cells: number[]) => cells.length >= SAIL_TRAPDOORS && shapeOf(catalog.blocks.get(id)?.family) === "trapdoor" && isSails(cells, volume.width, layer, SAIL_THICK);
   return [
     ...body.map(({ source, material: id }) => {
       const material = materials.get(id)!;
@@ -324,7 +329,7 @@ export function buildParts(volume: SchematicVolume, sources: SwapSource[], catal
     }),
     ...sometimes.filter(({ id }) => main.some((other) => placed.get(other) === "wall" && (alike(other.id, id) || sameHue(other.id, id)))).map(({ id }) => ({ id, part: "wall" as const, turn: 0 })),
     ...sands.filter(isWallSand).map(({ id }) => ({ id, part: "wall" as const, turn: 0 })),
-    ...trim.map(({ id }) => ({ id, part: "trim" as const, turn: 0 })),
+    ...trim.map(({ id, cells }) => ({ id, part: isTrapdoorSail(id, cells) ? "sail" as const : "trim" as const, turn: 0 })),
   ];
 }
 
@@ -360,13 +365,16 @@ export function buildPalettes(catalog: SwapCatalog, placed: PlacedSource[]): Bui
     const main = [at.wall, at.roof, at.post, at.base, at.trim];
     const accents = blocks.filter((block) => !main.includes(block));
     const likeWall = standIns(at.wall);
-    // Sails are canvas.
-    const sail = blocks.filter((block) => block !== at.roof).sort((a, b) => lightness(b) - lightness(a))[0];
-    const likeSail = standIns(sail);
+    // Sails are canvas: the lightest first, and never metal. They stay as built rather than look like the roof.
+    const sails = blocks
+      .filter((block) => block !== at.roof)
+      .sort((a, b) => lightness(b) - lightness(a))
+      .flatMap((block) => [block, ...standIns(block).filter((other) => other !== at.roof && other !== "iron_block" && !other.includes("copper"))]);
     const swaps: SwapChoice = {};
     for (const source of placed) {
-      const own = source.part === "sail" ? sail : source.part === "ridge" ? ridge : source.part === "accent" ? accents[source.turn % accents.length] ?? at.trim : at[source.part];
-      for (const block of [own, ...(source.part === "sail" ? likeSail : source.part === "wall" && !isBeam(source) ? likeWall : []), at.trim, at.roof, at.wall, at.base, ...blocks]) {
+      const own = source.part === "ridge" || source.part === "sail" ? ridge : source.part === "accent" ? accents[source.turn % accents.length] ?? at.trim : at[source.part];
+      const choices = source.part === "sail" ? sails : [own, ...(source.part === "wall" && !isBeam(source) ? likeWall : []), at.trim, at.roof, at.wall, at.base, ...blocks];
+      for (const block of choices) {
         const to = fitted(catalog, `minecraft:${block}`, source.id, fits.get(source.id)!);
         if (!to) continue;
         if (to !== source.id) swaps[source.id] = { to };
