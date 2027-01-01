@@ -2555,6 +2555,61 @@ test("book: a card has its star in the top right corner and its number of palett
   expect(Math.max(...off)).toBeLessThan(0.6);
 });
 
+test("the gallery is the Stamps panel pulled out: what both have stays in its place, and the handle opens it", async ({ page }) => {
+  const errors = watchErrors(page);
+  await openLoaded(page, `/#/redstone/${andGate.id}`);
+  const corner = async (selector: string) => {
+    const box = (await page.locator(selector).first().boundingBox())!;
+    return [box.x, box.y];
+  };
+  const same = [
+    ["#hud-home", ".book-home"],
+    [".hud-library", ".book-drawer"],
+    ['.hud-corner [data-extra="theme"]', '.book-foot [data-extra="theme"]'],
+    ['.hud-library-foot [data-size-step="-1"]', '.book-foot [data-book-size="-1"]'],
+  ];
+  const before = [];
+  for (const [viewer] of same) before.push(await corner(viewer));
+  const grip = (await page.locator("#hud-pull").boundingBox())!;
+  await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(grip.x + grip.width / 2 + 80, grip.y + grip.height / 2, { steps: 6 });
+  await page.mouse.up();
+  const book = page.locator(".book-view");
+  await expect(book).toHaveCount(1);
+  const still = () => expect.poll(() => page.evaluate(() => document.querySelector(".book-drawer, .hud-library")!.getAnimations().length + document.querySelector("#hud-materials")!.getAnimations().length)).toBe(0);
+  await still();
+  for (const [i, [, gallery]] of same.entries()) for (const axis of [0, 1]) expect(Math.abs((await corner(gallery))[axis] - before[i][axis]), gallery).toBeLessThan(1);
+
+  // The app's buttons work here too, and Escape closes what they open before it closes the gallery.
+  await page.locator('.book-foot [data-extra="about"]').click();
+  await expect(page.locator(".dialog-overlay:not([hidden])")).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".dialog-overlay:not([hidden])")).toHaveCount(0);
+  await expect(book).toHaveCount(1);
+
+  // The book leads to all stamps, as it does in the viewer.
+  await page.locator(".book-home").click();
+  await expect(page.locator(".book-place")).toHaveValue("");
+  await expect(page.locator(".book-home")).toBeDisabled();
+  await page.locator(".book-close").click();
+  await expect(book).toHaveCount(0);
+  await still();
+  await expect(page.locator(".hud-corner")).toHaveCount(1);
+  await expect(page.locator(".hud-col-left > .hud-corner")).toBeVisible();
+
+  // Turned around on the way, it ends where it was asked to, with nothing left behind.
+  await page.keyboard.press("o");
+  await page.keyboard.press("o");
+  await page.keyboard.press("o");
+  await expect(book).toHaveCount(1);
+  await page.keyboard.press("o");
+  await expect(book).toHaveCount(0);
+  await expect(page.locator("#hud-materials")).toHaveCSS("transform", "none");
+  await expect(page.locator(".hud-corner")).toHaveCount(1);
+  expect(errors).toEqual([]);
+});
+
 test("book page: palettes keep the picture's angle and mark new blocks; similar builds come and go in place", async ({ page }) => {
   const errors = watchErrors(page);
   const byShape = new Map<string, Stamp[]>();
