@@ -10,6 +10,8 @@ const FADE_MS = 320;
 const LONGEST_MS = 6000;
 /** A picture on its tile that is not there this soon stays where it is. */
 const PICTURE_MS = 250;
+/** By now the picture is all but on its tile. */
+const NEARLY_MS = 230;
 
 /** A square on the screen, by its middle. */
 export type Spot = { x: number; y: number; size: number };
@@ -117,10 +119,21 @@ export function returnTo(id: string, img: HTMLImageElement | null | undefined): 
     const to = spotOf(rect);
     const node = launch(img.currentSrc, start.size, false);
     img.classList.add("in-flight");
+    // It lands on a single card, and the others of its stack come out from under that.
+    const cards = img.closest<HTMLElement>(".cards.stacked");
+    cards?.classList.add("squared");
+    setTimeout(() => cards?.classList.remove("squared"), NEARLY_MS);
     const fly = node.animate([{ transform: placeAt(start, start.size) }, { transform: placeAt(to, start.size) }], { duration: FLY_MS, easing: EASE, fill: "forwards" });
     void settled(fly).then(() => {
       img.classList.remove("in-flight");
       void settled(node.animate([{ opacity: 0 }], { duration: 120, fill: "forwards" })).then(() => node.remove());
     });
   });
+}
+
+/** A ring that closes on a tile, to lead the eye to it. */
+export function pointOut(tile: HTMLElement | null | undefined, delay = 0): void {
+  if (!tile || reducedMotion()) return;
+  const ring = (size: number, opacity: number) => ({ outline: `3px solid rgba(var(--accent-rgb), ${opacity})`, outlineOffset: `${size}px` });
+  tile.animate([ring(26, 0), { ...ring(14, 1), offset: 0.4 }, { ...ring(3, 1), offset: 0.8 }, ring(3, 0)], { duration: 650, delay, easing: "ease-out" });
 }

@@ -46,7 +46,7 @@ import { mountSwapPicker, rowSources, type SwapInfo } from "./swapPicker";
 import { blockToolsHtml, mountBlockFilter } from "./blockTools";
 import { mountDesignPanel, type DesignInfo } from "./designPanel";
 import { mountBuildPalettes } from "./buildPalettes";
-import { arriving, takeOff } from "../viewer/flight";
+import { arriving, takeOff, pointOut } from "../viewer/flight";
 import { SHOW_VIEW, type Gallery } from "../viewer/phoneLayout";
 import { shadeEdges } from "../viewer/edgeShade";
 import { mountPictureOutlines, outlineOf } from "./pictureOutline";
@@ -2292,7 +2292,13 @@ export function mountStampHud(
       }),
       go: () => void sharePack(),
     },
-    onClose: () => panelPhotos?.check(),
+    onClose() {
+      panelPhotos?.check();
+      if (document.documentElement.hasAttribute("data-phone")) return;
+      const tile = root.querySelector<HTMLElement>("#hud-library-grid .hud-thumb.selected");
+      tile?.scrollIntoView({ block: "nearest" });
+      pointOut(tile?.querySelector<HTMLElement>(".card") ?? tile, 300);
+    },
     isStarred: (id) => state.favorites.includes(id),
     toggleStar: (id) => setKept("favorites", id, !state.favorites.includes(id)),
     collectionsOf: (id) => collectionsHolding(collections, id).map((item) => item.name),
