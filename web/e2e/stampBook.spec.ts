@@ -821,6 +821,43 @@ test("swap mode: swap a block from either list, carry it to the next stamp, save
   expect(errors).toEqual([]);
 });
 
+test("edits are still there when the page is loaded again, until undone or saved", async ({ page }) => {
+  const errors = watchErrors(page);
+  await openLoaded(page, `/#/redstone/${andGate.id}`);
+  const probe = () => page.evaluate(() => (window as unknown as { __stampDebug: { snapshot(): { changed: number; textures: object } } }).__stampDebug.snapshot());
+  const kept = () => page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith("stamp-book:edits:")));
+  const changes = page.locator(".save-changes");
+  const design = async () => {
+    await page.locator('[data-list="design"]').click();
+    await page.locator('[aria-label="Materials"] [data-palette]').first().click();
+    await expect(changes).toContainText("textured");
+  };
+  await design();
+  await expect.poll(async () => (await probe()).changed).toBeGreaterThan(0);
+  const before = await probe();
+  await reload(page);
+  await expect(changes).toContainText("textured", { timeout: 20_000 });
+  expect(await probe()).toMatchObject({ changed: before.changed, textures: before.textures });
+
+  await page.locator("#hud-save-undo").click();
+  await expect(changes).toHaveText("As built");
+  expect(await kept()).toEqual([]);
+  await reload(page);
+  await expect.poll(async () => (await snapshot(page).catch(() => null))?.viewingId, { timeout: 20_000 }).toBe(andGate.id);
+  await expect(changes).toHaveText("As built");
+
+  // Once saved as a stamp of its own, the one it came from is as built. Answered here, so the library is left alone.
+  const other = redstone.find((s) => s.id !== andGate.id)!;
+  await page.route("**/import/swap", (route) => route.fulfill({ json: { added: 1, skipped: 0, category: "redstone", id: other.id } }));
+  await design();
+  expect(await kept()).toHaveLength(1);
+  await page.locator("#hud-save-new").click();
+  await page.locator(".save-form button[type=submit]").click();
+  await expect.poll(async () => (await snapshot(page).catch(() => null))?.viewingId, { timeout: 20_000 }).toBe(other.id);
+  expect(await kept()).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
 test("block filter: narrows both block lists as you type, says when nothing matches, and starts over with the next stamp", async ({ page }) => {
   const errors = watchErrors(page);
   const tall = redstone.find((s) => s.id === "redstone-brewing-tower")!;
@@ -2862,6 +2899,55 @@ test("a background color set for a place or a tag is behind its pictures everywh
   await page.keyboard.press("Escape");
   await expect(picker).toBeHidden();
   await expect(page.locator(".book-view")).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("on a phone choosing a block has the panel to itself, from wherever it was scrolled, and fits above the keyboard", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.setViewportSize({ width: 402, height: 760 });
+  // An iPhone's keyboard covers the page and only tells the visual viewport.
+  await page.addInitScript(() => {
+    const seen = Object.assign(new EventTarget(), { height: 760, offsetTop: 0, scale: 1 });
+    Object.defineProperty(window, "visualViewport", { value: seen });
+    Object.assign(window, { keyboard: (height: number, offsetTop = 0) => seen.dispatchEvent(Object.assign(seen, { height: 760 - height, offsetTop }) && new Event("resize")) });
+  });
+  const keyboard = (height: number, top = 0) => page.evaluate(([h, t]) => (window as unknown as { keyboard(h: number, t: number): void }).keyboard(h, t), [height, top]);
+  await page.goto(`/#/redstone/${andGate.id}`);
+  await expect.poll(async () => (await snapshot(page).catch(() => null))?.viewingId, { timeout: 20_000 }).toBe(andGate.id);
+  await page.locator('[data-pane-tab="build"]').click();
+  await page.locator('[data-list="design"]').click();
+  const panel = page.locator("#hud-root");
+  const top = () => panel.evaluate((el) => el.scrollTop);
+  const inPanel = async (selector: string) => {
+    const [box, own] = [(await page.locator(selector).first().boundingBox())!, (await panel.boundingBox())!];
+    return box.y >= own.y - 1 && box.y + box.height <= own.y + own.height + 1;
+  };
+  await expect(page.locator("#hud-mix")).toBeVisible();
+  await panel.evaluate((el) => el.scrollTo(0, 150));
+  const before = await top();
+  expect(before).toBeGreaterThan(50);
+
+  await page.locator("[data-design-swap]").first().evaluate((el) => (el as HTMLElement).click());
+  await expect(page.locator(".swap-search")).toBeVisible();
+  await expect(page.locator("#hud-mix")).toBeHidden();
+  expect(await top()).toBe(0);
+  // No keyboard until the box is tapped.
+  await expect(page.locator(".swap-search")).not.toBeFocused();
+  for (const part of [".swap-back", ".swap-search", ".swap-tile"]) await expect.poll(() => inPanel(part)).toBe(true);
+
+  await page.locator(".swap-search").click();
+  await keyboard(390, 40);
+  await expect.poll(() => panel.boundingBox()).toMatchObject({ y: 40, height: 370 });
+  await expect(page.locator(".hud-corner")).toBeHidden();
+  await page.locator(".swap-search").fill("cy con");
+  for (const part of [".swap-back", ".swap-search", ".swap-tile"]) await expect.poll(() => inPanel(part)).toBe(true);
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".swap-search")).not.toBeFocused();
+  await keyboard(0);
+  await expect(page.locator("html")).not.toHaveAttribute("data-typing", "");
+  await page.locator(".swap-back").click();
+  await expect(page.locator("#hud-mix")).toBeVisible();
+  await expect.poll(top).toBe(before);
   expect(errors).toEqual([]);
 });
 
