@@ -14,7 +14,8 @@ export type FurnishInfo = {
   tiles: FurnishTile[];
   /** The stamp in hand. */
   hand: string | null;
-  placed: { name: string; chosen: boolean; index: number }[];
+  /** `warning` says what is awkward about where it stands, "" for nothing. */
+  placed: { name: string; chosen: boolean; warning: string; index: number }[];
   /** How many pieces Undo all took away. */
   cleared: number;
 };
@@ -70,7 +71,7 @@ export function mountFurnishPanel(root: HTMLElement, actions: FurnishActions): (
     root.querySelector<HTMLElement>(".furnish-for")!.hidden = !offered || !rooms.length;
     placed.hidden = !info.placed.length;
     placed.querySelector("ul")!.innerHTML = info.placed
-      .map(({ name, chosen, index }) => `<li class="${chosen ? "chosen" : ""}"><button type="button" class="furnish-name" data-choose="${index}" aria-pressed="${chosen}">${esc(name)}</button></li>`)
+      .map(({ name, chosen, warning, index }) => `<li class="${chosen ? "chosen" : ""}"><button type="button" class="furnish-name" data-choose="${index}" aria-pressed="${chosen}">${esc(name)}${warning ? `<small>${esc(warning)}</small>` : ""}</button></li>`)
       .join("");
     back.hidden = !info.cleared;
     back.textContent = `Put back ${info.cleared} ${info.cleared === 1 ? "piece" : "pieces"} of furniture`;

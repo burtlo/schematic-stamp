@@ -6,7 +6,8 @@ import type { SchematicVolume } from "./schem/parseSchem";
 import { turnedPlace } from "./schem/turnState";
 import { loadModels } from "./viewer/blockModels";
 import type { FloorPlan } from "./viewer/floors";
-import { bestSpot, columnsOf, coveredItems, fitsSomewhere, fitter, furnish, furnishedPlan, liftPiece, pieceItems, readFurniture, turnPiece, writeFurniture, type Piece, type Placed, type Spot } from "./viewer/furniture";
+import { bestSpot, columnsOf, coveredItems, fitsSomewhere, fitter, furnish, furnishedPlan, liftPiece, pieceItems, readFurniture, turnPiece, worstOf, writeFurniture, type Piece, type Placed, type Spot } from "./viewer/furniture";
+import { roomRules } from "./viewer/placement";
 import { loadVolume } from "./viewer/schematicMesh";
 import type { RoomFacts } from "./viewer/rooms";
 
@@ -85,7 +86,8 @@ export function createFurnishing({ stamps, scene, assets, isPlain, show, panel, 
     return found;
   }
 
-  const listOf = (key: string) => furniture.get(key) ?? [];
+  const NONE: Placed[] = [];
+  const listOf = (key: string) => furniture.get(key) ?? NONE;
   const known = (list: Placed[]) => list.flatMap((at) => {
     const piece = pieces.get(at.stamp);
     return piece ? [{ at, piece: turnPiece(piece, at.turn) }] : [];
@@ -97,13 +99,47 @@ export function createFurnishing({ stamps, scene, assets, isPlain, show, panel, 
     else furniture.delete(key);
     writeFurniture(furniture);
     stale = true;
+    troubled = null;
   }
 
-  /** What a piece has to fit in with: all but the one in hand. */
-  function setting(here: FurnishScene, room = here.selected) {
-    const others = known(listOf(here.key));
+  /** What a piece has to fit in with: all but the one in hand, or but `without`. */
+  function setting(here: FurnishScene, room = here.selected, without: Placed | null = null) {
+    const others = known(listOf(here.key).filter((at) => at !== without));
     const { width } = here.bare;
-    return { plan: furnishedPlan(here.plan, others, width), volume: furnish(here.bare, others), room: here.rooms[room], isFull: isPlain };
+    return { plan: furnishedPlan(here.plan, others, width), volume: furnish(here.bare, others), room: here.rooms[room], isFull: isPlain, others };
+  }
+
+  /** The room last aimed in, as the pointer stays in one for a while. */
+  let aimed: { bare: SchematicVolume; plan: FloorPlan; list: Placed[]; room: RoomFacts; fit: ReturnType<typeof fitter>; rules: ReturnType<typeof roomRules> } | null = null;
+  function tries(here: FurnishScene, room: number) {
+    const list = listOf(here.key);
+    const facts = here.rooms[room];
+    if (!aimed || aimed.bare !== here.bare || aimed.plan !== here.plan || aimed.room !== facts || aimed.list !== list) {
+      const all = setting(here, room);
+      aimed = { bare: here.bare, plan: here.plan, list, room: facts, fit: fitter(all), rules: roomRules(all, all.others) };
+    }
+    return aimed;
+  }
+
+  /** What is awkward about each piece on the floor where it stands now. */
+  let troubled: { bare: SchematicVolume; plan: FloorPlan; known: number; of: Map<Placed, string> } | null = null;
+  function troubles(here: FurnishScene): Map<Placed, string> {
+    const list = onFloor(here);
+    const read = known(list).length;
+    if (troubled?.bare === here.bare && troubled.plan === here.plan && troubled.known === read) return troubled.of;
+    const of = new Map<Placed, string>();
+    for (const at of list) {
+      const piece = pieces.get(at.stamp);
+      const own = new Set(columns(here, at));
+      const room = here.rooms.findIndex(({ cells }) => cells.some((cell) => own.has(cell)));
+      if (!piece || room < 0) continue;
+      const turned = turnPiece(piece, at.turn);
+      const all = setting(here, room, at);
+      const said = worstOf(fitter(all)(turned, at.x, at.z).warning, roomRules(all, all.others)(turned, at.x, at.y, at.z));
+      if (said) of.set(at, said);
+    }
+    troubled = { bare: here.bare, plan: here.plan, known: read, of };
+    return of;
   }
 
   const roomAt = (here: FurnishScene, place: number) => here.rooms.findIndex(({ cells }) => cells.includes(place));
@@ -147,11 +183,22 @@ export function createFurnishing({ stamps, scene, assets, isPlain, show, panel, 
       const mesh = ghost(piece, stamp, spot.turn);
       if (mesh) shown = { mesh, x: spot.x, y: spot.y, z: spot.z };
     } else if (!hand) {
+      for (const at of troubles(here).keys()) if (at !== chosen && at !== pointed) marks.push({ columns: columns(here, at), kind: "careful" });
       if (pointed && pointed !== chosen) marks.push({ columns: columns(here, pointed), kind: "pointed" });
       if (chosen) marks.push({ columns: columns(here, chosen), kind: "chosen" });
     }
     show(marks, shown);
-    tip(!hand ? (chosen ? nameOf(chosen.stamp) : "") : hand.spot?.problem || hand.spot?.warning || (hand.spot ? "Click to put it here. R turns it, Esc puts it away." : `Point at the plan to place ${nameOf(hand.stamp)}.`), !hand && chosen !== null);
+    tip(words(here), !hand && chosen !== null);
+  }
+
+  function words(here: FurnishScene): string {
+    if (!hand) {
+      const said = chosen && troubles(here).get(chosen);
+      return chosen ? nameOf(chosen.stamp) + (said ? `: ${said.charAt(0).toLowerCase()}${said.slice(1)}` : "") : "";
+    }
+    if (!hand.spot) return `Point at the plan to place ${nameOf(hand.stamp)}.`;
+    if (hand.spot.problem) return hand.spot.problem;
+    return hand.spot.warning ? `${hand.spot.warning}. Click to put it here anyway.` : "Click to put it here. R turns it, Esc puts it away.";
   }
 
   function paint(): void {
@@ -186,7 +233,7 @@ export function createFurnishing({ stamps, scene, assets, isPlain, show, panel, 
         return { id: stamp.id, name: stamp.name, thumb: stamp.thumb ?? stamp.previews[0] ?? "", size: piece ? `${piece.width} × ${piece.length}` : "", group: groupOf(stamp), fits: fits.get(stamp.id) ?? true };
       }),
       hand: hand?.stamp ?? null,
-      placed: placed.map((at) => ({ name: nameOf(at.stamp), chosen: at === chosen, index: listOf(here.key).indexOf(at) })),
+      placed: placed.map((at) => ({ name: nameOf(at.stamp), chosen: at === chosen, warning: troubles(here).get(at) ?? "", index: listOf(here.key).indexOf(at) })),
       cleared: cleared.get(here.key)?.length ?? 0,
     });
   }
@@ -201,7 +248,8 @@ export function createFurnishing({ stamps, scene, assets, isPlain, show, panel, 
     if (place === null || !here.rooms[room]) hand.spot = null;
     else {
       const turns = hand.byHand || !hand.piece.backed ? [hand.turn] : ALL_TURNS;
-      hand.spot = bestSpot(fitter(setting(here, room)), hand.piece, place, turns, hand.turn, here.plan.room, here.bare.width);
+      const { fit, rules } = tries(here, room);
+      hand.spot = bestSpot(fit, hand.piece, place, turns, hand.turn, here.plan.room, here.bare.width, rules);
       hand.turn = hand.spot.turn;
     }
     draw();
@@ -279,17 +327,17 @@ export function createFurnishing({ stamps, scene, assets, isPlain, show, panel, 
     if (!chosen || !piece) return false;
     const at = chosen;
     const rest = listOf(here.key).filter((each) => each !== at);
-    const others = known(rest);
     const { width } = here.bare;
     const now = turnPiece(piece, at.turn);
     const middle = (at.z + Math.floor(now.length / 2)) * width + at.x + Math.floor(now.width / 2);
     const own = new Set(columns(here, at));
-    const room = here.rooms.find(({ cells }) => cells.some((cell) => own.has(cell)));
-    if (!room) return false;
-    const fit = fitter({ plan: furnishedPlan(here.plan, others, width), volume: furnish(here.bare, others), room, isFull: isPlain });
+    const room = here.rooms.findIndex(({ cells }) => cells.some((cell) => own.has(cell)));
+    if (room < 0) return false;
+    const all = setting(here, room, at);
+    const [fit, rules] = [fitter(all), roomRules(all, all.others)];
     for (const by of [1, 2, 3]) {
       const next = (at.turn + by) & 3;
-      const spot = bestSpot(fit, piece, middle, [next], next, here.plan.room, width);
+      const spot = bestSpot(fit, piece, middle, [next], next, here.plan.room, width, rules);
       if (spot.problem) continue;
       chosen = { stamp: at.stamp, x: spot.x, y: spot.y, z: spot.z, turn: next };
       change(here.key, [...rest, chosen]);

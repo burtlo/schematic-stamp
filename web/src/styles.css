@@ -3010,6 +3010,7 @@ button.page-over:hover { background: rgba(12, 20, 38, 0.85); }
 .furnish-placed li.chosen { border-color: var(--gold); background: rgba(var(--accent-rgb), 0.18); }
 .furnish-placed button { border: 0; background: none; color: var(--text); font: inherit; font-size: 0.9rem; cursor: pointer; }
 .furnish-name { width: 100%; padding: 0.4rem 0.55rem; text-align: left; }
+.furnish-name small { display: block; margin-top: 0.1rem; color: var(--gold); font-size: 0.78rem; line-height: 1.3; }
 .furnish-back { margin-bottom: 0.8rem; }
 #furnish-tip { position: absolute; left: 50%; top: 4.2rem; z-index: 5; display: flex; align-items: center; gap: 0.35rem; width: max-content; max-width: min(34rem, 92vw); padding: 0.4rem 0.6rem; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--text); font-size: 0.9rem; text-align: center; transform: translateX(-50%); pointer-events: none; }
 #furnish-tip span { padding: 0.1rem 0.4rem; }

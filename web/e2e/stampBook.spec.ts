@@ -3429,5 +3429,19 @@ test("puts furniture in a room on the plan, turns, keeps, saves and removes it",
   await page.keyboard.press("Delete");
   await expect(placed).toHaveCount(0);
   expect(await kept()).toEqual([]);
+
+  // In front of a door it can still go, with the reason beside it from then on.
+  await tile.click();
+  let spoils = false;
+  for (let i = 0; i < 400 && !spoils; i++) {
+    await page.mouse.move(box.x + box.width * (0.25 + 0.025 * (i % 20)), box.y + box.height * (0.16 + 0.034 * Math.floor(i / 20)));
+    await page.waitForTimeout(25);
+    spoils = /Click to put it here anyway/.test(await tip.innerText());
+  }
+  expect(spoils).toBe(true);
+  const reason = (await tip.locator("span").innerText()).replace(/\. Click.*/, "");
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect(placed.locator("small")).toHaveText(reason);
   expect(errors.filter((text) => !text.startsWith("Failed to load resource"))).toEqual([]);
 });
