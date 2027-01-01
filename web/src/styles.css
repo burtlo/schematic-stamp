@@ -2994,8 +2994,14 @@ button.page-over:hover { background: rgba(12, 20, 38, 0.85); }
 /* The Furnish tab: tiles to drag onto the plan. */
 .furnish-for { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; margin-bottom: 0.8rem; }
 .furnish-for[hidden], .furnish-placed[hidden], .furnish-back[hidden], .furnish-more[hidden], .furnish-none[hidden] { display: none; }
-.furnish-for label { display: grid; gap: 0.2rem; min-width: 0; color: var(--muted); font-size: 0.8rem; }
-.furnish-for select { min-width: 0; padding: 0.4rem 0.5rem; border: 1px solid rgba(var(--fg-rgb), 0.2); border-radius: 6px; background: var(--input-bg); color: var(--text); font: inherit; font-size: 0.9rem; }
+.furnish-for label, .furnish-idea label { display: grid; gap: 0.2rem; min-width: 0; color: var(--muted); font-size: 0.8rem; }
+.furnish-for select, .furnish-idea select { min-width: 0; padding: 0.4rem 0.5rem; border: 1px solid rgba(var(--fg-rgb), 0.2); border-radius: 6px; background: var(--input-bg); color: var(--text); font: inherit; font-size: 0.9rem; }
+.furnish-idea { display: grid; grid-template-columns: 1fr auto auto; align-items: end; gap: 0.4rem; margin-bottom: 0.8rem; }
+.furnish-idea[hidden], .furnish-idea p:empty { display: none; }
+.furnish-idea p { grid-column: 1 / -1; margin: 0; }
+.furnish-idea button { padding: 0.4rem 0.7rem; border: 1px solid rgba(var(--fg-rgb), 0.25); border-radius: 6px; background: var(--input-bg); color: var(--text); font: inherit; font-size: 0.9rem; cursor: pointer; }
+.furnish-idea button:hover:not(:disabled) { border-color: var(--gold); color: var(--gold); }
+.furnish-idea button:disabled { opacity: 0.45; cursor: default; }
 .furnish-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(6.2rem, 1fr)); gap: 0.45rem; margin-bottom: 0.9rem; }
 .furnish-grid button { display: grid; justify-items: center; align-content: start; gap: 0.15rem; min-width: 0; padding: 0.35rem; border: 1px solid transparent; border-radius: 8px; background: rgba(var(--fg-rgb), 0.05); color: var(--text); font: inherit; cursor: grab; user-select: none; }
 .furnish-grid button:hover:not(:disabled) { background: rgba(var(--fg-rgb), 0.12); }

@@ -1459,7 +1459,7 @@ async function main(): Promise<void> {
     { onSave: saveShown, onUndo: undoChanges },
     listPictures.html,
     { pick: pickRoom, point: (room) => inside.pointRoom(room), name: giveRoomName },
-    { room: pickRoom, kind: put.ask, take: (id) => void put.take(id), drag: dragTile, choose: put.chooseNumber, putBack: put.putBack },
+    { room: pickRoom, kind: put.ask, take: (id) => void put.take(id), drag: dragTile, choose: put.chooseNumber, putBack: put.putBack, furnishAs: put.furnishAs, shuffle: put.shuffle, earlier: put.earlier },
   );
   hud.mountBackForward(cameraRoot);
   const startButton = document.createElement("button");

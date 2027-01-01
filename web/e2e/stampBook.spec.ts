@@ -3445,3 +3445,62 @@ test("puts furniture in a room on the plan, turns, keeps, saves and removes it",
   await expect(placed.locator("small")).toHaveText(reason);
   expect(errors.filter((text) => !text.startsWith("Failed to load resource"))).toEqual([]);
 });
+
+test("furnishes a room as an idea, another way, back and out again, and leaves one's own pieces", async ({ page }) => {
+  test.slow();
+  const houses = catalog.stamps.filter((s) => s.category === "medieval_houses");
+  const house = houses.find((s) => s.id === "medieval-houses-0969-x-2150-z-2377") ?? houses[0];
+  test.skip(!house, "No houses in this library");
+  const errors = watchErrors(page);
+  const made = (id: string, name: string, tags: string[]) => ({ id: `e2e-${id}`, category: "medieval_houses", name, tags: ["interior piece", "furniture", ...tags] });
+  const pieces = [made("one", "Test Shelf", ["bookshelf"]), made("two", "Test Case", ["bookcase"]), made("lamp", "Test Lamp", ["lamp"]), made("nook", "Test Nook", ["reading"])];
+  const others = (catalog.stamps as Stamp[]).map((s) => ({ ...s, tags: s.tags?.filter((tag) => !/^interior (piece|set)$/.test(tag)) }));
+  await page.route("**/catalog.json", (route) => route.fulfill({ json: { ...catalog, stamps: [...others, ...pieces] } }));
+  await page.route("**/library/medieval_houses/e2e-*/**", (route) =>
+    route.request().url().includes("schematic.schem") ? route.fulfill({ body: barrelSchem() }) : route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg"/>' }),
+  );
+  await page.goto(`/#/${house!.category}/${house!.id}`);
+  await expect(page.locator("#floor-picker .floor-enter")).toBeVisible({ timeout: 30_000 });
+  await page.keyboard.press("u");
+  await page.keyboard.press("y");
+  await page.locator('[data-list="furnish"]').click();
+  const idea = page.getByLabel("Room idea");
+  await expect(idea.locator("option")).toHaveText(["Choose one", "Library"], { timeout: 20_000 });
+  const [shuffle, back] = [page.getByRole("button", { name: "Shuffle" }), page.getByRole("button", { name: "Back", exact: true })];
+  await expect(shuffle).toBeDisabled();
+  await expect(back).toBeDisabled();
+  type Kept = { stamp: string; x: number; z: number; turn: number; idea?: string };
+  const kept = () => page.evaluate(() => Object.values(JSON.parse(localStorage.getItem("stamp-book:furniture") ?? "{}")).flat() as Kept[]);
+
+  await idea.selectOption("library");
+  const placed = page.locator(".furnish-placed li");
+  await expect(placed.filter({ hasText: /Test (Shelf|Case)/ })).toHaveCount(2);
+  await expect(placed.filter({ hasText: "Test Nook" })).toHaveCount(1);
+  await expect(placed.locator("small")).toHaveCount(0);
+  await expect(idea).toHaveValue("library");
+  const first = await kept();
+  expect(first.every((at) => at.idea === "library")).toBe(true);
+
+  await shuffle.click();
+  await expect.poll(kept).not.toEqual(first);
+  await back.click();
+  await expect.poll(kept).toEqual(first);
+  // Once more is the room as it was found.
+  await back.click();
+  await expect.poll(kept).toEqual([]);
+  await expect(back).toBeDisabled();
+  await idea.selectOption("library");
+  await expect(placed.filter({ hasText: "Test Nook" })).toHaveCount(1);
+
+  // One turned by hand is one's own.
+  await placed.filter({ hasText: "Test Nook" }).locator("button").click();
+  await page.locator("#furnish-tip [data-do=turn]").click();
+  await expect.poll(async () => (await kept()).filter((at) => !at.idea).length).toBe(1);
+  const mine = (await kept()).find((at) => !at.idea);
+  await shuffle.click();
+  await expect.poll(async () => (await kept()).filter((at) => at.stamp === "e2e-nook")).toEqual([mine]);
+  await idea.selectOption("");
+  await expect.poll(kept).toEqual([mine]);
+  await expect(placed).toHaveText(["Test Nook"]);
+  expect(errors).toEqual([]);
+});

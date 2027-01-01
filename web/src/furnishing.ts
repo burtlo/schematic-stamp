@@ -8,6 +8,7 @@ import { loadModels } from "./viewer/blockModels";
 import type { FloorPlan } from "./viewer/floors";
 import { bestSpot, columnsOf, coveredItems, fitsSomewhere, fitter, furnish, furnishedPlan, liftPiece, pieceItems, readFurniture, turnPiece, worstOf, writeFurniture, type Piece, type Placed, type Spot } from "./viewer/furniture";
 import { roomRules } from "./viewer/placement";
+import { furnishRoom, ideasFor } from "./viewer/roomIdeas";
 import { loadVolume } from "./viewer/schematicMesh";
 import type { RoomFacts } from "./viewer/rooms";
 
@@ -38,6 +39,8 @@ type Deps = {
 const KINDS = ["bedroom", "kitchen", "living room", "dining room", "bathroom", "study", "library", "hall", "workshop", "games room", "music room", "cellar", "attic"];
 const ANY = "any room";
 const ALL_TURNS = [0, 1, 2, 3];
+/** How many ways to furnish a room are tried to find a new one. */
+const TRIES = 5;
 
 const isFurniture = ({ category, tags = [] }: Stamp) => category !== "redstone" && (tags.includes("interior piece") || tags.includes("interior set"));
 /** Furniture made for a room first, then whole corners of one, then barrels and the like. */
@@ -94,7 +97,14 @@ export function createFurnishing({ stamps, scene, assets, isPlain, show, panel, 
   });
   const nameOf = (id: string) => byId.get(id)?.name ?? id;
 
-  function change(key: string, list: Placed[]): void {
+  /** The ideas a room had before the one it has now, until something else is changed. */
+  const past = new Map<string, Placed[][]>();
+  let ideas: string[] = [];
+  let ideaSaid = { room: "", text: "" };
+
+  function change(key: string, list: Placed[], byIdea = false): void {
+    if (!byIdea) past.clear();
+    ideaSaid = { room: "", text: "" };
     if (list.length) furniture.set(key, list);
     else furniture.delete(key);
     writeFurniture(furniture);
@@ -201,11 +211,82 @@ export function createFurnishing({ stamps, scene, assets, isPlain, show, panel, 
     return hand.spot.warning ? `${hand.spot.warning}. Click to put it here anyway.` : "Click to put it here. R turns it, Esc puts it away.";
   }
 
+  const roomKeyOf = (here: FurnishScene) => `${here.key} ${here.plan.base} ${here.selected}`;
+  /** What the idea of the chosen room put there; a piece turned or moved since is one's own. */
+  function ofIdea(here: FurnishScene): Placed[] {
+    const own = new Set(here.rooms[here.selected]?.cells);
+    return onFloor(here).filter((at) => at.idea && columns(here, at).some((column) => own.has(column)));
+  }
+
+  function offersNow() {
+    return offered.flatMap(({ id, tags = [] }) => {
+      const piece = pieces.get(id);
+      return piece ? [{ id, tags, piece }] : [];
+    });
+  }
+
+  /** What the chosen room is like without its idea. */
+  function emptied(here: FurnishScene) {
+    const was = ofIdea(here);
+    return { plan: here.plan, volume: here.bare, room: here.rooms[here.selected], isFull: isPlain, others: known(listOf(here.key).filter((at) => !was.includes(at))) };
+  }
+
+  /** The ideas there is a place for in the chosen room. */
+  let possible: { of: string; ideas: Set<string> } = { of: "", ideas: new Set() };
+  function possibleIdeas(here: FurnishScene): Set<string> {
+    const room = emptied(here);
+    const of = [roomKeyOf(here), room.room?.cells.length, ...room.others.map(({ at }) => `${at.stamp} ${at.x} ${at.y} ${at.z} ${at.turn}`)].join();
+    if (possible.of !== of) {
+      const offers = offersNow();
+      possible = { of, ideas: new Set(room.room ? ideas.filter((idea) => furnishRoom(idea, room, offers, Math.random, true)) : []) };
+    }
+    return possible.ideas;
+  }
+
+  /** Put other furniture in place of what the last idea left in the chosen room. */
+  function swapIdea(here: FurnishScene, was: Placed[], now: Placed[]): void {
+    chosen = null;
+    cleared.delete(here.key);
+    change(here.key, [...listOf(here.key).filter((at) => !was.includes(at)), ...now], true);
+    void settled();
+  }
+
+  /** Furnish the chosen room as some kind, "" to take the idea out again. Asked for the same once more it is another way. */
+  function furnishAs(value: string): void {
+    const here = isOpen ? scene() : null;
+    const room = here?.rooms[here.selected];
+    if (!here || !room || !everyLoaded) return;
+    if (hand) stop();
+    const was = ofIdea(here);
+    const key = roomKeyOf(here);
+    const keep = () => past.set(key, [...(past.get(key) ?? []), was]);
+    if (!value) {
+      if (was.length) keep();
+      return swapIdea(here, was, []);
+    }
+    const offers = offersNow();
+    const looks = (list: Placed[]) => list.map(({ stamp, x, z, turn }) => `${stamp} ${x} ${z} ${turn}`).sort().join();
+    const a = `${/^[aeiou]/.test(value) ? "an" : "a"} ${value}`;
+    const empty = emptied(here);
+    const before = new Set(was.map(({ stamp }) => stamp));
+    // Of a few ways, the one with the most that was not there before.
+    const ways = Array.from({ length: TRIES }, () => furnishRoom(value, empty, offers)).filter((way) => way !== null);
+    const fresh = (way: Placed[]) => new Set(way.map(({ stamp }) => stamp).filter((stamp) => !before.has(stamp))).size + (looks(way) === looks(was) ? -1 : 0);
+    const now = ways.sort((x, y) => fresh(y) - fresh(x))[0] ?? null;
+    if (!now?.length || looks(now) === looks(was)) {
+      ideaSaid = { room: key, text: now?.length ? "There is no other way to furnish it with what is in your library." : now ? `This room has all that makes ${a} already.` : `There is no good place for ${a} here.` };
+      return refresh();
+    }
+    keep();
+    if (kinds.includes(value)) kind = { room: key, value };
+    swapIdea(here, was, now);
+  }
+
   function paint(): void {
     const here = isOpen ? scene() : null;
     if (!here) return;
     const room = here.rooms[here.selected];
-    const roomKey = `${here.key} ${here.plan.base} ${here.selected}`;
+    const roomKey = roomKeyOf(here);
     const name = here.names[here.selected] ?? "";
     const value = kind?.room === roomKey ? kind.value : kinds.find((each) => name.toLowerCase().includes(each)) ?? "";
     const asked = value ? offered.filter(({ tags }) => tags?.includes(value) || tags?.includes(ANY)) : offered;
@@ -235,6 +316,10 @@ export function createFurnishing({ stamps, scene, assets, isPlain, show, panel, 
       hand: hand?.stamp ?? null,
       placed: placed.map((at) => ({ name: nameOf(at.stamp), chosen: at === chosen, warning: troubles(here).get(at) ?? "", index: listOf(here.key).indexOf(at) })),
       cleared: cleared.get(here.key)?.length ?? 0,
+      ideas: everyLoaded ? ideas.map((name) => ({ name, fits: possibleIdeas(here).has(name) })) : [],
+      idea: room ? ofIdea(here)[0]?.idea ?? "" : "",
+      ideaSaid: ideaSaid.room === roomKey ? ideaSaid.text : "",
+      earlier: (past.get(roomKey)?.length ?? 0) > 0,
     });
   }
 
@@ -372,6 +457,7 @@ export function createFurnishing({ stamps, scene, assets, isPlain, show, panel, 
       if (everyLoaded) return;
       void Promise.all(offered.map(({ id }) => pieceOf(id))).then(() => {
         everyLoaded = true;
+        ideas = ideasFor(offered.filter(({ id }) => pieces.get(id)).map(({ tags = [] }) => ({ tags })));
         refresh();
       });
     },
@@ -439,7 +525,7 @@ export function createFurnishing({ stamps, scene, assets, isPlain, show, panel, 
     },
     ask(value: string) {
       const here = scene();
-      if (here) kind = { room: `${here.key} ${here.plan.base} ${here.selected}`, value };
+      if (here) kind = { room: roomKeyOf(here), value };
       paint();
     },
     /** Everything in a house, once read. */
@@ -463,6 +549,22 @@ export function createFurnishing({ stamps, scene, assets, isPlain, show, panel, 
       cleared.set(key, listOf(key));
       hand = chosen = null;
       change(key, []);
+    },
+    furnishAs,
+    /** Another way to furnish the chosen room as what it is. */
+    shuffle() {
+      const here = scene();
+      const idea = here && ofIdea(here)[0]?.idea;
+      if (idea) furnishAs(idea);
+    },
+    /** Back to what the room's idea was before. */
+    earlier() {
+      const here = scene();
+      const back = here && past.get(roomKeyOf(here));
+      if (!here || !back?.length) return;
+      if (hand) stop();
+      const list = back.pop()!;
+      swapIdea(here, ofIdea(here), list);
     },
     putBack() {
       const here = scene();
