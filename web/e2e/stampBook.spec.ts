@@ -39,6 +39,8 @@ test.beforeEach(async ({ page, context }) => {
   await page.addInitScript(() => {
     if (!sessionStorage.getItem("e2e-cleared")) {
       localStorage.clear();
+      // Most tests pick layers by number; the silhouette has one of its own.
+      localStorage.setItem("stamp-book:layer-numbers", "on");
       sessionStorage.setItem("e2e-cleared", "1");
     }
   });
@@ -667,6 +669,81 @@ test("layers: pointing at a square shows its layer in the view, and on the ruler
   await away();
   expect(await pointed()).toBeNull();
   await expect.poll(view).toBe(plain);
+  expect(errors).toEqual([]);
+});
+
+test("layers: the silhouette points at, hides and paints layers, follows the view, and gives way to the numbers", async ({ page }) => {
+  const errors = watchErrors(page);
+  const tall = redstone.find((s) => s.id === "redstone-brewing-tower") ?? andGate;
+  await openLoaded(page, `/#/redstone/${tall.id}`);
+  const [width, height] = (await snapshot(page)).volume!;
+  const hidden = async () => (await snapshot(page)).slices.hidden;
+  const picture = page.locator(".hud-silhouette canvas");
+  const says = (text: string) => expect(picture).toHaveAttribute("aria-valuetext", text);
+  await expect(picture).toBeHidden();
+  await page.locator("#hud-slice-as").click();
+  await expect(picture).toBeVisible();
+  await expect(page.locator("#hud-slice-list")).toBeHidden();
+  await page.waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== "running" || animation.effect?.getTiming().iterations === Infinity));
+
+  // The top of the picture is the top of the build; a key steps on from where the pointer rests.
+  const box = (await picture.boundingBox())!;
+  const middle = box.x + box.width / 2 + 11;
+  await page.mouse.move(middle, box.y + 7);
+  await says(`Y ${height - 1}, shown`);
+  await page.keyboard.press("ArrowDown");
+  await says(`Y ${height - 2}, shown`);
+  await page.mouse.move(middle, box.y + 12);
+  await page.mouse.move(middle, box.y + 7);
+  await page.mouse.down();
+  await page.mouse.up();
+  await says(`Y ${height - 1}, hidden`);
+  expect(await hidden()).toEqual([height - 1]);
+  await page.keyboard.press("Enter");
+  expect(await hidden()).toEqual([]);
+
+  // A drag takes every layer on its way, and gives back what it is walked back over.
+  await page.mouse.down();
+  await page.mouse.move(middle, box.y + box.height - 1, { steps: 5 });
+  expect((await hidden()).length).toBe(height);
+  await page.mouse.move(middle, box.y + 7, { steps: 5 });
+  await page.mouse.up();
+  expect(await hidden()).toEqual([height - 1]);
+  await page.locator("#hud-slice-all").click();
+  expect(await hidden()).toEqual([]);
+
+  // X runs with the view: seen from behind, the same key goes the other way.
+  await page.locator('.hud-slice-axis-btn[data-axis="x"]').click();
+  const step = async () => {
+    await picture.focus();
+    await page.keyboard.press("Home");
+    await says("X 0, shown");
+    await page.keyboard.press("ArrowRight");
+    const now = Number(await picture.getAttribute("aria-valuenow"));
+    await page.keyboard.press("ArrowLeft");
+    return [now, Number(await picture.getAttribute("aria-valuenow"))];
+  };
+  expect(width).toBeGreaterThan(1);
+  expect(await step()).toEqual([1, 0]);
+  // Once the pointer has left the picture, the arrow keys are no longer for it.
+  await page.mouse.move(box.x + box.width / 2, box.y + 30);
+  await page.mouse.move(400, 820);
+  await expect(picture).not.toBeFocused();
+  const behind = async () => {
+    const [, , z, , , target] = (await snapshot(page) as unknown as { camera: number[] }).camera;
+    return z < target - 2;
+  };
+  expect(await behind()).toBe(false);
+  for (let i = 0; i < 12 && !(await behind()); i++) {
+    await page.mouse.move(400, 820);
+    await page.mouse.down();
+    await page.mouse.move(540, 820, { steps: 4 });
+    await page.mouse.up();
+  }
+  await expect.poll(step).toEqual([0, 1]);
+
+  await reload(page);
+  await expect(picture).toBeVisible({ timeout: 20_000 });
   expect(errors).toEqual([]);
 });
 

@@ -1,4 +1,8 @@
+import type { SchematicVolume } from "../schem/parseSchem";
+import { icon } from "../icons/icons";
 import { animateResize } from "./panelMotion";
+import { createSilhouette } from "./silhouette";
+import { onThemeChange } from "./theme";
 import { setupDragToToggle } from "./dragToToggle";
 import type { Layer } from "./layerOutline";
 import {
@@ -19,10 +23,13 @@ import {
   type SliceState,
 } from "./slices";
 
-type Size = { width: number; height: number; length: number };
+/** Pick layers on numbered squares instead of the silhouette. */
+const NUMBERS_KEY = "stamp-book:layer-numbers";
 
 export type SlicesPanelHandle = {
-  setVolume: (volume: Size | null) => void;
+  setVolume: (volume: SchematicVolume | null, isEmpty?: (state: string) => boolean) => void;
+  /** The view turned; (x, z) is its right on the ground. */
+  look: (x: number, z: number) => void;
   state: () => SliceState | null;
   /** Switch to the next axis: Y, X, Z. */
   toggleAxis: () => void;
@@ -40,7 +47,7 @@ const AXIS_TITLES: Record<SliceAxis, string> = {
 };
 
 /**
- * Layers as a grid of numbered squares, one per layer of the chosen axis. Click a square to hide
+ * Layers on a silhouette of the build, or as a grid of numbered squares, one per layer of the chosen axis. Click a square to hide
  * or show that layer, drag across squares to paint them all the same way, or Alt+click to show
  * only that layer (again to go back), as in the character editor. What is hidden stays
  * hidden when another stamp opens, until the page closes.
@@ -58,6 +65,7 @@ export function mountSlicesPanel(parent: HTMLElement, onChange: () => void, onPo
   group.innerHTML = `
     <section class="hud-slices" id="hud-slices" hidden aria-label="Layers">
       <h3><span class="hud-slices-title">Layers <small id="hud-volume" title="Width × height × length"></small></span>
+        <button type="button" class="hud-slice-all hud-slice-as" id="hud-slice-as"></button>
         <span class="hud-slice-axis" role="group" aria-label="Cut layers along">
           ${SLICE_AXES.map(
             (axis) =>
@@ -74,7 +82,49 @@ export function mountSlicesPanel(parent: HTMLElement, onChange: () => void, onPo
   const panel = group.querySelector<HTMLElement>("#hud-slices")!;
   const list = group.querySelector<HTMLElement>("#hud-slice-list")!;
   const allButton = group.querySelector<HTMLButtonElement>("#hud-slice-all")!;
+  const scroll = panel.querySelector<HTMLElement>(".hud-slice-scroll")!;
+  const asButton = group.querySelector<HTMLButtonElement>("#hud-slice-as")!;
   parent.prepend(panel);
+
+  const silhouette = createSilhouette({
+    state: () => state,
+    marks: () => ({ pointed: pointed && pointed.axis === state?.axis ? pointed.index : -1, block: state && marked ? marked[state.axis] : -1 }),
+    point: pointAt,
+    toggle: (index) => state && applyVisible(index, !isSliceVisible(state, index)),
+    solo: soloLayer,
+    paint: (before, from, to, visible) => dragRange(before, from, to, visible).forEach((shown, index) => applyVisible(index, shown)),
+  });
+  scroll.before(silhouette.el);
+  onThemeChange(() => silhouette.draw());
+  // On a phone a finger that scrolls the panel must not paint layers on its way.
+  let numbers = "phone" in document.documentElement.dataset;
+  try {
+    const kept = localStorage.getItem(NUMBERS_KEY);
+    if (kept) numbers = kept === "on";
+  } catch {
+    /* storage unavailable */
+  }
+  function syncAs(): void {
+    scroll.hidden = !numbers;
+    silhouette.el.hidden = numbers;
+    asButton.innerHTML = icon(numbers ? "silhouette" : "grid", 14);
+    asButton.title = numbers ? "Pick layers on a silhouette of the build" : "Pick layers by number";
+    asButton.setAttribute("aria-label", asButton.title);
+    silhouette.draw();
+  }
+  asButton.addEventListener("click", () => {
+    const from = panel.getBoundingClientRect().height;
+    numbers = !numbers;
+    try {
+      localStorage.setItem(NUMBERS_KEY, numbers ? "on" : "off");
+    } catch {
+      /* keeps it for this visit */
+    }
+    syncAs();
+    syncMark();
+    animateResize(panel, from);
+  });
+  syncAs();
 
   function syncAxisButtons(): void {
     const axis = state?.axis ?? "y";
@@ -114,18 +164,24 @@ export function mountSlicesPanel(parent: HTMLElement, onChange: () => void, onPo
     syncSliceButtons();
     syncMark();
     // The square under the pointer may stand for another layer now.
-    if (pointed) point(list.querySelector(".hud-slice:hover, .hud-slice:focus-visible"));
+    if (!numbers) silhouette.repoint();
+    else if (pointed) point(list.querySelector(".hud-slice:hover, .hud-slice:focus-visible"));
   }
 
   /** Point out the layer of a square in the view; null for none. */
   function point(square: Element | null): void {
-    const index = square instanceof HTMLElement ? Number(square.dataset.index) : -1;
+    pointAt(square instanceof HTMLElement ? Number(square.dataset.index) : -1);
+  }
+
+  function pointAt(index: number): void {
     if (!state || index < 0 || index >= state.layers[state.axis].length) {
-      if (pointed) onPoint((pointed = null));
-      return;
+      if (!pointed) return;
+      onPoint((pointed = null));
+      return silhouette.draw();
     }
     if (pointed?.axis === state.axis && pointed.index === index) return;
     onPoint((pointed = { axis: state.axis, index }));
+    silhouette.draw();
   }
 
   /** Mark the block's layer on this axis; a long list scrolls to the selected block's, but keeps still while pointing. */
@@ -138,8 +194,9 @@ export function mountSlicesPanel(parent: HTMLElement, onChange: () => void, onPo
       btn.classList.toggle("holds-block", holds);
       if (!holds) return btn.removeAttribute("aria-description");
       btn.setAttribute("aria-description", "The selected block is in this layer");
-      btn.scrollIntoView({ block: "nearest" });
+      if (numbers) btn.scrollIntoView({ block: "nearest" });
     });
+    silhouette.draw();
   }
 
   function syncSliceButtons(): void {
@@ -151,6 +208,7 @@ export function mountSlicesPanel(parent: HTMLElement, onChange: () => void, onPo
       btn.setAttribute("aria-pressed", visible ? "true" : "false");
     });
     allButton.disabled = hiddenSlices(current).length === 0;
+    silhouette.draw();
   }
 
   function setAxis(axis: SliceAxis): void {
@@ -248,7 +306,8 @@ export function mountSlicesPanel(parent: HTMLElement, onChange: () => void, onPo
   });
 
   return {
-    setVolume(volume) {
+    setVolume(volume, isEmpty = () => false) {
+      silhouette.setBuild(volume, isEmpty);
       if (state) memory = rememberSlices(memory, state);
       if (!volume || volume.width <= 0 || volume.height <= 0 || volume.length <= 0) {
         state = null;
@@ -265,6 +324,7 @@ export function mountSlicesPanel(parent: HTMLElement, onChange: () => void, onPo
       renderList();
       if (from !== null) animateResize(panel, from);
     },
+    look: silhouette.look,
     state: () => state,
     mark(block, held) {
       if (held === markHeld && SLICE_AXES.every((axis) => block?.[axis] === marked?.[axis])) return;
