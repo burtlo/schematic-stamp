@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { SchematicVolume } from "../schem/parseSchem";
-import { alike, BUILD_PARTS, buildPalettes, buildParts, flatTop, isRidge, isRim, sameHue, wears } from "./buildPalette";
+import { alike, BUILD_PARTS, buildPalettes, buildParts, flatTop, isRidge, isRim, isSails, sameHue, wears } from "./buildPalette";
 import { swapCatalog, swapSources } from "./blockSwap";
 import { COMBINATIONS } from "./texture";
 
@@ -124,6 +124,24 @@ describe("a palette for a whole build", () => {
     assert.equal(flatTop(columns, () => 4, 10), 6);
     assert.equal(flatTop(columns, (column) => column % 10, 10), 2, "steps are not flat");
     assert.equal(flatTop([9, 10], () => 4, 10), 1, "the edges of two rows do not touch");
+  });
+
+  it("knows a windmill's sails from a gable", () => {
+    const at = (x: number, y: number, z = 0) => x + z * 10 + y * 100;
+    const arms = [0, 1, 2, 4, 5, 6];
+    const cross = arms.flatMap((i) => [at(i, i), at(6 - i, i)]);
+    assert.ok(isSails(cross, 10, 100), "an X");
+    assert.ok(isSails(arms.flatMap((i) => [at(0, i, i), at(0, i, 6 - i)]), 10, 100), "facing the other way");
+    assert.ok(isSails(arms.flatMap((i) => [at(3, i), at(i, 3)]), 10, 100), "a plus");
+    assert.ok(isSails([...cross, at(9, 0, 5), at(9, 1, 5)], 10, 100), "with a little of the block elsewhere");
+    assert.equal(isSails([0, 1, 2, 3, 4].flatMap((i) => [at(i, i), at(9 - i, i)]), 10, 100), false, "a gable");
+    assert.equal(isSails(Array.from({ length: 49 }, (_, i) => at(i % 7, Math.floor(i / 7))), 10, 100), false, "a wall");
+  });
+
+  it("gives sails the lightest color, in a shape that has it", () => {
+    const sails = (combo: string) => buildPalettes(catalog, [{ id: "minecraft:stone_stairs", part: "sail", turn: 0 }]).find(({ id }) => id === combo)!.swaps["minecraft:stone_stairs"]?.to;
+    assert.equal(sails("combo-amethyst-manor"), "minecraft:quartz_stairs", "bone block has no stairs");
+    assert.equal(sails("combo-strawberry-shortcake"), "minecraft:sandstone_stairs");
   });
 
   it("knows what looks alike and what is a shade of the same color", () => {
