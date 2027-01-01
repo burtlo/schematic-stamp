@@ -10,6 +10,8 @@ export type StampChanges = {
   settings: { count: number; words: string[] };
   /** How many pieces of furniture were put in. */
   furniture: number;
+  /** The name of the floor plan shown, in a house with several. */
+  plan?: string | null;
   /** The layers shown while others are hidden, e.g. "Y 9–45"; null when every layer shows. */
   layers: string | null;
   /** Whether the layers shown hold any block. */
@@ -49,7 +51,7 @@ export function changesText({ swappedTo, textured, settings, furniture, layers }
 
 export function suggestedName(changes: StampChanges, cut: boolean): string {
   const { words } = changes.settings;
-  const parts = [...new Set(changes.swappedTo), ...changes.textured.map((name) => `textured ${name}`), ...(words.length > 2 ? ["other settings"] : words), ...(changes.furniture ? ["furnished"] : []), ...(cut && changes.layers ? [`layers ${changes.layers}`] : [])];
+  const parts = [...new Set(changes.swappedTo), ...changes.textured.map((name) => `textured ${name}`), ...(words.length > 2 ? ["other settings"] : words), ...(changes.furniture ? [changes.plan ?? "furnished"] : []), ...(cut && changes.layers ? [`layers ${changes.layers}`] : [])];
   return parts.length ? `${changes.stampName} (${parts.join(", ")})` : changes.stampName;
 }
 

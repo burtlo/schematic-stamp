@@ -288,7 +288,8 @@ export function createFurnishing({ stamps, scene, assets, isPlain, show, panel, 
     const room = here.rooms[here.selected];
     const roomKey = roomKeyOf(here);
     const name = here.names[here.selected] ?? "";
-    const value = kind?.room === roomKey ? kind.value : kinds.find((each) => name.toLowerCase().includes(each)) ?? "";
+    const idea = room ? ofIdea(here)[0]?.idea ?? "" : "";
+    const value = kind?.room === roomKey ? kind.value : kinds.find((each) => each === idea) ?? kinds.find((each) => name.toLowerCase().includes(each)) ?? "";
     const asked = value ? offered.filter(({ tags }) => tags?.includes(value) || tags?.includes(ANY)) : offered;
     if (value) asked.sort((a, b) => Number(b.tags!.includes(value)) - Number(a.tags!.includes(value)));
     if (room && everyLoaded && !hand) {
@@ -317,7 +318,7 @@ export function createFurnishing({ stamps, scene, assets, isPlain, show, panel, 
       placed: placed.map((at) => ({ name: nameOf(at.stamp), chosen: at === chosen, warning: troubles(here).get(at) ?? "", index: listOf(here.key).indexOf(at) })),
       cleared: cleared.get(here.key)?.length ?? 0,
       ideas: everyLoaded ? ideas.map((name) => ({ name, fits: possibleIdeas(here).has(name) })) : [],
-      idea: room ? ofIdea(here)[0]?.idea ?? "" : "",
+      idea,
       ideaSaid: ideaSaid.room === roomKey ? ideaSaid.text : "",
       earlier: (past.get(roomKey)?.length ?? 0) > 0,
     });
@@ -543,6 +544,17 @@ export function createFurnishing({ stamps, scene, assets, isPlain, show, panel, 
       const items = pieceItems(here.map(({ piece }) => piece));
       for (const [id, count] of coveredItems(bare, here)) items.set(id, (items.get(id) ?? 0) - count);
       return items;
+    },
+    /** All of a house's furniture, a piece in hand back where it stood. */
+    held(key: string): Placed[] {
+      if (hand) stop();
+      return listOf(key);
+    },
+    /** Other furniture in a house, as another plan has it. */
+    hold(key: string, list: Placed[]) {
+      hand = chosen = pointed = kind = null;
+      cleared.delete(key);
+      change(key, list);
     },
     clear(key: string) {
       if (!listOf(key).length) return;

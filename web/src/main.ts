@@ -21,6 +21,7 @@ import { mountCameraToolbar } from "./viewer/cameraToolbar";
 import { createHoverOutline } from "./viewer/hoverOutline";
 import { cellXyz, createMarkOutline, shownCells } from "./viewer/markOutline";
 import { createFurnishing, type Furnishing } from "./furnishing";
+import { createHousePlans } from "./housePlans";
 import { furnish, furnishedPlan } from "./viewer/furniture";
 import { onStillClick } from "./viewer/stillClick";
 import { ITEM_ICON_DISPLAY } from "./book/itemIcons";
@@ -66,7 +67,7 @@ import { occupiedBox, sameSize, standChanges, stepChanges, stepExtras, stepWork,
 import { mountStepsBar } from "./viewer/stepsBar";
 import { floorTitle, mountFloorPicker } from "./viewer/floorPicker";
 import { readHouse, type Floor, type FloorPlan, type HouseReader } from "./viewer/floors";
-import { measureRooms, nameRoom, readRoomNames, roomNames, roomOwners, writeRoomNames, type RoomFacts } from "./viewer/rooms";
+import { measureRooms, nameRoom, readRoomNames, roomNames, roomOwners, writeRoomNames, type RoomFacts, type RoomName } from "./viewer/rooms";
 import { createInsideView, SPACE_COLORS } from "./viewer/insideView";
 import { mountSlicesPanel } from "./viewer/slicesPanel";
 import { icon, type IconName } from "./icons/icons";
@@ -202,6 +203,17 @@ let floorOnly = true;
 /** The plan looked at, `bare` without the furniture put in, with its rooms and the one chosen; null when no plan shows. */
 let planned: { bare: FloorPlan; plan: FloorPlan; key: string; rooms: RoomFacts[]; selected: number } | null = null;
 const givenNames = readRoomNames();
+const housePlans = createHousePlans({
+  house: () => house?.key ?? null,
+  held: (key) => ({ furniture: furnishing?.held(key) ?? [], names: givenNames[key] ?? [] }),
+  hold(key, { furniture, names }) {
+    keepRoomNames(key, names);
+    furnishing?.hold(key, furniture);
+    void applySwaps();
+  },
+  panel: (info) => hud?.setPlans(info),
+  named: () => hud?.setChanges(stampChanges()),
+});
 /** Textures made in one stamp, kept while the page is open. */
 const ownTextures = new Map<string, TextureChoice>();
 let textures: TextureChoice = {};
@@ -329,6 +341,7 @@ function stampChanges(): StampChanges | null {
     settings: { count: set.reduce((sum, { cells }) => sum + countBlocks(loaded!.volume, cells), 0), words: built ? settingWords(set, built, (state) => itemName(itemIdFromState(state))) : [] },
     testsLost: stamp.category === "redstone" && (set.length > 0 || changesCircuit(sources, swaps, swapBlocks, textures)),
     furniture: furnishing?.count(houseKey(stamp)) ?? 0,
+    plan: housePlans.nameOf(houseKey(stamp)),
     layers: layers && `${layers.axis.toUpperCase()} ${layerRanges(layers.shown)}`,
     layersHoldBlocks: !layers || layersHoldBlocks(state, loaded.volume, (block) => empty.has(block) || empty.has(baseName(block))),
     kindsHidden: hiddenPalette.includes(true),
@@ -764,6 +777,7 @@ function readRooms(empty: FloorPlan | null): void {
     inside.refit(plan, new Set(put.flatMap(({ at, piece }) => piece.blocks.map(({ x, y, z }) => idxXyz(at.x + x, at.y + y, at.z + z, volume.width, volume.length)))));
   }
   showRooms();
+  housePlans.paint();
   furnishing?.refresh();
 }
 
@@ -812,10 +826,14 @@ function pickRoom(room: number): void {
 
 function giveRoomName(room: number, name: string): void {
   if (!planned?.rooms[room] || !house || !loaded) return;
-  givenNames[house.key] = nameRoom(givenNames[house.key] ?? [], planned.rooms[room], name, planned.plan.base, loaded.volume.width);
-  if (!givenNames[house.key].length) delete givenNames[house.key];
-  writeRoomNames(givenNames);
+  keepRoomNames(house.key, nameRoom(givenNames[house.key] ?? [], planned.rooms[room], name, planned.plan.base, loaded.volume.width));
   showRooms();
+}
+
+function keepRoomNames(key: string, names: RoomName[]): void {
+  if (names.length) givenNames[key] = names;
+  else delete givenNames[key];
+  writeRoomNames(givenNames);
 }
 
 /** The room under the pointer while the Rooms or Furnish tab is open, or null. */
@@ -1460,6 +1478,7 @@ async function main(): Promise<void> {
     listPictures.html,
     { pick: pickRoom, point: (room) => inside.pointRoom(room), name: giveRoomName },
     { room: pickRoom, kind: put.ask, take: (id) => void put.take(id), drag: dragTile, choose: put.chooseNumber, putBack: put.putBack, furnishAs: put.furnishAs, shuffle: put.shuffle, earlier: put.earlier },
+    housePlans.actions,
   );
   hud.mountBackForward(cameraRoot);
   const startButton = document.createElement("button");

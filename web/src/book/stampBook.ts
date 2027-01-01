@@ -17,6 +17,8 @@ import { makeCollapsible } from "../viewer/collapsible";
 import { fadeIn, redraw } from "../viewer/contentMotion";
 import { EASE, hidePanel, reducedMotion, showPanel } from "../viewer/panelMotion";
 import { icon } from "../icons/icons";
+import { LONGEST_NAME } from "../viewer/floorPlans";
+import { mountPlansBar, type PlanActions, type PlansInfo } from "./plansBar";
 import { titleCaseId, type SettingsRow, type StampBlockNote } from "../schem/blockSettings";
 import { createBlockFilter, type BlockFilter, type BlockRow } from "../viewer/visibility";
 import { createVirtualGrid, type VirtualGrid } from "./virtualGrid";
@@ -431,6 +433,8 @@ export type StampHudHandle = {
   setRooms: (info: RoomsInfo | null) => void;
   /** Fill the Furnish tab of a floor plan. */
   setFurnish: (info: FurnishInfo) => void;
+  /** The floor plans of the house open. */
+  setPlans: (info: PlansInfo) => void;
   /** Add blocks only used on the way to a stamp's List. */
   setExtras: (stampId: string, extras: StepItem[]) => void;
   /** Say which of the open stamp's blocks can be textured, and how they are. */
@@ -659,6 +663,7 @@ export function mountStampHud(
   pictured: (id: string, icon: string) => string = (_, icon) => icon,
   roomActions: RoomActions = { pick: () => {}, point: () => {}, name: () => {} },
   furnishActions: FurnishActions | null = null,
+  planActions: PlanActions | null = null,
 ): StampHudHandle {
   let itemAtlas: ItemAtlas | null = null;
   let itemSheet: HTMLImageElement | null = null;
@@ -1460,6 +1465,7 @@ export function mountStampHud(
     const scope = root.querySelector("#hud-floor-scope") as HTMLElement;
     scope.hidden = !floorName || !FLOOR_TABS.includes(view);
     scope.querySelectorAll<HTMLButtonElement>("[data-scope]").forEach((button) => button.setAttribute("aria-pressed", String((button.dataset.scope === "floor") === floorOnly)));
+    root.querySelector<HTMLElement>("#hud-plans")!.hidden = view !== "rooms" && view !== "furnish";
     for (const [pane, own] of [["#hud-visibility", "visibility"], ["#hud-list", "shopping"], ["#hud-settings-list", "settings"], ["#hud-design", "design"], ["#hud-rooms", "rooms"], ["#hud-furnish", "furnish"]]) {
       const element = root.querySelector(pane) as HTMLElement;
       const comes = element.hidden && view === own;
@@ -1978,6 +1984,7 @@ export function mountStampHud(
         <button type="button" data-scope="floor">This floor</button>
         <button type="button" data-scope="house" title="Every floor, the walls and the roof">Whole house</button>
       </div>
+      <div class="hud-plans" id="hud-plans" hidden></div>
       <div class="list-tools" id="hud-list-tools"></div>
       <div class="hud-visibility" id="hud-visibility">
         <section class="hud-blocks" aria-label="Blocks">
@@ -2038,6 +2045,7 @@ export function mountStampHud(
   });
   const showRooms = mountRoomsPanel(root.querySelector("#hud-rooms")!, (id) => listIconHtml(id), roomActions);
   const showFurnish = furnishActions && mountFurnishPanel(root.querySelector("#hud-furnish")!, furnishActions);
+  const showPlans = planActions && mountPlansBar(root.querySelector("#hud-plans")!, LONGEST_NAME, planActions);
   const showBuildPalettes = mountBuildPalettes(root.querySelector("#hud-build-palettes")!, {
     onPick: pickStamp,
     onSend: (stamp) => putInGame(stamp.category, stamp.id),
@@ -2721,6 +2729,7 @@ export function mountStampHud(
       showRooms(info);
       paintMaterialIcons(root.querySelector("#hud-rooms")!);
     },
+    setPlans: (info) => showPlans?.(info),
     setFurnish(info) {
       showFurnish?.(info);
     },
