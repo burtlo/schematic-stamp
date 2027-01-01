@@ -2992,6 +2992,16 @@ button.page-over:hover { background: rgba(12, 20, 38, 0.85); }
 .room-holds li > :first-child { flex: none; width: 1.9rem; height: 1.9rem; }
 
 /* The Furnish tab: tiles to drag onto the plan. */
+.hud-plans { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 0.3rem 0.4rem; margin-bottom: 0.8rem; padding-bottom: 0.8rem; border-bottom: 1px solid var(--line); }
+.hud-plans[hidden], .hud-plans [hidden] { display: none; }
+.hud-plans p { display: flex; grid-column: 1 / -1; align-items: baseline; gap: 0.9rem; margin: 0; color: var(--muted); font-size: 0.8rem; }
+.hud-plans p span { flex: 1; }
+.hud-plans select, .hud-plans input { min-width: 0; height: 2.2rem; box-sizing: border-box; padding: 0.4rem 0.5rem; border: 1px solid rgba(var(--fg-rgb), 0.2); border-radius: 6px; background: var(--input-bg); color: var(--text); font: inherit; font-size: 0.9rem; }
+.hud-plans button:not(.link, [hidden]) { display: grid; place-items: center; width: 2.2rem; height: 2.2rem; border: 1px solid rgba(var(--fg-rgb), 0.25); border-radius: 6px; background: var(--input-bg); color: var(--text); cursor: pointer; }
+.hud-plans button:not(.link):hover { border-color: var(--gold); color: var(--gold); }
+.hud-plans .link, .hud-rooms .link { padding: 0; border: 0; background: none; color: var(--gold); font: inherit; font-size: 0.85rem; cursor: pointer; }
+.hud-plans .link:hover, .hud-rooms .link:hover { text-decoration: underline; }
+.hud-plans .plan-back { grid-column: 1 / -1; justify-self: start; }
 .furnish-for { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; margin-bottom: 0.8rem; }
 .furnish-for[hidden], .furnish-placed[hidden], .furnish-back[hidden], .furnish-more[hidden], .furnish-none[hidden] { display: none; }
 .furnish-for label, .furnish-idea label { display: grid; gap: 0.2rem; min-width: 0; color: var(--muted); font-size: 0.8rem; }

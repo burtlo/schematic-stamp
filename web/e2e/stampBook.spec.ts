@@ -3504,3 +3504,86 @@ test("furnishes a room as an idea, another way, back and out again, and leaves o
   await expect(placed).toHaveText(["Test Nook"]);
   expect(errors).toEqual([]);
 });
+
+test("keeps several floor plans for a house, each with its own furniture and room names", async ({ page }) => {
+  test.slow();
+  const houses = catalog.stamps.filter((s) => s.category === "medieval_houses");
+  const house = houses.find((s) => s.id === "medieval-houses-0969-x-2150-z-2377") ?? houses[0];
+  test.skip(!house, "No houses in this library");
+  const errors = watchErrors(page);
+  const piece = { id: "e2e-one", category: "medieval_houses", name: "Test Shelf", tags: ["interior piece", "furniture", "bookshelf"] };
+  const others = (catalog.stamps as Stamp[]).map((s) => ({ ...s, tags: s.tags?.filter((tag) => !/^interior (piece|set)$/.test(tag)) }));
+  await page.route("**/catalog.json", (route) => route.fulfill({ json: { ...catalog, stamps: [...others, piece] } }));
+  await page.route("**/library/medieval_houses/e2e-*/**", (route) =>
+    route.request().url().includes("schematic.schem") ? route.fulfill({ body: barrelSchem() }) : route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg"/>' }),
+  );
+  const open = async () => {
+    await expect(page.locator("#floor-picker .floor-enter")).toBeVisible({ timeout: 30_000 });
+    await page.keyboard.press("u");
+    await page.keyboard.press("y");
+  };
+  await page.goto(`/#/${house!.category}/${house!.id}`);
+  await open();
+  const bar = page.locator("#hud-plans");
+  const pick = bar.getByRole("combobox", { name: "Floor plan" });
+  const placed = page.locator(".furnish-placed li");
+  const roomName = page.getByLabel("Name of this room");
+  const inHouse = () => page.evaluate(() => (Object.values(JSON.parse(localStorage.getItem("stamp-book:furniture") ?? "{}")) as unknown[][]).flat().length);
+
+  await page.locator('[data-list="rooms"]').click();
+  await expect(pick.locator("option")).toHaveText(["Plan 1"]);
+  await expect(bar.getByRole("button", { name: "Take this plan away" })).toBeHidden();
+  await roomName.fill("Den");
+  await roomName.press("Enter");
+  await page.locator('[data-list="furnish"]').click();
+  await expect(bar).toBeVisible();
+  const idea = page.getByLabel("Room idea");
+  await expect(idea.locator("option")).toHaveText(["Choose one", "Library"], { timeout: 20_000 });
+  await idea.selectOption("library");
+  await expect(placed).toHaveCount(1);
+
+  // A new plan has empty rooms without names, and the first keeps its own.
+  await bar.getByRole("button", { name: "New" }).click();
+  await expect(pick.locator("option")).toHaveText(["Plan 1 (1 piece)", "Plan 2 (empty)"]);
+  await expect(pick).toHaveValue("1");
+  await expect(placed).toHaveCount(0);
+  await expect(page.locator('[data-furnish="room"] option').first()).toHaveText("Room 1");
+  await expect.poll(inHouse).toBe(0);
+  await pick.selectOption("0");
+  await expect(placed).toHaveCount(1);
+  await expect(page.locator('[data-furnish="room"] option').first()).toHaveText("Den");
+
+  // A copy, with a name of its own, is another plan from there on.
+  await bar.getByRole("button", { name: "Copy" }).click();
+  await expect(placed).toHaveCount(1);
+  await bar.getByRole("button", { name: "Name this plan" }).click();
+  await bar.getByLabel("Name of this plan").fill("Guest house");
+  await bar.getByLabel("Name of this plan").press("Enter");
+  await expect(pick.locator("option")).toHaveText(["Plan 1 (1 piece)", "Plan 2 (empty)", "Guest house (1 piece)"]);
+  await page.locator("#hud-save-new").click();
+  await expect(page.locator("#hud-save input[type=text], #hud-save input:not([type])").first()).toHaveValue(/Guest house/);
+  await page.keyboard.press("Escape");
+  await page.getByLabel("Room idea").selectOption("");
+  await expect(pick.locator("option").last()).toHaveText("Guest house (empty)");
+
+  // All there after a reload, on the plan left.
+  await page.reload();
+  await open();
+  await page.locator('[data-list="furnish"]').click();
+  await expect(pick).toHaveValue("2");
+  await expect(placed).toHaveCount(0);
+  await pick.selectOption("0");
+  await expect(placed).toHaveCount(1);
+
+  await bar.getByRole("button", { name: "Take this plan away" }).click();
+  await expect(pick.locator("option")).toHaveText(["Plan 2 (empty)", "Guest house (empty)"]);
+  await expect(placed).toHaveCount(0);
+  await bar.getByRole("button", { name: "Bring back Plan 1" }).click();
+  await expect(pick.locator("option")).toHaveText(["Plan 1 (1 piece)", "Plan 2 (empty)", "Guest house (empty)"]);
+  await expect(placed).toHaveCount(1);
+
+  // Only for what belongs to a plan.
+  await page.locator('[data-list="design"]').click();
+  await expect(bar).toBeHidden();
+  expect(errors).toEqual([]);
+});
