@@ -14,9 +14,10 @@ const catalog = swapCatalog({
     ...shaped.map((id): [string, string, string, string] => [`minecraft:${id}`, `minecraft:${id}`, id, id.endsWith("door") ? "door" : "stairs"]),
     ["minecraft:lantern", "minecraft:lantern", "lantern", "lantern"],
     ["minecraft:sand", "minecraft:sand", "sand", "concrete_powder"],
+    ...["oak", "cherry", "bamboo"].map((wood): [string, string, string, string] => [`minecraft:${wood}_trapdoor`, `minecraft:${wood}_trapdoor`, `${wood}_trapdoor`, "trapdoor"]),
   ],
-  families: { solid: { props: {}, usual: {} }, concrete_powder: { props: {}, usual: {} }, lantern: { props: {}, usual: {} }, stairs: { props: {}, usual: {} }, door: { props: { half: ["lower", "upper"] }, usual: { half: "lower" } } },
-  looks: ["solid", "stairs", "door"],
+  families: { solid: { props: {}, usual: {} }, concrete_powder: { props: {}, usual: {} }, trapdoor: { props: {}, usual: {} }, lantern: { props: {}, usual: {} }, stairs: { props: {}, usual: {} }, door: { props: { half: ["lower", "upper"] }, usual: { half: "lower" } } },
+  looks: ["solid", "stairs", "door", "trapdoor"],
 });
 
 /** Layers from the ground up, each 5 by 5 of one block, with a post in the corner and a lantern on top. */
@@ -134,6 +135,7 @@ describe("a palette for a whole build", () => {
     assert.ok(isSails(arms.flatMap((i) => [at(0, i, i), at(0, i, 6 - i)]), 10, 100), "facing the other way");
     assert.ok(isSails(arms.flatMap((i) => [at(3, i), at(i, 3)]), 10, 100), "a plus");
     assert.ok(isSails([...cross, at(9, 0, 5), at(9, 1, 5)], 10, 100), "with a little of the block elsewhere");
+    assert.ok(isSails([...cross, ...cross.map((cell) => cell + 20)], 10, 100, 3), "cloth on both sides of a frame");
     assert.equal(isSails([0, 1, 2, 3, 4].flatMap((i) => [at(i, i), at(9 - i, i)]), 10, 100), false, "a gable");
     assert.equal(isSails(Array.from({ length: 49 }, (_, i) => at(i % 7, Math.floor(i / 7))), 10, 100), false, "a wall");
   });
@@ -142,6 +144,23 @@ describe("a palette for a whole build", () => {
     const sails = (combo: string) => buildPalettes(catalog, [{ id: "minecraft:stone_stairs", part: "sail", turn: 0 }]).find(({ id }) => id === combo)!.swaps["minecraft:stone_stairs"]?.to;
     assert.equal(sails("combo-amethyst-manor"), "minecraft:quartz_stairs", "bone block has no stairs");
     assert.equal(sails("combo-strawberry-shortcake"), "minecraft:sandstone_stairs");
+  });
+
+  it("finds sails made of trapdoors, but not shutters, and leaves them as built rather than the roof's color", () => {
+    const trapdoor = "minecraft:oak_trapdoor";
+    const part = (arms: number[]) => {
+      const small = house([S, S, W, W, W, W, W, "minecraft:nether_bricks", "minecraft:nether_brick_stairs"]);
+      const blocks = new Uint16Array(81 * small.height);
+      small.blocks.forEach((block, i) => (blocks[Math.floor(i / 25) * 81 + Math.floor((i % 25) / 5) * 9 + (i % 5)] = block));
+      for (const i of arms) for (const cell of [i * 81 + 7 * 9 + 3, 3 * 81 + 7 * 9 + i]) blocks[cell] = small.palette.length;
+      const build = { ...small, width: 9, length: 9, palette: [...small.palette, trapdoor], blocks } as SchematicVolume;
+      return buildParts(build, swapSources(build, () => true), catalog)!.find((source) => source.id === trapdoor)?.part;
+    };
+    assert.equal(part([0, 1, 2, 4, 5, 6]), "sail");
+    assert.equal(part([0, 1, 5, 6]), "trim", "eight are shutters");
+    const sails = (combo: string) => buildPalettes(catalog, [{ id: trapdoor, part: "sail", turn: 0 }]).find(({ id }) => id === combo)!.swaps[trapdoor]?.to;
+    assert.equal(sails("combo-mermaid-cottage"), "minecraft:cherry_trapdoor");
+    assert.equal(sails("combo-mustard-and-moss"), undefined, "bamboo is the roof");
   });
 
   it("knows what looks alike and what is a shade of the same color", () => {
