@@ -6,9 +6,7 @@
   "tags": [
     "redstone",
     "circuit",
-    "logic",
-    "comparator",
-    "medium"
+    "logic"
   ],
   "author": "Buildprint",
   "source": "https://redstonestudio.org/examples/comparator-subtractor",

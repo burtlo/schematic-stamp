@@ -161,7 +161,7 @@ call_text = (
 desc = src["description"].replace(" Not yet checked in game.", "")
 stamp = {
     "id": OUT.name, "category": "redstone", "name": "Silver Brewer with Sculk Call", "description": desc + call_text,
-    "tags": sorted(set(src.get("tags", [])) | {"sculk", "wireless", "brewer"}), "author": src.get("author", ""),
+    "tags": sorted(set(src.get("tags", [])) | {"wireless", "brewer", "potion"}), "author": src.get("author", ""),
     "source": src.get("source", ""), "nickname": "silver call",
     "circuit": {"library": "buildprint", "ports": ports, "signals": signals, "tests": tests},
 }

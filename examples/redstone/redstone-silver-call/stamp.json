@@ -4,14 +4,12 @@
   "name": "Silver Brewer with Sculk Call",
   "description": "The chest brewer and silver lift merged into one machine. Finished splash potions leave the brewer through a hopper into a hopper line along the back, which feeds the bottom of the silent dropper elevator; it lifts them ten blocks into the chest on top. Lift: put ONE item into its hopper pair (the sign marks it) to start the clock; it stops itself when no potions are coming. A smooth stone floor covers the lift level with the potion chest, so the lift's top torches sit under it; the spare outer top torch is left out. Keep the paper filler in the hopper above the brewing stand (19 in slot 2, 1 each in slots 3 to 5, slot 1 empty); fill all 9 slots of the top dispenser with glass bottles and blaze powder in the side hopper. Glow item frames on the top hoppers show each dropper's ingredient. The oak shelf beside the dispenser holds the refills: a water bucket for the trapdoor and two stacks of glass bottles. Plain blocks are smooth stone; any full solid block works in their place. Shop button: the brewer now waits until someone presses the stone button on the counter by the potion chest, two blocks above the floor, with a potion frame beside it. One press brews one batch of three potions. A lit torch behind the counter normally holds the brewer still; it sends its signal down a dust staircase along the side and through a repeater into the bottom of the brewer's lock ladder. The button switches that torch off for a second, so the droppers and bottles load once, then the hold comes back. A press while a batch is still brewing does nothing. Prime it once with nether wart as before. The staircase blocks must be full solid blocks. Sculk call: a second stone button sits low on the back face, one block above the ground, under the potion chest corner. Pressing it calls a batch from below, about 12 blocks away, with no wire: a calibrated sculk sensor on top of the counter button's block hears it and powers that block for half a second, so the hold torch goes out just as for a counter press. The sensor is tuned to frequency 10 (a button press) by the lectern behind it (a 15-page book and quill open at page 10) and its comparator; untuned, it would also fire on the button's release and call twice. Vibrations pass through stone and machinery and only wool stops them, so keep wool off the straight line from the call button up to the sensor. The two white wool blocks on the counter must stay: opening the potion chest and the top dispenser firing with no bottles left are also frequency 10 and would call a batch. Proved on the redstone bench.",
   "tags": [
+    "redstone",
     "brewer",
     "brewing",
-    "button",
     "item transport",
-    "redstone",
-    "sculk",
-    "silver brewer",
-    "wireless"
+    "wireless",
+    "potion"
   ],
   "author": "Rexxstone, Klausmond; redesign by Buildprint",
   "source": "https://www.youtube.com/watch?v=tafjYzMePg0",

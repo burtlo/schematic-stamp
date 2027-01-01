@@ -48,7 +48,9 @@ const groupOf = ({ tags = [], steps }: Stamp): FurnishTile["group"] => (tags.inc
 
 export type Furnishing = ReturnType<typeof createFurnishing>;
 
-export function createFurnishing({ stamps, scene, assets, isPlain, show, panel, tip, pickRoom, redraw }: Deps) {
+export function createFurnishing({ stamps: listed, scene, assets, isPlain, show, panel, tip, pickRoom, redraw }: Deps) {
+  // What a piece is for is among its words, or its tags if nobody sorted them.
+  const stamps = listed.map((stamp) => (stamp.words ? { ...stamp, tags: [...(stamp.tags ?? []), ...stamp.words] } : stamp));
   const offered = stamps.filter(isFurniture).sort((a, b) => a.name.localeCompare(b.name));
   const byId = new Map(stamps.map((stamp) => [stamp.id, stamp]));
   const kinds = KINDS.filter((kind) => offered.some(({ tags }) => tags?.includes(kind)));

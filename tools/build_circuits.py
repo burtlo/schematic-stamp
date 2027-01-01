@@ -82,7 +82,7 @@ def slab_ladder(height: int) -> list[list[str]]:
 CIRCUITS = [
     dict(
         id="redstone-dust-staircase", name="Dust staircase (signal up or down)", nickname="dust staircase",
-        tags=["transmission", "vertical", "easy"], source=STUDIO + "/vertical-wire",
+        tags=["transmission", "vertical signal"], source=STUDIO + "/vertical-wire",
         layers=stairs_up(5),
         desc="Redstone dust climbs the side of a block onto the dust on top of it, so a staircase of"
              " solid blocks carries a signal up one block per step. Flip the lever at the bottom and the"
@@ -92,7 +92,7 @@ CIRCUITS = [
     ),
     dict(
         id="redstone-dust-spiral", name="Dust spiral (signal up in a 2x2 column)", nickname="dust spiral",
-        tags=["transmission", "vertical", "medium"], source=WIKI + "/Transmission",
+        tags=["transmission", "vertical signal"], source=WIKI + "/Transmission",
         layers=spiral(2),
         desc="The staircase wound around a 2 by 2 column: each block sits one higher and a quarter turn"
              " on from the last, with dust on top, so the signal climbs eight blocks in a 2 by 2"
@@ -101,7 +101,7 @@ CIRCUITS = [
     ),
     dict(
         id="redstone-slab-ladder", name="Slab ladder (signal up only)", nickname="slab ladder",
-        tags=["transmission", "vertical", "diode", "easy"], source=WIKI + "/Transmission",
+        tags=["transmission", "vertical signal"], source=WIKI + "/Transmission",
         layers=slab_ladder(8),
         desc="Upside-down slabs in a two-wide zigzag with dust on each. Slabs are not solid for"
              " redstone, so they never cut the dust, and the signal climbs the zigzag; it cannot come"
@@ -110,7 +110,7 @@ CIRCUITS = [
     ),
     dict(
         id="redstone-nor-gate", name="NOR gate", nickname="nor gate",
-        tags=["logic", "easy"], source=WIKI + "/Logic",
+        tags=["logic"], source=WIKI + "/Logic",
         layers=[["A-....", ".--StM", "B-...."]],
         palette={"t": "minecraft:redstone_wall_torch[facing=east]"},
         desc="The lamp is on only while both levers are off. Either lever powers the shared line into the"
@@ -118,7 +118,7 @@ CIRCUITS = [
     ),
     dict(
         id="redstone-nand-gate", name="NAND gate", nickname="nand gate",
-        tags=["logic", "easy"], source=WIKI + "/Logic",
+        tags=["logic"], source=WIKI + "/Logic",
         layers=[["A-St-..", "....--M", "B-St-.."]],
         palette={"t": "minecraft:redstone_wall_torch[facing=east]"},
         desc="The lamp goes off only when both levers are on. Each lever switches off its own torch;"
@@ -126,7 +126,7 @@ CIRCUITS = [
     ),
     dict(
         id="redstone-comparator-subtract", name="Comparator subtract mode", nickname="subtractor",
-        tags=["logic", "comparator", "medium"], source=STUDIO + "/comparator-subtractor",
+        tags=["logic"], source=STUDIO + "/comparator-subtractor",
         layers=[["Ac--------M", ".-.........", ".----B....."]],
         palette={"c": "minecraft:comparator[facing=west,mode=subtract]"},
         desc="A comparator in subtract mode outputs its back signal minus its side signal. The left"
@@ -137,7 +137,7 @@ CIRCUITS = [
     ),
     dict(
         id="redstone-sticky-piston", name="Sticky piston", nickname="sticky piston",
-        tags=["piston", "easy"], source=STUDIO + "/piston-push",
+        tags=["moving blocks"], source=STUDIO + "/piston-push",
         layers=[["A-pO"]],
         palette={"p": "minecraft:sticky_piston[facing=east]", "O": "minecraft:oak_planks"},
         desc="The simplest machine: the lever powers the dust, the dust points into the sticky piston,"
@@ -146,7 +146,7 @@ CIRCUITS = [
     ),
     dict(
         id="redstone-slime-platform", name="Slime platform", nickname="slime platform",
-        tags=["piston", "slime", "easy"], source=STUDIO + "/slime-platform",
+        tags=["moving blocks"], source=STUDIO + "/slime-platform",
         layers=[["....", "A-p.", "...."], ["..m.", "..m.", "..m."], ["..O.", "..O.", "..O."]],
         palette={"p": "minecraft:sticky_piston[facing=up]", "m": "minecraft:slime_block",
                  "O": "minecraft:oak_planks"},

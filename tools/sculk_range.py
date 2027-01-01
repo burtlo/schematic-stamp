@@ -131,7 +131,7 @@ for d in DESIGNS:
                source="https://minecraft.wiki/w/Calibrated_Sculk_Sensor", description=description)
     stamp_path = out / "stamp.json"
     stamp = json.loads(stamp_path.read_text(encoding="utf-8"))
-    stamp.update({"tags": ["redstone", "sculk", "wireless", "test", "lamp"], "nickname": d["nickname"],
+    stamp.update({"tags": ["redstone", "wireless", "test", "lamp"], "nickname": d["nickname"],
                   "variant": d["variant"], "family_size": 2})
     stamp_path.write_text(json.dumps(stamp, indent=2) + "\n", encoding="utf-8")
     generated(out, "materials.json", create=True).write_text(

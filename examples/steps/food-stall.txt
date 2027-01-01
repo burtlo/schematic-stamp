@@ -2,7 +2,7 @@ name: Food Stall
 category: details
 sourceId: ours
 id: steps-food-stall
-tags: stall, market, shop, minecart, cart, powered rail, barrel, tilted, garden, street, food, fruit, vendor, item frame
+tags: stall, market, shop, garden, street, food, fruit
 description: A market stall with food in tilted minecarts. Each cart leans on a sloped powered rail with no power, which holds it like a brake, and the food is in an item frame, held in front of the cart by a chain from the barrel behind. Build it facing east or west: on a north or south slope, carts side by side push each other down.
 legend:
   F minecraft:polished_diorite

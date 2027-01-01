@@ -1,6 +1,6 @@
 import type { Stamp } from "./stampBook";
 
-type Tagged = Pick<Stamp, "id" | "name" | "category"> & Partial<Pick<Stamp, "tags" | "facts" | "paletteBlocks" | "shape">>;
+type Tagged = Pick<Stamp, "id" | "name" | "category"> & Partial<Pick<Stamp, "tags" | "words" | "facts" | "paletteBlocks" | "shape">>;
 
 /** The palettes of a build share a card. */
 const sharedCard = (stamp: Tagged) => stamp.shape ?? stamp.id;
@@ -11,7 +11,7 @@ export type TagCount = { tag: string; count: number };
 /** Everything about a stamp the search box looks through, in lower case. */
 export function searchText(stamp: Tagged): string {
   const facts = (stamp.facts || []).map((row) => row[1]).join(" ");
-  return `${stamp.name} ${stamp.id} ${stamp.category.replaceAll("_", " ")} ${(stamp.tags || []).join(" ")} ${stamp.paletteBlocks ?? ""} ${facts}`.toLowerCase();
+  return `${stamp.name} ${stamp.id} ${stamp.category.replaceAll("_", " ")} ${[...(stamp.tags || []), ...(stamp.words || [])].join(" ")} ${stamp.paletteBlocks ?? ""} ${facts}`.toLowerCase();
 }
 
 /** How many builds have each tag. */

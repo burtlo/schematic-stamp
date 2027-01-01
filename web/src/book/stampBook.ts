@@ -127,6 +127,8 @@ export type Stamp = {
   /** The blocks the palette is named for. */
   paletteBlocks?: string;
   tags?: string[];
+  /** More words to find it by, such as "couch" for a sofa, and where Furnish may use it. Not shown. */
+  words?: string[];
   size?: string;
   previews: string[];
   /** The side that is the front, in quarter turns from the south, for stamps with a cover. */
@@ -229,7 +231,7 @@ export type Catalog = {
 /** Slim index entry as written to catalog.json. */
 export type CatalogEntry = Pick<
   Stamp,
-  "id" | "category" | "name" | "tags" | "size" | "blocks" | "main" | "summary" | "src" | "kinds" | "fit" | "added" | "facts" | "madeFrom" | "steps" | "shape" | "photos" | "front"
+  "id" | "category" | "name" | "tags" | "words" | "size" | "blocks" | "main" | "summary" | "src" | "kinds" | "fit" | "added" | "facts" | "madeFrom" | "steps" | "shape" | "photos" | "front"
 >;
 
 export const PREVIEW_COUNT = 4;

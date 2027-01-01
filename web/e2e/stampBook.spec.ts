@@ -4257,7 +4257,7 @@ test("puts furniture in a room on the plan, turns, keeps, saves and removes it",
   const errors = watchErrors(page);
   // A piece of its own, so it does not matter which furniture this copy has.
   const piece = { id: "e2e-barrel", category: "medieval_houses", name: "Test Barrel", tags: ["interior piece", "furniture"] };
-  const others = (catalog.stamps as Stamp[]).map((s) => ({ ...s, tags: s.tags?.filter((tag) => !/^interior (piece|set)$/.test(tag)) }));
+  const others = (catalog.stamps as Stamp[]).map((s) => ({ ...s, words: undefined, tags: s.tags?.filter((tag) => !/^interior (piece|set)$/.test(tag)) }));
   await page.route("**/catalog.json", (route) => route.fulfill({ json: { ...catalog, stamps: [...others, piece] } }));
   await page.route("**/library/medieval_houses/e2e-barrel/**", (route) =>
     route.request().url().includes("schematic.schem") ? route.fulfill({ body: barrelSchem() }) : route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg"/>' }),
@@ -4346,7 +4346,7 @@ test("furnishes a room as an idea, another way, back and out again, and leaves o
   const errors = watchErrors(page);
   const made = (id: string, name: string, tags: string[]) => ({ id: `e2e-${id}`, category: "medieval_houses", name, tags: ["interior piece", "furniture", ...tags] });
   const pieces = [made("one", "Test Shelf", ["bookshelf"]), made("two", "Test Case", ["bookcase"]), made("lamp", "Test Lamp", ["lamp"]), made("nook", "Test Nook", ["reading"])];
-  const others = (catalog.stamps as Stamp[]).map((s) => ({ ...s, tags: s.tags?.filter((tag) => !/^interior (piece|set)$/.test(tag)) }));
+  const others = (catalog.stamps as Stamp[]).map((s) => ({ ...s, words: undefined, tags: s.tags?.filter((tag) => !/^interior (piece|set)$/.test(tag)) }));
   await page.route("**/catalog.json", (route) => route.fulfill({ json: { ...catalog, stamps: [...others, ...pieces] } }));
   await page.route("**/library/medieval_houses/e2e-*/**", (route) =>
     route.request().url().includes("schematic.schem") ? route.fulfill({ body: barrelSchem() }) : route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg"/>' }),
@@ -4406,7 +4406,7 @@ test("keeps several floor plans for a house, each with its own furniture and roo
   test.skip(!house, "No houses in this library");
   const errors = watchErrors(page);
   const piece = { id: "e2e-one", category: "medieval_houses", name: "Test Shelf", tags: ["interior piece", "furniture", "bookshelf"] };
-  const others = (catalog.stamps as Stamp[]).map((s) => ({ ...s, tags: s.tags?.filter((tag) => !/^interior (piece|set)$/.test(tag)) }));
+  const others = (catalog.stamps as Stamp[]).map((s) => ({ ...s, words: undefined, tags: s.tags?.filter((tag) => !/^interior (piece|set)$/.test(tag)) }));
   await page.route("**/catalog.json", (route) => route.fulfill({ json: { ...catalog, stamps: [...others, piece] } }));
   await page.route("**/library/medieval_houses/e2e-*/**", (route) =>
     route.request().url().includes("schematic.schem") ? route.fulfill({ body: barrelSchem() }) : route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg"/>' }),

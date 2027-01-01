@@ -192,6 +192,17 @@ class ListViewDetailTests(unittest.TestCase):
         self.assertNotIn("facts", slim_record(record))
         self.assertEqual(slim_record(record, details=True)["facts"], facts)
 
+    def test_search_words_are_apart_from_the_tags(self) -> None:
+        from shopping_list import slim_record, stamp_tags
+
+        with tempfile.TemporaryDirectory() as raw:
+            (Path(raw) / "stamp.json").write_text(json.dumps({"tags": ["details", "sofa"], "words": ["couch"]}), encoding="utf-8")
+            self.assertEqual(stamp_tags(Path(raw)), ["details", "sofa"])
+            record = {"id": "a", "category": "details", "name": "A", "size": "1×1×1", "tags": stamp_tags(Path(raw)), "words": stamp_tags(Path(raw), "words")}
+        row = slim_record(record, details=True)
+        self.assertEqual((row["tags"], row["words"]), (["sofa"], ["couch"]))
+        self.assertNotIn("words", slim_record(record))
+
     def test_blocks_index_follows_catalog_order(self) -> None:
         from shopping_list import write_blocks_json
         stamps = [

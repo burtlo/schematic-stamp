@@ -2,7 +2,7 @@ name: Bakery Stall
 category: details
 sourceId: ours
 id: steps-bakery-stall
-tags: stall, market, shop, bakery, baker, bread, wheat, food, vendor, minecart, cart, powered rail, barrel, tilted, item frame, flower pot, street
+tags: stall, market, shop, bakery, food, street
 description: A baker's market stall. Bread, a cookie and a pumpkin pie lie in item frames on the counter, potted plants stand in tilted minecarts behind them, and ripe wheat grows at the back. The carts lean on sloped powered rails with no power, which hold them like a brake. Build it facing east or west: on a north or south slope, carts side by side push each other down. The wheat needs no water once it is planted.
 legend:
   F minecraft:polished_diorite
