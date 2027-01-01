@@ -72,6 +72,10 @@ const BLOCK_WIDTH = 96;
 const BLOCK_ROWS = 2;
 /** Looking for similar builds waits until the arrow keys rest. */
 const SIMILAR_MS = 120;
+/** The build shown before stays until all of the next one is there, but no longer than this. */
+const PATIENCE_MS = 500;
+/** As many small pictures as a row shows at once. */
+const IN_SIGHT = 8;
 
 /** Drawn on a flat sky, so it gets the white line around the build (pictureOutline.ts). */
 const isDrawn = (src: string) => !/\/photo_/.test(src);
@@ -82,6 +86,19 @@ export const shotAt = (stamp: Pick<Stamp, "previews" | "thumb">, shot: number): 
   return shots[Math.min(shot, shots.length - 1)] ?? stamp.thumb ?? "";
 };
 
+/** The address of a small picture in a row: of the angle chosen, for palettes. */
+const rowShot = (stamp: Stamp, angle: number) => (angle ? shotAt(stamp, angle) : stamp.thumb ?? shotAt(stamp, 0));
+
+/** Resolves once the pictures can be drawn without a wait, or cannot be had. */
+const loadPictures = (sources: string[]) =>
+  Promise.all(
+    sources.filter(Boolean).map((src) => {
+      const img = new Image();
+      img.src = src;
+      return img.decode().catch(() => {});
+    }),
+  );
+
 const more = (what: string) => `<button type="button" class="about-more" data-more="${what}" aria-expanded="false" hidden>more</button>`;
 
 export function mountBuildPage(source: PageSource, actions: PageActions): BuildPage {
@@ -90,7 +107,7 @@ export function mountBuildPage(source: PageSource, actions: PageActions): BuildP
   el.setAttribute("aria-label", "About this build");
   el.innerHTML = `
     <div class="page-picture">
-      <div class="page-shot"><img alt="" decoding="async" draggable="false"></div>
+      <div class="page-shot"><img alt="" decoding="sync" draggable="false"></div>
       <button type="button" class="page-over page-back" data-back hidden></button>
       <button type="button" class="page-over page-open" data-open title="Open it in the viewer (Enter)">${icon("maximize", 14)}<span>Open</span></button>
       <div class="page-over page-pager" role="group" aria-label="Pictures">
@@ -123,6 +140,10 @@ export function mountBuildPage(source: PageSource, actions: PageActions): BuildP
   const gameButton = $<HTMLButtonElement>("[data-game]");
 
   let stamp: Stamp | null = null;
+  /** The stamp to show next, while the rest of it is on its way. */
+  let waiting: Stamp | null = null;
+  /** Its picture, there already. */
+  let ready = "";
   let shot = 0;
   /** The palette shown before this one, to tell which blocks are new. */
   let before: Stamp | null = null;
@@ -146,13 +167,13 @@ export function mountBuildPage(source: PageSource, actions: PageActions): BuildP
     paintBackdrop(picture.parentElement!, stamp!);
     if (picture.dataset.src !== src) {
       picture.dataset.src = src;
-      const next = new Image();
-      next.src = src;
-      void next.decode().catch(() => {}).then(() => {
+      const put = () => {
         if (picture.dataset.src !== src) return;
         picture.src = src;
         picture.parentElement!.classList.toggle("outlined", isDrawn(src));
-      });
+      };
+      if (ready === src) put();
+      else void loadPictures([src]).then(put);
     }
     const dots = $(".page-dots");
     if (dots.childElementCount !== shots.length) {
@@ -218,6 +239,12 @@ export function mountBuildPage(source: PageSource, actions: PageActions): BuildP
     paintMore("setup", steps.length > 0);
   }
 
+  /** Those of a row that are seen first: from the start, or around the chosen palette, which is scrolled to. */
+  function sighted(stamps: Stamp[], chosen = stamp): Stamp[] {
+    const at = stamps.findIndex(({ id }) => id === chosen?.id);
+    return stamps.slice(Math.max(0, at - IN_SIGHT), Math.max(at, 0) + IN_SIGHT);
+  }
+
   /** A row of small pictures, one line of them until opened. Pictures stay in the page while only the chosen one changes. */
   function paintRow(name: string, stamps: Stamp[], angle: number): void {
     const box = part(name);
@@ -227,10 +254,11 @@ export function mountBuildPage(source: PageSource, actions: PageActions): BuildP
     const key = `${angle} ${stamps.map(({ id, photos }) => id + (photos?.[1] ?? "")).join()}`;
     if (row.dataset.key !== key) {
       row.dataset.key = key;
+      const inSight = sighted(stamps);
       row.innerHTML = stamps
         .map((other) => {
-          const src = angle ? shotAt(other, angle) : other.thumb ?? shotAt(other, 0);
-          return `<button type="button" class="page-thumb${isDrawn(src) && !(other.photos && !angle) ? " outlined" : ""}" data-${name === "palettes" ? "palette" : "visit"}="${esc(other.id)}"${backdropAttrs(other)} title="${esc([name === "palettes" ? paletteName(other) : other.name, other.main?.join(", ")].filter(Boolean).join("\n"))}" aria-label="${esc(other.name)}"><img src="${esc(src)}" alt="" loading="lazy" decoding="async"></button>`;
+          const src = rowShot(other, angle);
+          return `<button type="button" class="page-thumb${isDrawn(src) && !(other.photos && !angle) ? " outlined" : ""}" data-${name === "palettes" ? "palette" : "visit"}="${esc(other.id)}"${backdropAttrs(other)} title="${esc([name === "palettes" ? paletteName(other) : other.name, other.main?.join(", ")].filter(Boolean).join("\n"))}" aria-label="${esc(other.name)}"><img src="${esc(src)}" alt=""${inSight.includes(other) ? ' decoding="sync"' : ' loading="lazy" decoding="async"'}></button>`;
         })
         .join("");
     }
@@ -302,27 +330,56 @@ export function mountBuildPage(source: PageSource, actions: PageActions): BuildP
     paintSimilar();
   }
 
-  function show(next: Stamp | null, as?: "palette" | "visit"): void {
-    const last = stamp;
-    if (next?.id !== last?.id) {
-      source.game.close();
-      if (as === "palette") before = last;
-      else {
-        before = null;
-        shot = 0;
-        opened = new Set();
-        el.scrollTop = 0;
-        part("palettes").querySelector(".page-row")!.scrollLeft = 0;
-        part("similar").querySelector(".page-row")!.scrollLeft = 0;
-        if (as !== "visit") trail = [];
-      }
+  /** Change to another stamp, all at once. */
+  function change(next: Stamp | null, as?: "palette" | "visit"): void {
+    if (as === "palette") before = stamp;
+    else {
+      before = null;
+      shot = 0;
+      opened = new Set();
+      el.scrollTop = 0;
+      part("palettes").querySelector(".page-row")!.scrollLeft = 0;
+      part("similar").querySelector(".page-row")!.scrollLeft = 0;
+      if (as !== "visit") trail = [];
     }
+    waiting = null;
     stamp = next;
     paint();
-    if (!next || next.id === last?.id) return;
+    if (!next) return;
     revealPalette();
-    // The palette before may still be on its way too, when they are clicked quickly.
-    void Promise.all([source.details(next), before && source.details(before)]).then(() => stamp === next && paint());
+    // Not there yet when the page opens, or after waiting long enough.
+    if (similar.id !== next.id) void Promise.all([source.details(next), before && source.details(before)]).then(() => stamp === next && paint());
+  }
+
+  /** Fetch everything the page shows of a stamp. Gives up when another is asked for meanwhile, as when an arrow key is held. */
+  async function prepare(next: Stamp, as?: "palette" | "visit"): Promise<void> {
+    const angle = as === "palette" ? shot : 0;
+    const src = shotAt(next, angle);
+    const palettes = source.palettesOf(next);
+    await Promise.all([source.details(next), as === "palette" && source.details(stamp!), loadPictures([src, ...(palettes.length > 1 ? sighted(palettes, next).map((other) => rowShot(other, angle)) : [])])]);
+    if (waiting !== next) return;
+    ready = src;
+    const found = similarBuilds(next, source.all());
+    await loadPictures(found.slice(0, IN_SIGHT).map((other) => rowShot(other, 0)));
+    if (waiting === next) similar = { id: next.id, found };
+  }
+
+  function show(next: Stamp | null, as?: "palette" | "visit"): void {
+    if (next && next.id === waiting?.id) return;
+    waiting = null;
+    if (next?.id === stamp?.id) {
+      stamp = next;
+      return paint();
+    }
+    source.game.close();
+    if (!next || !stamp) change(next, as);
+    else {
+      waiting = next;
+      // The palette clicked is marked at once.
+      if (as === "palette") for (const button of part("palettes").querySelectorAll<HTMLElement>("[data-palette]")) button.setAttribute("aria-pressed", String(button.dataset.palette === next.id));
+      const late = new Promise((resolve) => setTimeout(resolve, PATIENCE_MS));
+      void Promise.race([prepare(next, as), late]).then(() => waiting === next && change(next, as));
+    }
   }
 
   function turn(to: number): void {
@@ -354,6 +411,7 @@ export function mountBuildPage(source: PageSource, actions: PageActions): BuildP
     }
     const visit = at("visit") && similar.found.find(({ id }) => id === at("visit")!.dataset.visit);
     if (visit) {
+      if (visit.id === waiting?.id) return;
       trail.push(stamp);
       return actions.onVisit(visit);
     }

@@ -18,13 +18,15 @@ export type PopOutOptions = {
   place: (button: DOMRect) => void;
   /** False while the panel has to stay, like halfway through saving. */
   mayClose: () => boolean;
+  /** How round its corners are once open; a panel that keeps the name of its button on show has the button's. */
+  round?: string;
 };
 
 /**
  * A panel that grows out of its button and shrinks back into it. It is clipped to the button's box, so what the button
  * shows can stay put while the panel opens around it. A press outside or Escape closes it.
  */
-export function popOut({ button: given, pop, place, mayClose }: PopOutOptions): PopOut {
+export function popOut({ button: given, pop, place, mayClose, round = "12px" }: PopOutOptions): PopOut {
   let closing: ReturnType<typeof setTimeout> | undefined;
   let shown = false;
   const current = () => (typeof given === "function" ? given() : given);
@@ -57,8 +59,8 @@ export function popOut({ button: given, pop, place, mayClose }: PopOutOptions): 
     }
     pop.inert = false;
     pop.classList.add("open");
-    pop.style.clipPath = "inset(0 round 12px)";
-    pop.style.borderRadius = "12px";
+    pop.style.clipPath = `inset(0 round ${round})`;
+    pop.style.borderRadius = round;
     button.setAttribute("aria-expanded", "true");
     button.classList.add("under-pop");
   }

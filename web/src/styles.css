@@ -2095,7 +2095,7 @@ kbd {
 .book-head .book-home:disabled { opacity: 1; border-color: transparent; background: none; color: var(--gold); }
 .book-head .book-home:hover:not(:disabled) { border-color: var(--gold); color: var(--gold); }
 /* The name of the place, where the panel has it too. */
-.book-head .book-place { display: inline-flex; align-items: center; gap: 0.3rem; min-width: 0; max-width: 20rem; min-height: 2rem; margin-left: -0.35rem; padding: 0.15rem 0.35rem; border-color: transparent; border-radius: 8px; background: none; color: var(--gold); font-size: 1.05rem; font-weight: 700; }
+.book-head .book-place { display: inline-flex; align-items: center; gap: 0.3rem; min-width: 0; max-width: 20rem; min-height: 2rem; margin-left: 0.1rem; padding: 0.15rem 0.35rem; border-color: transparent; border-radius: 8px; background: none; color: var(--gold); font-size: 1.05rem; font-weight: 700; }
 .book-head .book-place:hover { border-color: var(--gold); background: rgba(var(--fg-rgb), 0.06); }
 .place-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .book-place svg, .place-menu .pop-head svg { position: static; flex: none; opacity: 0.8; }
@@ -2355,6 +2355,9 @@ button.page-over:hover { background: rgba(12, 20, 38, 0.85); }
 .page-head > :is(.head-actions, .type-choice) { grid-area: 1 / 2; align-self: end; }
 .page-head > .type-choice { justify-self: end; }
 .page-head > .type-problem { grid-column: 1 / -1; grid-row: 2; }
+/* Room for a name of two lines and for two lines under each block, so what is below stays put from build to build. */
+@media (min-width: 601px) { :root:not([data-phone]) .page-head { min-height: 2.875rem; } }
+.page-block > span:last-child { min-height: 2.5em; }
 .page-credit { margin: 0.55rem 0 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
 .page-credit a { color: inherit; text-underline-offset: 0.2em; }
 .page-credit a:hover { color: var(--text); }

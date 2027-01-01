@@ -1777,6 +1777,31 @@ test("scroll bars are the same slim ones on the left, on the right and in the ga
   for (const list of [".book-pages", ".book-facing", ".book-filters .block-ideas"]) expect(await bar(list), list).toEqual(right);
 });
 
+test("book: choosing another build changes the details once, with everything there", async ({ page }) => {
+  await openLoaded(page, `/#/redstone/${andGate.id}`);
+  await page.locator("#hud-book-open").click();
+  await expect(page.locator('.book-facing [data-part="similar"] img').first()).toBeVisible();
+  await page.evaluate(() => {
+    const seen: string[] = ((window as unknown as { seen: string[] }).seen = []);
+    const look = () => {
+      const el = document.querySelector(".book-facing")!;
+      const top = el.getBoundingClientRect().top;
+      const parts = [...el.querySelectorAll<HTMLElement>("section")].map((part) => (part.hidden ? "-" : Math.round(part.getBoundingClientRect().top - top)));
+      const similar = [...el.querySelectorAll('[data-part="similar"] button')].map((button) => (button as HTMLElement).dataset.visit);
+      const now = [el.querySelector("h2")!.textContent, el.querySelector(".page-shot img")!.getAttribute("src"), el.querySelector(".page-blocks")!.textContent, similar, parts].join("|");
+      if (now !== seen.at(-1)) seen.push(now);
+      requestAnimationFrame(look);
+    };
+    look();
+  });
+  const name = await page.locator(".book-facing h2").innerText();
+  await page.locator(".book-grid .book-tile:not(.focus)").first().click();
+  await expect(page.locator(".book-facing h2")).not.toHaveText(name);
+  // What would come late has come by now.
+  await page.waitForTimeout(600);
+  expect(await page.evaluate(() => (window as unknown as { seen: string[] }).seen)).toHaveLength(2);
+});
+
 test("book: the name of the place opens the categories with their pictures, and the tags", async ({ page }) => {
   const errors = watchErrors(page);
   await openLoaded(page, `/#/redstone/${andGate.id}`);
@@ -1793,6 +1818,12 @@ test("book: the name of the place opens the categories with their pictures, and 
   await expect(menu.locator('[data-place="redstone"]')).toHaveAttribute("aria-current", "true");
   await expect(menu.locator('[data-place="redstone"] img')).toBeVisible();
   await expect(menu.locator(".place-tags h3")).toHaveText("Tags in Redstone");
+
+  // Its corners are the button's, and the button keeps clear of the slash before it.
+  const round = (el: Element) => getComputedStyle(el).borderTopLeftRadius;
+  expect(await menu.evaluate(round)).toBe(await name.evaluate(round));
+  const slash = (await page.locator(".book-nav .hud-crumb-sep").boundingBox())!;
+  expect((await name.boundingBox())!.x - slash.x - slash.width).toBeGreaterThan(3);
 
   // A tag says how many it will show.
   const tag = menu.locator("[data-place-tag]").first();
@@ -2331,8 +2362,8 @@ test("book: O opens full screen on the open stamp; arrows, pages, Enter opens it
   await page.keyboard.press("ArrowRight");
   const after = await book.locator(".book-tile.focus").getAttribute("data-index");
   expect(Number(after)).toBe(Number(before) + 1);
+  await expect(book.locator(".book-facing h2")).not.toHaveText(andGate.name);
   const next = await book.locator(".book-facing h2").innerText();
-  expect(next).not.toBe(andGate.name);
 
   await page.keyboard.press("Home");
   await expect(book.locator(".book-tile.focus")).toHaveAttribute("data-index", "0");
