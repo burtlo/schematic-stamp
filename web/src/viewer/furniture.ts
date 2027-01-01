@@ -7,6 +7,7 @@ import type { SchematicVolume } from "../schem/parseSchem";
 import { turnedPlace, turnStand, turnState } from "../schem/turnState";
 import { itemsFor } from "./blockSwap";
 import { PASSABLE, spacesIn, type FloorPlan } from "./floors";
+import { usesOf } from "./placement";
 import { USED } from "./rooms";
 
 /** One block of a piece; `from` is its place in the stamp. A `y` below 0 is sunk in the floor. */
@@ -29,6 +30,8 @@ export type Piece = {
   fixed: boolean;
   /** Hangs from the ceiling. */
   hangs: boolean;
+  /** Which of its blocks are something to use, like a bed or a chest. */
+  uses: number[];
 };
 
 /** A piece in a house. `x` and `z` are its corner once turned, `y` the layer it stands in. */
@@ -120,6 +123,7 @@ export function liftPiece(volume: SchematicVolume, isPlain: (state: string) => b
     backed: wall[0] || (long > 1 && tall > 1 && back.size >= wide * tall * 0.7 && back.size > front),
     fixed,
     hangs: !floor && !wall[0] && all.some(({ y, state }) => y === 0 && state.includes("hanging=true")),
+    uses: usesOf({ width: wide, length: long, blocks: all }, isPlain),
   };
 }
 
@@ -275,8 +279,11 @@ const TURNING_COSTS = 0.3;
 /** Problems by how much they say, the most last. */
 const TELLING = ["Outside", "Does not fit", "Something", "The floor", "The ceiling", "Too tall"];
 
+/** What to say of a spot that fits, by its `fitter` and by `roomRules`: a door in the way first, a wall to hang on last. */
+export const worstOf = (warning: string, spoils: string): string => (/door/.test(warning) ? warning : spoils || warning);
+
 /** The best way to put a piece at a place, or with a problem when there is none. The place is always under the piece. */
-export function bestSpot(fit: ReturnType<typeof fitter>, piece: Piece, place: number, turns: number[], now: number, room: Uint8Array, width: number): Spot {
+export function bestSpot(fit: ReturnType<typeof fitter>, piece: Piece, place: number, turns: number[], now: number, room: Uint8Array, width: number, rules: (piece: Piece, x: number, y: number, z: number) => string = () => ""): Spot {
   const [px, pz] = [place % width, Math.floor(place / width)];
   let best: Spot | null = null;
   let most = -Infinity;
@@ -292,6 +299,7 @@ export function bestSpot(fit: ReturnType<typeof fitter>, piece: Piece, place: nu
         if (!nearly || telling > nearly.telling || (telling === nearly.telling && far < nearly.far)) nearly = { spot: { ...found, x, z, turn }, telling, far };
         continue;
       }
+      found.warning = worstOf(found.warning, rules(turned, x, found.y, z));
       const score = (piece.backed ? BACK_WORTH * backing(turned, turn, x, z, room, width) : 0) - far - (found.warning ? WARNING_COSTS : 0);
       if (score > most) [best, most] = [{ ...found, x, z, turn }, score];
     }
