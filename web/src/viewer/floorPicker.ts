@@ -63,7 +63,7 @@ export function addFloor(floors: Floor[], at: number, height: number): { floors:
   return { floors: [...floors.slice(0, under + 1), added, ...floors.slice(under + 1)], at: under + 1 };
 }
 
-export function mountFloorPicker(after: HTMLElement, look: (floors: Floor[], at: number | null, plan: boolean) => void, point: (floor: number | null) => void): FloorPicker {
+export function mountFloorPicker(after: HTMLElement, look: (floors: Floor[], at: number | null, plan: boolean, spread: boolean) => void, point: (floor: number | null) => void): FloorPicker {
   const root = document.createElement("section");
   root.id = "floor-picker";
   root.hidden = true;
@@ -73,6 +73,8 @@ export function mountFloorPicker(after: HTMLElement, look: (floors: Floor[], at:
   let floors: Floor[] = [];
   let at: number | null = null;
   let plan = false;
+  /** All floors side by side on the plan. */
+  let spread = false;
   let panel: FloorsPanel | null = null;
   /** The floor to come back to. */
   let lastAt = 0;
@@ -89,7 +91,7 @@ export function mountFloorPicker(after: HTMLElement, look: (floors: Floor[], at:
           <button type="button" data-role="plan" aria-pressed="${plan}" title="Floor plan, from straight above (Y)">${icon("ruler", 18)}<span>Plan</span></button>
         </div>`;
     if (focused) root.querySelector<HTMLElement>(`[data-role="${focused}"]:not(:disabled)`)?.focus();
-    panel?.show(house && at !== null ? { floors, at, side: house.side, fixed: Boolean(readFixed()[house.key]), canAdd: addFloor(floors, at, house.height) !== null } : null);
+    panel?.show(house && at !== null ? { floors, at, side: house.side, spread: plan && spread, fixed: Boolean(readFixed()[house.key]), canAdd: addFloor(floors, at, house.height) !== null } : null);
   }
 
   function go(next: number | null, onPlan = plan): void {
@@ -97,7 +99,8 @@ export function mountFloorPicker(after: HTMLElement, look: (floors: Floor[], at:
     at = next === null ? null : Math.max(0, Math.min(floors.length - 1, next));
     plan = at !== null && onPlan;
     if (at !== null) lastAt = at;
-    look(floors, at, plan);
+    spread &&= plan && floors.length > 1;
+    look(floors, at, plan, spread);
     paint();
   }
 
@@ -138,6 +141,7 @@ export function mountFloorPicker(after: HTMLElement, look: (floors: Floor[], at:
     open(next, stay) {
       const was = stay ? at : null;
       const wasPlan = plan;
+      spread &&= was !== null;
       house = next;
       floors = (next && readFixed()[next.key]) ?? next?.found ?? [];
       if (!stay) lastAt = 0;
@@ -149,6 +153,10 @@ export function mountFloorPicker(after: HTMLElement, look: (floors: Floor[], at:
     mountPanel(host) {
       panel = mountFloorsPanel(host, {
         pick: (floor) => go(floor),
+        spread() {
+          spread = !(plan && spread);
+          go(at, true);
+        },
         point,
         place: (all, floor, base) => placeFloor(all, floor, base, house!.height)[floor].base,
         move(floor, base) {

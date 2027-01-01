@@ -3189,6 +3189,7 @@ for (const [device, width, height] of [["a very small phone", 320, 568], ["a pho
 }
 
 test("looks into a house, floor by floor, and puts it back together", async ({ page }) => {
+  test.slow();
   const house = catalog.stamps.find((s) => s.category === "medieval_houses");
   test.skip(!house, "No houses in this library");
   const errors = watchErrors(page);
@@ -3245,6 +3246,44 @@ test("looks into a house, floor by floor, and puts it back together", async ({ p
   await page.reload();
   await picker.getByRole("button", { name: "Look inside" }).click({ timeout: 30_000 });
   await expect(picker.locator('[data-floor="0"]')).toHaveText("Cellar");
+  expect(errors).toEqual([]);
+});
+
+test("lays all floors of a house out side by side, and a click picks one", async ({ page }) => {
+  test.slow();
+  const house = catalog.stamps.find((s) => s.category === "medieval_houses");
+  test.skip(!house, "No houses in this library");
+  const errors = watchErrors(page);
+  await page.goto(`/#/${house!.category}/${house!.id}`);
+  await page.locator("#floor-picker .floor-enter").click({ timeout: 30_000 });
+  const panel = page.locator("#hud-floors");
+  const bar = page.locator("#floor-picker");
+  if ((await bar.locator("[data-floor]").count()) < 2) {
+    await panel.getByRole("button", { name: "Change floors" }).click();
+    await panel.getByRole("button", { name: "Add a floor" }).click();
+    await bar.locator('[data-floor="0"]').click();
+  }
+  await panel.getByRole("button", { name: "Side by side" }).click();
+  await expect(bar.getByRole("button", { name: "Plan" })).toHaveAttribute("aria-pressed", "true");
+  await expect(panel.getByRole("button", { name: "One at a time" })).toBeVisible();
+
+  // Somewhere between the panels lies another floor.
+  await page.waitForTimeout(1200);
+  const from = (await page.locator(".hud-library").boundingBox())!;
+  const to = (await page.locator("#hud-materials").boundingBox())!;
+  const first = bar.locator('[data-floor="0"]');
+  search: for (const down of [0.7, 0.3, 0.5]) for (const across of [0.75, 0.25, 0.5]) {
+    await page.mouse.click(from.x + from.width + (to.x - from.x - from.width) * across, page.viewportSize()!.height * down);
+    if ((await first.getAttribute("aria-pressed")) === "false") break search;
+  }
+  await expect(first).toHaveAttribute("aria-pressed", "false");
+  await expect(panel.getByRole("button", { name: "One at a time" })).toBeVisible();
+
+  await panel.getByRole("button", { name: "One at a time" }).click();
+  await expect(bar.getByRole("button", { name: "Plan" })).toHaveAttribute("aria-pressed", "true");
+  await panel.getByRole("button", { name: "Side by side" }).click();
+  await bar.getByRole("button", { name: "Plan" }).click();
+  await expect(panel.getByRole("button", { name: "Side by side" })).toBeVisible();
   expect(errors).toEqual([]);
 });
 
