@@ -76,6 +76,10 @@ const FEW = 0.12;
 const ALIKE = 9;
 /** A material with more than this much of it above the base is not the base, but mixed into the wall. */
 const ABOVE_BASE = 0.2;
+/** A block this near in color can stand in for a wall's own, where that has no stairs, slab or wall. */
+const STANDS_IN = 15;
+/** Copper that turns green with time. */
+const TURNS = /^(?!waxed_).*copper/;
 /** Colors with at least this much color in them have a hue, and hues within this many degrees are the same one. */
 const COLORFUL = 10;
 const SAME_HUE = 25;
@@ -96,11 +100,14 @@ export type PlacedSource = { id: string; part: Role; turn: number };
 
 const colorOf = (id: string) => BLOCK_COLORS[id.replace("minecraft:", "")];
 
-/** Whether two materials look like one side by side. */
-export function alike(a: string, b: string): boolean {
+/** How different two materials look; without end when the color of one is not known. */
+function difference(a: string, b: string): number {
   const [one, other] = [colorOf(a), colorOf(b)];
-  return !!one && !!other && Math.hypot(one[0] - other[0], one[1] - other[1], one[2] - other[2]) < ALIKE;
+  return one && other ? Math.hypot(one[0] - other[0], one[1] - other[1], one[2] - other[2]) : Infinity;
 }
+
+/** Whether two materials look like one side by side. */
+export const alike = (a: string, b: string): boolean => difference(a, b) < ALIKE;
 
 /** Whether two materials are lighter and darker shades of one color. */
 export function sameHue(a: string, b: string): boolean {
@@ -286,21 +293,34 @@ export type BuildPalette = { id: string; name: string; blocks: string[]; swaps: 
 
 const STAIRS = "minecraft:oak_stairs";
 
+/** The materials that can stand in for one, nearest in color first. */
+function standIns(block: string): string[] {
+  const id = `minecraft:${block}`;
+  return Object.keys(BLOCK_COLORS)
+    .filter((other) => other !== block && !TURNS.test(other) && difference(id, `minecraft:${other}`) < STANDS_IN)
+    .sort((a, b) => difference(id, `minecraft:${a}`) - difference(id, `minecraft:${b}`));
+}
+
 /** The swaps for every combination. A block stays as built when none of the combination comes in its shape. */
 export function buildPalettes(catalog: SwapCatalog, placed: PlacedSource[]): BuildPalette[] {
   const fits = new Map(placed.map(({ id }) => [id, new Set(mixable(catalog, id).map((block) => block.id))]));
   const stairs = new Set(mixable(catalog, STAIRS).map((block) => block.id));
   const hasStairs = (block: string) => fitted(catalog, `minecraft:${block}`, STAIRS, stairs) !== undefined;
+  const made = new Map(placed.map(({ id }) => [id, materialFor(catalog, id) ?? id]));
+  const masonry = placed.filter(({ id, part }) => part === "wall" && !PLANKS.test(made.get(id)!)).map(({ id }) => made.get(id)!);
+  // Wood in a wall is a beam, unless it is there for its color among stone or clay.
+  const isBeam = ({ id }: PlacedSource) => PLANKS.test(made.get(id)!) && !masonry.some((other) => alike(other, made.get(id)!));
   return COMBINATIONS.map(({ id, name, blocks }) => {
     const at = BUILD_PARTS[id];
     // Ridges stand out from the roof, and are mostly stairs.
     const ridge = [at.trim, at.base, at.wall, at.post, ...blocks].find((block) => block !== at.roof && hasStairs(block)) ?? at.roof;
     const main = [at.wall, at.roof, at.post, at.base, at.trim];
     const accents = blocks.filter((block) => !main.includes(block));
+    const likeWall = standIns(at.wall);
     const swaps: SwapChoice = {};
     for (const source of placed) {
       const own = source.part === "ridge" ? ridge : source.part === "accent" ? accents[source.turn % accents.length] ?? at.trim : at[source.part];
-      for (const block of [own, at.trim, at.roof, at.wall, at.base, ...blocks]) {
+      for (const block of [own, ...(source.part === "wall" && !isBeam(source) ? likeWall : []), at.trim, at.roof, at.wall, at.base, ...blocks]) {
         const to = fitted(catalog, `minecraft:${block}`, source.id, fits.get(source.id)!);
         if (!to) continue;
         if (to !== source.id) swaps[source.id] = { to };
