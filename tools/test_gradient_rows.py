@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from gradient_rows import TEXTURES, gradients, is_same, row
+from gradient_rows import TEXTURES, combinations, gradients, is_same, row
 from layout_to_stamp import build
 
 
@@ -19,6 +19,12 @@ class GradientRowTests(unittest.TestCase):
         self.assertTrue(all(len(blocks) >= 5 for _, _, blocks in found))
         with self.assertRaises(ValueError):
             gradients("export const GRADIENTS = [\n  { id: 5 },\n];")
+
+    def test_reads_every_combination_of_the_design_tab(self) -> None:
+        source = TEXTURES.read_text(encoding="utf-8")
+        found = combinations(source)
+        self.assertEqual(len(found), source.count('{ id: "combo-'))
+        self.assertTrue(all(len(blocks) >= 5 and builds >= 5 for _, _, blocks, builds in found))
 
     def test_a_row_is_flat_and_in_order(self) -> None:
         blocks = ["white_wool", "stone", "black_concrete"]

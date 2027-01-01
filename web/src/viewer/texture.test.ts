@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { SchematicVolume } from "../schem/parseSchem";
 import { swapCatalog, swapCells, swapMaterials, swappedRows, swapSources, swapVolume } from "./blockSwap";
-import { findPalette, GRADIENTS, isFlat, MAX_MIX, mixable, newTexture, otherShapes, palettesFor, PALETTES, PATTERNS, putPalette, readDeleted, readPalettes, shares, textureCells, toPalette, withPalette, writeDeleted, writePalettes, type Pattern, type SavedPalette, type Texture } from "./texture";
+import { COMBINATIONS, findPalette, GRADIENTS, isFlat, MAX_MIX, mixable, newTexture, otherShapes, palettesFor, PALETTES, PATTERNS, putPalette, readDeleted, readPalettes, shares, textureCells, toPalette, withPalette, writeDeleted, writePalettes, type Pattern, type SavedPalette, type Texture } from "./texture";
 
 const [W, H, L] = [20, 12, 20];
 const cells = Array.from({ length: W * H * L }, (_, i) => i);
@@ -134,10 +134,25 @@ describe("color gradients", () => {
   const offer = (shown: string) => palettesFor(colors, `minecraft:${shown}`).find(({ id }) => id === "color-white-to-black")!;
 
   it("have names and blocks of their own, and fit in one texture", () => {
-    const all = [...PALETTES, ...GRADIENTS];
+    const all = [...PALETTES, ...GRADIENTS, ...COMBINATIONS];
     assert.equal(new Set(all.map(({ id }) => id)).size, all.length);
     assert.equal(new Set(all.map(({ name }) => name)).size, all.length);
     for (const { name, blocks: own } of GRADIENTS) assert.ok(new Set(own).size === own.length && own.length <= MAX_MIX && own.length >= 5, name);
+    for (const { name, blocks: own } of COMBINATIONS) assert.ok(new Set(own).size === own.length && own.length <= 6 && own.length >= 5, name);
+  });
+
+  it("have combinations beside them, mostly the first block with the last as accents", () => {
+    const { id, blocks: own } = COMBINATIONS[0];
+    const some = swapCatalog({
+      solids: [...own, "dirt"].map((block) => [`minecraft:${block}`, block, 1]),
+      blocks: [...own, "dirt"].map((block): [string, string, string, string] => [`minecraft:${block}`, `minecraft:${block}`, block, "solid"]),
+      families: { solid: { props: {}, usual: {} } },
+      looks: ["solid"],
+    });
+    const on = (shown: string) => palettesFor(some, `minecraft:${shown}`).find((other) => other.id === id)!;
+    assert.deepEqual([on("dirt").base, on("dirt").weights, on("dirt").combination], [0, [4, 3, 2, 2, 1], true]);
+    assert.deepEqual([on(own[0]).base, on(own[0]).weights], [4, [3, 2, 2, 1]]);
+    assert.equal(palettesFor(catalog, "minecraft:stone").some((other) => other.combination), false, "too few of its blocks");
   });
 
   it("take the block's place in equal parts, and keep their order when it is one of them", () => {
