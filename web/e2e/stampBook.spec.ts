@@ -30,7 +30,11 @@ function watchErrors(page: Page): string[] {
   return errors;
 }
 
-test.beforeEach(async ({ page }) => {
+test.beforeEach(async ({ page, context }) => {
+  // The server starts Python to answer these, for every page: slow with many tests at once, and different on each computer.
+  // A test that needs another answer gives its own with page.route, which goes first.
+  await context.route("**/import/game", (route) => route.fulfill({ json: { ready: true } }));
+  await context.route("**/photos", (route) => route.fulfill({ json: { state: "idle", ready: true } }));
   await page.addInitScript(() => {
     if (!sessionStorage.getItem("e2e-cleared")) {
       localStorage.clear();
