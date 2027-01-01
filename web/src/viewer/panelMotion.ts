@@ -30,15 +30,18 @@ export function fadePage(page: HTMLElement, on: boolean, done: () => void = () =
   }, () => {});
 }
 
-type Size = { height: number; opacity?: number; squash?: boolean };
+type Size = { height: number; opacity?: number; squash?: boolean; gap?: number };
 
 function keyframe(size: Size): Keyframe {
   const px = `${size.height}px`;
   const frame: Keyframe = { height: px, flexBasis: px, flexGrow: 0, flexShrink: 0, minHeight: "0px", maxHeight: "none" };
   if (size.opacity !== undefined) frame.opacity = size.opacity;
-  if (size.squash) Object.assign(frame, { paddingTop: "0px", paddingBottom: "0px", borderTopWidth: "0px", borderBottomWidth: "0px" });
+  if (size.squash) Object.assign(frame, { paddingTop: "0px", paddingBottom: "0px", borderTopWidth: "0px", borderBottomWidth: "0px", marginTop: `${-(size.gap ?? 0)}px` });
   return frame;
 }
+
+/** The space a panel's column keeps before it, which comes and goes with the panel. */
+const gapBefore = (panel: HTMLElement): number => parseFloat(getComputedStyle(panel.parentElement!).rowGap) || 0;
 
 /** Run one height animation, clipping the panel meanwhile; resolves when it ends or is replaced. */
 function animateHeight(panel: HTMLElement, from: Size, to: Size): Promise<boolean> {
@@ -101,15 +104,15 @@ export function showPanel(panel: HTMLElement): void {
   panel.hidden = false;
   if (reducedMotion()) return;
   const to = panel.getBoundingClientRect().height;
-  void animateHeight(panel, { height: from, opacity: from ? 1 : 0, squash: !from }, { height: to, opacity: 1 });
+  void animateHeight(panel, { height: from, opacity: from ? 1 : 0, squash: !from, gap: gapBefore(panel) }, { height: to, opacity: 1 });
 }
 
 /** Ease a visible panel from the height it had (measured before its content changed) to its new height. */
 export function animateResize(panel: HTMLElement, from: number): void {
   if (reducedMotion() || panel.hidden || panel.classList.contains("leaving")) return;
+  interrupt(panel);
   const to = panel.getBoundingClientRect().height;
   if (Math.abs(to - from) < 1) return;
-  interrupt(panel);
   void animateHeight(panel, { height: from }, { height: to });
 }
 
@@ -122,7 +125,7 @@ export function hidePanel(panel: HTMLElement): void {
   }
   const from = interrupt(panel);
   panel.classList.add("leaving");
-  void animateHeight(panel, { height: from, opacity: 1 }, { height: 0, opacity: 0, squash: true }).then((finished) => {
+  void animateHeight(panel, { height: from, opacity: 1 }, { height: 0, opacity: 0, squash: true, gap: gapBefore(panel) }).then((finished) => {
     if (!finished) return;
     panel.classList.remove("leaving");
     panel.hidden = true;

@@ -3305,6 +3305,52 @@ test("a build's picture flies into the 3D view and back to its tile, and leaves 
   expect(errors).toEqual([]);
 });
 
+test("Design opens its palettes in one movement, and the selected stamp stays in view", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto("/#/redstone");
+  const tiles = page.locator("#hud-library-grid .hud-thumb");
+  await expect(tiles.first()).toBeVisible();
+  // The lowest one in view is the first the palettes would cover.
+  const lowest = await tiles.evaluateAll((all) => {
+    const end = document.querySelector(".hud-library-scroll")!.getBoundingClientRect().bottom;
+    return all.filter((tile) => tile.getBoundingClientRect().bottom < end - 4).length - 1;
+  });
+  await tiles.nth(lowest).click();
+  await page.waitForFunction(() => (window as unknown as { __stampDebug: { snapshot(): { vertices: number } } }).__stampDebug.snapshot().vertices > 0);
+  const scroller = page.locator(".hud-library-scroll");
+  const before = await scroller.evaluate((element) => element.scrollTop);
+  const palettes = page.locator("#hud-palettes");
+  const settled = () => expect.poll(() => palettes.evaluate((panel) => panel.getAnimations().length)).toBe(0);
+  // The first time the palettes are still being made; from then on they are there.
+  await page.locator('[data-list="design"]').click();
+  await expect(palettes.locator(".design-picks")).toBeVisible();
+  await settled();
+  await page.locator('[data-list="visibility"]').click();
+  await expect(palettes).toBeHidden();
+  expect(Math.abs((await scroller.evaluate((element) => element.scrollTop)) - before)).toBeLessThanOrEqual(2);
+
+  // The height it is on its way to is the height it has once there.
+  const aim = await page.evaluate(() => {
+    document.querySelector<HTMLElement>('[data-list="design"]')!.click();
+    const [grows] = document.querySelector("#hud-palettes")!.getAnimations();
+    return parseFloat(String((grows.effect as KeyframeEffect).getKeyframes().at(-1)!.height));
+  });
+  await settled();
+  expect(Math.abs((await palettes.evaluate((panel) => panel.getBoundingClientRect().height)) - aim)).toBeLessThanOrEqual(1);
+  await expect(page.locator("#hud-library-grid .hud-thumb.selected")).toBeInViewport({ ratio: 0.95 });
+  const [tile, list] = await Promise.all([page.locator("#hud-library-grid .hud-thumb.selected").boundingBox(), scroller.boundingBox()]);
+  expect(tile!.y + tile!.height).toBeLessThanOrEqual(list!.y + list!.height);
+  // Share is in the corner, the way to the gallery before it, and the same way around in there.
+  await page.locator('[data-list="visibility"]').click();
+  await expect(palettes).toBeHidden();
+  const x = async (selector: string) => (await page.locator(selector).boundingBox())!.x;
+  expect(await x("#hud-share-toggle")).toBeGreaterThan(await x("#hud-book-open"));
+  await page.locator("#hud-book-open").click();
+  await expect(page.locator(".book-close")).toBeVisible();
+  expect(await x(".book-share")).toBeGreaterThan(await x(".book-close"));
+  expect(errors).toEqual([]);
+});
+
 test("while the stamps are on their way, an opening view covers the page, on a phone too", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 760 });
   let send = () => {};
