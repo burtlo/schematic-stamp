@@ -1767,7 +1767,7 @@ test("block search: suggestions under the search box filter by block; chips come
   const suggestion = page.locator('#hud-block-filter [data-block="minecraft:observer"]');
   // The block index (a few MB) loads on the first search; a cold dev server takes a moment.
   await expect(suggestion).toBeVisible({ timeout: 20_000 });
-  const expected = Number(await suggestion.locator("small").innerText());
+  const expected = Number((await suggestion.locator("small").innerText()).replace(/\D/g, ""));
   await suggestion.click();
   await expect(page.locator("#hud-search")).toHaveValue("");
   await expect(page.locator('#hud-block-filter [data-unblock="minecraft:observer"]')).toBeVisible();
@@ -1784,6 +1784,48 @@ test("block search: suggestions under the search box filter by block; chips come
   await expect(page.locator("#hud-block-filter")).toBeHidden();
   expect(await count(page)).toBe(all);
   expect(errors).toEqual([]);
+});
+
+test("block search: says how many builds use a block, shows the rest on request, and has room in the gallery", async ({ page }) => {
+  test.skip(!fs.existsSync(path.join(web, "public/blocks.json")), "No blocks.json: run npm run generate-guides");
+  await openLoaded(page, `/#/redstone/${andGate.id}`);
+  await page.locator("#hud-home").click();
+  await page.locator("#hud-search").fill("stairs");
+  const ideas = page.locator("#hud-block-filter .block-idea");
+  const all = page.locator("#hud-block-filter [data-all-ideas]");
+  await expect(ideas).toHaveCount(4, { timeout: 20_000 });
+  const many = Number((await all.innerText()).match(/\d+/)![0]);
+  expect(many).toBeGreaterThan(4);
+  await all.click();
+  await expect(ideas).toHaveCount(many);
+  await expect(all).toHaveAttribute("aria-expanded", "true");
+  // Another search starts with the first few again.
+  await page.locator("#hud-search").fill("stair");
+  await expect(ideas).toHaveCount(4);
+
+  // The picture of a block lies whole within its label.
+  const inside = await ideas.first().evaluate((label) => {
+    const [a, b] = [label, label.querySelector(".item-icon")!].map((el) => el.getBoundingClientRect());
+    return b.left >= a.left && b.right <= a.right && b.top >= a.top && b.bottom <= a.bottom && Math.round(b.width) === Math.round(b.height);
+  });
+  expect(inside).toBe(true);
+  // As many cards as the label says, each build once.
+  const said = (await ideas.first().locator("small").innerText()).replace(/\D/g, "");
+  await ideas.first().click();
+  await expect.poll(() => count(page)).toBe(Number(said));
+
+  await page.locator("#hud-book-open").click();
+  const chip = page.locator(".book-filters .block-chip.on");
+  await expect(chip).toBeVisible();
+  const [label, stamps] = await Promise.all([chip.boundingBox(), page.locator(".book-pages").boundingBox()]);
+  expect(stamps!.y - label!.y - label!.height).toBeGreaterThanOrEqual(7);
+  await page.locator(".book-search").fill("zzzz");
+  await expect(page.locator(".book-empty")).toHaveText("No stamps match “zzzz”");
+  await page.locator(".book-search").fill("stairs");
+  const more = page.locator(".book-filters [data-all-ideas]");
+  const few = await page.locator(".book-filters .block-idea").count();
+  await more.click();
+  await expect.poll(() => page.locator(".book-filters .block-idea").count()).toBeGreaterThan(few);
 });
 
 test("rename: click the title, type over it, and save or cancel beside it", async ({ page }) => {

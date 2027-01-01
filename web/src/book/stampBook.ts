@@ -39,7 +39,7 @@ import {
   type Collection,
 } from "./collections";
 import { syncKept, type Kept, type KeptSync } from "./kept";
-import { loadBlockIndex, stampsUsingAll, suggestBlocks, type BlockIndex } from "./blockSearch";
+import { loadBlockIndex, stampsUsingAll, suggestBlocks, type BlockIndex, type BlockSuggestion } from "./blockSearch";
 import { mountBookView, type BookView } from "./bookView";
 import { keepSaved, mountSaveAs, type SaveAsOptions } from "./saveAs";
 import type { StampChanges } from "./saveOffer";
@@ -533,6 +533,8 @@ export const LIBRARY_SIZES: Record<LibraryLayout, { columns: number; categoryCol
 const USUAL_SIZE = 2;
 /** What a list row adds to its picture: 4px padding each side and the 4px gap, as .hud-row in styles.css. */
 const LIST_ROW_EXTRA = 12;
+/** Blocks offered for a search before "Show all". */
+const FEW_IDEAS = 4;
 /** Room under the selected stamp for the cards behind it and its glow. */
 const SELECTED_MARGIN = 12;
 
@@ -977,10 +979,16 @@ export function mountStampHud(
     return (sizeNow().sharp && preview) || stamp.thumb || preview || "";
   }
 
+  /** Why a search shows no stamps, and what would: "" without a search. */
+  function whyEmpty(): string {
+    const q = state.search.trim();
+    if (!q) return "";
+    return blockIdeas(q).length ? `No stamp has “${q}” in its name. Choose a block above to see what uses it.` : `No stamps match “${q}”`;
+  }
+
   function tileHtml(start: number, end: number): string {
     if (!gridStamps.length) {
-      const why = state.search.trim() ? `No stamps match “${esc(state.search.trim())}”` : "No stamps here yet. Use Import to add some.";
-      return `<p class="hud-empty">${why}</p>`;
+      return `<p class="hud-empty">${esc(whyEmpty() || "No stamps here yet. Use Import to add some.")}</p>`;
     }
     const many = grouped();
     let html = "";
@@ -1817,32 +1825,49 @@ export function mountStampHud(
 
   const blockName = (id: string) => blockIndex?.names.get(id) ?? id.replace(/^minecraft:/, "").replaceAll("_", " ");
 
-  /** The block filter chips, then blocks matching the search to add; "" when there are neither. */
-  function blockFilterHtml(): string {
+  /** Every block matching the search, kept until the search or what it looks in changes. */
+  let ideas: { key: string; found: BlockSuggestion[] } = { key: "", found: [] };
+  /** The search whose blocks are all shown, not only the first few. */
+  let allIdeasFor = "";
+  function blockIdeas(q: string): BlockSuggestion[] {
+    if (q.length < 2) return [];
+    needBlocks();
+    if (!blockIndex) return [];
+    const key = JSON.stringify([q, state.tab, state.blocks, state.tab === "favorites" ? state.favorites : collectionOf(state.tab)?.ids]);
+    // As many as there will be cards: a build's palettes share one, except where each is shown on its own.
+    const buildOf = grouped() ? (id: string) => byId.get(id)?.shape ?? id : undefined;
+    if (ideas.key !== key) ideas = { key, found: suggestBlocks(blockIndex, q, Infinity, scopeIds(), state.blocks, buildOf) };
+    return ideas.found;
+  }
+
+  /** The block filter chips, then the first blocks matching the search to add; "" when there are neither. */
+  function blockFilterHtml(few = FEW_IDEAS): string {
     const chips = state.blocks.map(
       (id) =>
-        `<button type="button" class="block-chip on" data-unblock="${esc(id)}" title="Stop filtering by ${esc(blockName(id))}">${itemIconHtml(id)}<span>${esc(blockName(id))}</span><span class="x" aria-hidden="true">×</span></button>`,
+        `<button type="button" class="block-chip on" data-unblock="${esc(id)}" title="Stop filtering by ${esc(blockName(id))}">${listIconHtml(id)}<span>${esc(blockName(id))}</span><span class="x" aria-hidden="true">×</span></button>`,
     );
     const q = state.search.trim();
-    let ideas: { id: string; name: string; count: number }[] = [];
-    if (q.length >= 2) {
-      needBlocks();
-      if (blockIndex) ideas = suggestBlocks(blockIndex, q, 4, scopeIds(), state.blocks);
-    }
-    const add = ideas.map(
-      (idea) =>
-        `<button type="button" class="block-chip" data-block="${esc(idea.id)}" title="Only stamps that use ${esc(idea.name)} (${idea.count})">${itemIconHtml(idea.id)}<span>${esc(idea.name)}</span><small>${idea.count}</small></button>`,
-    );
+    const found = blockIdeas(q);
+    if (allIdeasFor !== q) allIdeasFor = "";
+    const all = Boolean(q) && allIdeasFor === q;
+    const noun = grouped() ? "build" : "stamp";
+    const add = found.slice(0, all ? undefined : few).map(({ id, name, count }) => {
+      const users = `${count.toLocaleString("en-US")} ${noun}${count === 1 ? "" : "s"}`;
+      return `<button type="button" class="block-idea" data-block="${esc(id)}" title="${esc(`${name}: show only the ${users} that ${count === 1 ? "uses" : "use"} it${chips.length ? " too" : ""}`)}">${listIconHtml(id)}<span><b>${esc(name)}</b><small>${users}</small></span></button>`;
+    });
+    const more = found.length > few ? `<button type="button" class="link" data-all-ideas aria-expanded="${all}">${all ? "Show fewer" : `Show all ${found.length}`}</button>` : "";
     return [
-      chips.length ? `<span class="block-chips-label">Uses</span>${chips.join("")}` : "",
-      add.length ? `<span class="block-chips-label">${chips.length ? "Also" : "Uses block"}</span>${add.join("")}` : "",
+      chips.length ? `<div class="block-chips"><span class="block-chips-label">Uses</span>${chips.join("")}</div>` : "",
+      add.length ? `<div class="block-ideas-head"><span class="block-chips-label">${chips.length ? "Also uses" : "Uses the block"}</span>${more}</div><div class="block-ideas${all ? " all" : ""}">${add.join("")}</div>` : "",
     ].join("");
   }
 
+  let filterDrawn = "";
   function renderBlockFilter(): void {
     const box = root.querySelector("#hud-block-filter") as HTMLElement;
     const html = blockFilterHtml();
-    if (box.innerHTML === html) return;
+    if (filterDrawn === html) return;
+    filterDrawn = html;
     box.innerHTML = html;
     box.hidden = !html;
     paintMaterialIcons(box);
@@ -1850,6 +1875,12 @@ export function mountStampHud(
 
   /** A click on a block chip: add that block to the filter (clearing the typed search) or take it off. */
   function onBlockFilterClick(target: HTMLElement): boolean {
+    if (target.closest("[data-all-ideas]")) {
+      const q = state.search.trim();
+      allIdeasFor = allIdeasFor === q ? "" : q;
+      renderBlockFilter();
+      return true;
+    }
     const add = target.closest<HTMLElement>("[data-block]");
     const drop = target.closest<HTMLElement>("[data-unblock]");
     if (!add && !drop) return false;
@@ -2299,7 +2330,9 @@ export function mountStampHud(
       searchBox().value = text;
       render();
     },
-    filtersHtml: blockFilterHtml,
+    // Wider than the panel, so more fit in as much height; on a phone it is not.
+    whyEmpty,
+    filtersHtml: () => blockFilterHtml(document.documentElement.hasAttribute("data-phone") ? FEW_IDEAS : 6),
     onFilterClick: onBlockFilterClick,
     selectedId: () => state.selectedId,
     palettes: (stamp) => (grouped() ? shapes.palettesOf(stamp).length : 1),
