@@ -2,10 +2,12 @@
 import type { Floor } from "../viewer/floors";
 import { BEYOND, type HouseSide } from "../viewer/houseSide";
 
-export type FloorsInfo = { floors: Floor[]; at: number; side: HouseSide; /** Whether they were changed by hand. */ fixed: boolean; canAdd: boolean };
+export type FloorsInfo = { floors: Floor[]; at: number; side: HouseSide; /** Whether all are laid out side by side. */ spread: boolean; /** Whether they were changed by hand. */ fixed: boolean; canAdd: boolean };
 
 export type FloorsActions = {
   pick: (floor: number) => void;
+  /** Lay all floors out side by side, or show one again. */
+  spread: () => void;
   /** Point a floor out in the house, or none. */
   point: (floor: number | null) => void;
   /** The layer nearest to one asked for that a floor can go to. */
@@ -28,7 +30,7 @@ const esc = (text: string) => text.replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "
 
 export function mountFloorsPanel(root: HTMLElement, actions: FloorsActions): FloorsPanel {
   root.innerHTML = `
-    <p><span>Floors</span><button type="button" class="link" data-floors="change" aria-expanded="false">Change floors</button></p>
+    <p><span>Floors</span><button type="button" class="link" data-floors="spread"></button><button type="button" class="link" data-floors="change" aria-expanded="false">Change floors</button></p>
     <div class="house-side"><canvas aria-hidden="true"></canvas><div class="side-floors" role="group" aria-label="Floors of this house"></div></div>
     <div class="floor-change" hidden>
       <p class="meta">Drag a line to where the floor is.</p>
@@ -63,7 +65,7 @@ export function mountFloorsPanel(root: HTMLElement, actions: FloorsActions): Flo
   function paint(): void {
     root.hidden = !info;
     if (!info) return;
-    const { floors, at, side, fixed, canAdd } = info;
+    const { floors, at, side, spread, fixed, canAdd } = info;
     if (drawn !== side) drawSide((drawn = side));
     const wide = (root.clientWidth || 330) - FOR_NAMES;
     const scale = Math.min(HIGHEST / side.height, wide / side.width);
@@ -76,6 +78,9 @@ export function mountFloorsPanel(root: HTMLElement, actions: FloorsActions): Flo
     }).join("") + (changing ? floors.map(({ base, name }, i) => `<i class="floor-line" role="slider" tabindex="0" data-line="${i}" aria-orientation="vertical" aria-label="Height of ${esc(actions.title(name))}" aria-valuemin="1" aria-valuemax="${side.height}" aria-valuenow="${base}" style="bottom: ${share(base)}"><b>${base}</b></i>`).join("") : "");
     if (focused) bands.querySelector<HTMLElement>(focused.line ? `[data-line="${focused.line}"]` : `[data-side="${focused.side}"]`)?.focus({ preventScroll: true });
     tools.hidden = !changing;
+    button("spread").hidden = floors.length < 2;
+    button("spread").textContent = spread ? "One at a time" : "Side by side";
+    button("spread").title = spread ? "Show only the plan of this floor" : "Lay the plans of all floors out next to each other";
     button("change").textContent = changing ? "Done" : "Change floors";
     button("change").setAttribute("aria-expanded", String(changing));
     input.value = floors[at].name;
@@ -93,6 +98,7 @@ export function mountFloorsPanel(root: HTMLElement, actions: FloorsActions): Flo
       changing = !changing;
       paint();
     }
+    if (does === "spread") actions.spread();
     if (does === "add") actions.add();
     if (does === "remove") actions.remove();
     if (does === "reset") actions.reset();

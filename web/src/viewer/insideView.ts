@@ -12,6 +12,7 @@ import { spreadLight, type LightGrid } from "../schem/light";
 import { buildSchematicMesh, idxXyz, type McAssets, type MeshArrays, type VoxelHidden } from "../schem/meshBuild";
 import { gameLit, LAND, POP, POUR } from "./daylight";
 import { CORNERS, SIDES, spaceAt, type FloorPlan, type Opening, type Space } from "./floors";
+import { sheetGrid, TITLE, type SheetGrid } from "./floorSheets";
 import { roomOwners } from "./rooms";
 import { reducedMotion } from "./panelMotion";
 import { geometryFromArrays, lightGround, type LoadedSchematic } from "./schematicMesh";
@@ -50,6 +51,12 @@ export type InsideView = {
   active: () => boolean;
   /** Look at a floor, or with null at the whole house again. Call `draw` after. */
   set: (plan: FloorPlan | null, flat: boolean, upper?: UpperFloor[]) => void;
+  /** Lay the plans of all these floors out side by side round the one of `set`, which has this number; null for that one alone. */
+  spread: (floors: UpperFloor[] | null, at: number) => void;
+  /** Place the plans for a view of this shape: the middle of it all in blocks, and its size as seen. */
+  layOut: (loaded: LoadedSchematic, aspect: number) => { x: number; z: number; across: number; down: number; right: [number, number] };
+  /** The way from one plan to another, in blocks. */
+  between: (from: number, to: number) => { x: number; z: number };
   /** The floor on show with other furniture: `keep` are blocks to show on a plan whatever they are. */
   refit: (plan: FloorPlan, keep: Set<number>) => void;
   /** Draw the build with the floor set; `hidden` are blocks out of sight for other reasons. `landed` is called once all is in place, if that takes time. */
@@ -201,7 +208,7 @@ function keyTexture(): THREE.CanvasTexture {
 
 const landingOf = (material: THREE.Material): THREE.Vector4 => (material.userData.landing as { value: THREE.Vector4 }).value;
 
-export function createInsideView(scene: THREE.Scene, renderer: THREE.WebGLRenderer, camera: THREE.Camera, target: THREE.Vector3, redraw: () => void): InsideView {
+export function createInsideView(scene: THREE.Scene, renderer: THREE.WebGLRenderer, camera: THREE.Camera, target: THREE.Vector3, redraw: () => void, onTurn: () => void): InsideView {
   const group = new THREE.Group();
   group.name = "inside";
   scene.add(group);
@@ -240,6 +247,10 @@ export function createInsideView(scene: THREE.Scene, renderer: THREE.WebGLRender
   let chosenName: { label: THREE.Sprite; middle: THREE.Vector3; half: [number, number] } | null = null;
   /** Outlines of the upper floors by their number. */
   const outlines = new Map<number, THREE.Object3D>();
+  /** All floors, when they lie side by side, and the number of the one that can be worked on. */
+  let paper: { floors: UpperFloor[]; at: number } | null = null;
+  let laid: { on: SheetGrid; house: ReturnType<typeof endsOf>; right: [number, number] } | null = null;
+  let sheets: { at: number; group: THREE.Group }[] = [];
   let last = 0;
   let quiet = false;
   let entering = false;
@@ -263,6 +274,8 @@ export function createInsideView(scene: THREE.Scene, renderer: THREE.WebGLRender
   const cap = new THREE.MeshBasicMaterial({ color: CAP, toneMapped: false, transparent: true, depthTest: false, depthWrite: false });
   planLines.depthTest = false;
   const spaceLines = SPACE_COLORS.map((color) => line(color, 2, 0.9));
+  const sheetLines = line(0xf2d489, 3, 1);
+  sheetLines.depthTest = false;
   const measureLines = line(0xffffff, 3, 1);
   const roomLines = line(0xf2d489, 4, 1);
   const pieceLines = Object.fromEntries(Object.entries(PIECE_COLORS).map(([kind, color]) => [kind, line(color, 4, 1)])) as Record<PieceMark["kind"], LineMaterial>;
@@ -272,7 +285,7 @@ export function createInsideView(scene: THREE.Scene, renderer: THREE.WebGLRender
     return new LineMaterial({ color, linewidth, transparent: true, opacity, depthWrite: false, toneMapped: false });
   }
   const syncResolution = () => {
-    for (const each of [...Object.values(frameLines), ...Object.values(planFrames), upperLines, planLines, measureLines, roomLines, ...spaceLines, ...Object.values(pieceLines)]) each.resolution.set(renderer.domElement.clientWidth, renderer.domElement.clientHeight);
+    for (const each of [...Object.values(frameLines), ...Object.values(planFrames), upperLines, planLines, sheetLines, measureLines, roomLines, ...spaceLines, ...Object.values(pieceLines)]) each.resolution.set(renderer.domElement.clientWidth, renderer.domElement.clientHeight);
   };
   window.addEventListener("resize", syncResolution);
 
@@ -322,6 +335,60 @@ export function createInsideView(scene: THREE.Scene, renderer: THREE.WebGLRender
     return (bits & facing) !== 0;
   }
 
+  /** The way to the right as seen, along one side of the house; null where that is too close to call. */
+  function rightward(): [number, number] | null {
+    const [x, , z] = camera.matrixWorld.elements;
+    if (Math.abs(x) > Math.abs(z) * 1.1) return [Math.sign(x), 0];
+    return Math.abs(z) > Math.abs(x) * 1.1 ? [0, Math.sign(z)] : null;
+  }
+
+  /** From the plan that can be worked on to another. */
+  function toSheet(floor: number, from = paper?.at ?? 0): { x: number; z: number } {
+    if (!laid) return { x: 0, z: 0 };
+    const [[a, b], [c, d]] = [laid.on.place(from), laid.on.place(floor)];
+    const [rx, rz] = laid.right;
+    // Down on the screen is a quarter turn on from right.
+    return { x: (c - a) * rx - (d - b) * rz, z: (c - a) * rz + (d - b) * rx };
+  }
+
+  function layOut(loaded: LoadedSchematic, aspect: number): { x: number; z: number; across: number; down: number; right: [number, number] } {
+    const house = endsOf(loaded);
+    const { x0, x1, z0, z1 } = house;
+    const turn = camera.matrixWorld.elements;
+    const right = rightward() ?? [Math.sign(turn[0]), 0];
+    const [across, down] = right[0] ? [x1 - x0, z1 - z0] : [z1 - z0, x1 - x0];
+    const key = KEY.away * 2 + KEY.length * 1.5;
+    const on = sheetGrid(paper!.floors.length, { across, down }, key, aspect);
+    laid = { on, house, right };
+    placeSheets();
+    nameSizes();
+    // From the middle of the first plan to that of the paper with its names and key.
+    const first = toSheet(0);
+    const [toRight, toDown] = [(on.across - across) / 2, (on.down + key) / 2 - TITLE - down / 2];
+    return { x: (x0 + x1) / 2 + first.x + toRight * right[0] - toDown * right[1], z: (z0 + z1) / 2 + first.z + toRight * right[1] + toDown * right[0], across: on.across + 2, down: on.down + key, right };
+  }
+
+  function placeSheets(): void {
+    for (const { at, group: sheet } of sheets) {
+      const { x, z } = toSheet(at);
+      sheet.position.x = x;
+      sheet.position.z = z;
+      const title = sheet.userData.title as THREE.Sprite;
+      const { house, right: [rx, rz] } = laid!;
+      const up = (rx ? house.z1 - house.z0 : house.x1 - house.x0) / 2 + 2.4;
+      title.position.x = (house.x0 + house.x1) / 2 - origin.x + up * rz;
+      title.position.z = (house.z0 + house.z1) / 2 - origin.z - up * rx;
+    }
+  }
+
+  /** All the plans together, as if they were one house. */
+  function paperEnds(): ReturnType<typeof endsOf> {
+    const { x0, x1, z0, z1 } = laid!.house;
+    const ways = paper!.floors.map((_, i) => toSheet(i));
+    const [xs, zs] = [ways.map(({ x }) => x), ways.map(({ z }) => z)];
+    return { x0: x0 + Math.min(...xs), x1: x1 + Math.max(...xs), z0: z0 + Math.min(...zs), z1: z1 + Math.max(...zs) };
+  }
+
   /** Write sizes as they are seen: across, then down. */
   function nameSizes(): void {
     const [right, , into, , upX, , upZ] = camera.matrixWorld.elements;
@@ -333,7 +400,8 @@ export function createInsideView(scene: THREE.Scene, renderer: THREE.WebGLRender
     }
     const turned = Math.abs(into) > Math.abs(right);
     if (keyOn) {
-      const { mesh, house, scale } = keyOn;
+      const { mesh, scale } = keyOn;
+      const house = laid ? paperEnds() : keyOn.house;
       const [downX, downZ] = Math.abs(upX) > Math.abs(upZ) ? [-Math.sign(upX), 0] : [0, -Math.sign(upZ)];
       const off = KEY.away + (KEY.length * scale) / 2;
       mesh.rotation.y = Math.atan2(downX, downZ);
@@ -347,6 +415,8 @@ export function createInsideView(scene: THREE.Scene, renderer: THREE.WebGLRender
     if (flat) {
       facing = 0xfff;
       nameSizes();
+      const right = laid && rightward();
+      if (right && (right[0] !== laid!.right[0] || right[1] !== laid!.right[1])) onTurn();
       return;
     }
     const away = new THREE.Vector2(camera.position.x - target.x, camera.position.z - target.z);
@@ -430,6 +500,7 @@ export function createInsideView(scene: THREE.Scene, renderer: THREE.WebGLRender
     fillsOf = [];
     chosenName = null;
     keyOn = null;
+    sheets = [];
     outlines.clear();
   }
 
@@ -528,7 +599,30 @@ export function createInsideView(scene: THREE.Scene, renderer: THREE.WebGLRender
       }
       addOpenings(plan.openings, base, origin);
       if (flat) addPlan(plan, loaded);
-      else addUpper(loaded);
+      if (flat && paper && laid) {
+        for (const { plan: floor, name, at: number } of paper.floors) {
+          const sheet = new THREE.Group();
+          if (number !== paper.at) {
+            const rest = fates(loaded, floor);
+            const gone: VoxelHidden = (x, y, z) => rest[at(x, y, z)] !== SHOWN || hidden(x, y, z);
+            const mesh = new THREE.Mesh(geometryFromArrays(build(gone, spreadLight(width, height, length, blocks, palette, assets, gone)), origin), like);
+            mesh.frustumCulled = false;
+            sheet.add(mesh);
+            addWalls(floor, loaded, sheet);
+            addSheetOutline(number, floor.base, sheet);
+          }
+          const title = textLabel(/^\d+$/.test(name) ? `Floor ${name}` : name, number === paper.at ? "floor" : "size");
+          title.scale.set(6.4, 1.6, 1);
+          title.position.y = floor.base + 2 - origin.min[1];
+          sheet.userData.title = title;
+          sheet.add(title);
+          sheets.push({ at: number, group: sheet });
+          group.add(sheet);
+        }
+        placeSheets();
+        nameSizes();
+      }
+      if (!flat) addUpper(loaded);
       syncResolution();
     }
     quiet = false;
@@ -618,9 +712,21 @@ export function createInsideView(scene: THREE.Scene, renderer: THREE.WebGLRender
     }
   }
 
-  /** On a plan the walls are cut through and filled in, with windows and doors in them, and each clear stretch of floor says its size. */
-  function addPlan({ base, wall, openings }: FloorPlan, loaded: LoadedSchematic): void {
-    origin = { x: loaded.mesh.center[0], y: loaded.mesh.min[1], z: loaded.mesh.center[2] };
+  /** Round a plan that can be clicked, for while it is pointed at. */
+  function addSheetOutline(at: number, base: number, into: THREE.Object3D): void {
+    const { x0, x1, z0, z1 } = laid!.house;
+    const y = base + 1.1 - origin.y;
+    const [a, b, c, d] = [x0 - 1 - origin.x, z0 - 1 - origin.z, x1 + 1 - origin.x, z1 + 1 - origin.z];
+    const lines = new LineSegments2(new LineSegmentsGeometry().setPositions([a, y, b, c, y, b, c, y, b, c, y, d, c, y, d, a, y, d, a, y, d, a, y, b]), sheetLines);
+    lines.frustumCulled = false;
+    lines.renderOrder = 10;
+    lines.visible = false;
+    outlines.set(at, lines);
+    into.add(lines);
+  }
+
+  /** On a plan the walls are cut through and filled in, with windows and doors in them. */
+  function addWalls({ base, wall, openings }: FloorPlan, loaded: LoadedSchematic, group: THREE.Object3D): void {
     const { width, length } = loaded.volume;
     const { center, min } = loaded.mesh;
     const points: number[] = [];
@@ -663,11 +769,17 @@ export function createInsideView(scene: THREE.Scene, renderer: THREE.WebGLRender
       frame.renderOrder = 9;
       group.add(mesh, frame);
     }
+  }
+
+  /** A plan with its key, where each clear stretch of floor says its size. */
+  function addPlan(plan: FloorPlan, loaded: LoadedSchematic): void {
+    origin = { x: loaded.mesh.center[0], y: loaded.mesh.min[1], z: loaded.mesh.center[2] };
+    addWalls(plan, loaded, group);
     const house = endsOf(loaded);
-    const scale = keyScale(house);
+    const scale = paper ? 1.5 : keyScale(house);
     keyMaterial ??= onPaper(keyTexture());
     const key = new THREE.Mesh(new THREE.PlaneGeometry(KEY.width * scale, KEY.length * scale).rotateX(-Math.PI / 2), keyMaterial);
-    key.position.y = base + 1.05 - min[1];
+    key.position.y = plan.base + 1.05 - origin.y;
     key.renderOrder = 5;
     keyOn = { mesh: key, house, scale };
     group.add(key);
@@ -931,7 +1043,22 @@ export function createInsideView(scene: THREE.Scene, renderer: THREE.WebGLRender
     pointRoom,
     showPieces,
     placeAt,
+    spread(floors, at) {
+      paper = floors && { floors, at };
+      if (!floors) laid = null;
+    },
+    layOut,
+    between: (from, to) => toSheet(to, from),
     floorAt(ray) {
+      if (plan && laid && paper) {
+        if (moving) return null;
+        const spot = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), origin.y - plan.base - 1), new THREE.Vector3());
+        const { x0, x1, z0, z1 } = laid.house;
+        return (spot && sheets.find(({ at, group: { position } }) => {
+          const [x, z] = [spot.x - position.x + origin.x, spot.z - position.z + origin.z];
+          return at !== paper!.at && x >= x0 - 1 && x <= x1 + 1 && z >= z0 - 1 && z <= z1 + 1;
+        })?.at) ?? null;
+      }
       const hit = moving ? undefined : ray.intersectObjects(names, false)[0];
       return hit ? (hit.object.userData.floor as number) : null;
     },
@@ -955,6 +1082,8 @@ export function createInsideView(scene: THREE.Scene, renderer: THREE.WebGLRender
     },
     clear() {
       plan = null;
+      paper = null;
+      laid = null;
       flat = false;
       fate = null;
       quiet = false;

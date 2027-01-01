@@ -69,6 +69,13 @@ export function sizeStage({ camera, ground, light }: SceneContext, center: THREE
   shineOn(light, center, stage);
 }
 
+/** Ground and sight for a view this many blocks high, however far off a plan is seen from; the next build sets its own. */
+export function widenStage({ camera, ground }: SceneContext, high: number): void {
+  ground.scale.setScalar(Math.max(ground.scale.x, (high * 3) / GROUND_RADIUS));
+  camera.far = Math.max(camera.far, high * 14);
+  camera.updateProjectionMatrix();
+}
+
 /** Aim the light at a point, with a shadow as wide as the stage asks. */
 function shineOn(light: THREE.DirectionalLight, center: THREE.Vector3, { shadow, shadowDepth, shadowPixels }: Stage): void {
   light.target.position.copy(center);

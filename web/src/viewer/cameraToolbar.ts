@@ -35,6 +35,10 @@ export type CameraHandle = {
   recenter: () => void;
   /** Glide to another middle and size, as when looking at one floor; `plan` looks straight down from far off, as on a drawing. */
   visit: (center: THREE.Vector3, extent: number, phi: number, plan: boolean) => void;
+  /** As `visit` to a plan, as near as shows this many blocks from top to bottom. */
+  visitPaper: (center: THREE.Vector3, high: number) => void;
+  /** What is looked at lies somewhere else now: go along, so nothing seems to move. */
+  shift: (by: THREE.Vector3) => void;
   /** The view has another shape: stand as far back as that needs, keeping the zoom. */
   refit: () => void;
   /** While set, zooming in also brings this point to the middle of the view. Null zooms on the middle as it is. */
@@ -118,11 +122,14 @@ export function mountCameraToolbar(
     controls.update();
   }
 
+  /** Both ends of a move that is running. */
+  let path: THREE.Vector3[] = [];
   function tweenTo(end: SphericalState, target: THREE.Vector3 | null = null, fov = camera.fov, ms = TWEEN_MS, ease = easeOutBack): void {
     const start = currentSpherical();
     const startFov = camera.fov;
     const from = controls.target.clone();
     const to = target?.clone() ?? null;
+    path = to ? [from, to] : [];
     const move = (tweening = ++moves);
     heading = end;
     let passed = 0;
@@ -257,6 +264,17 @@ export function mountCameraToolbar(
     tweenTo({ radius: ZOOM_SCALE[2] * fitRadius(fov), phi: tiltWithin(phi, controls.maxPolarAngle), theta: plan ? Math.round(theta / quarter) * quarter : theta }, fitTarget, fov, VISIT_MS, easeInOut);
   }
 
+  function visitPaper(center: THREE.Vector3, high: number): void {
+    // What `visit` makes of an extent, the other way round.
+    const shown = 2 * Math.tan((USUAL_FOV * Math.PI) / 360) * ZOOM_SCALE[2] * 1.35 * stepBack(camera.aspect, USUAL_FOV);
+    visit(center, high / shown, 0, true);
+  }
+
+  function shift(by: THREE.Vector3): void {
+    for (const each of [fitTarget, controls.target, camera.position, ...path]) each.add(by);
+    controls.update();
+  }
+
   let stoodBack = stepBack(camera.aspect, USUAL_FOV);
   function refit(): void {
     const needs = stepBack(camera.aspect, USUAL_FOV);
@@ -300,6 +318,8 @@ export function mountCameraToolbar(
     setSubject,
     recenter,
     visit,
+    visitPaper,
+    shift,
     refit,
     setFocus: (point) => (focus = point),
     act,

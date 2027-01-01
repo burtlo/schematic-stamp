@@ -25,7 +25,7 @@ import { createHousePlans } from "./housePlans";
 import { furnish, furnishedPlan } from "./viewer/furniture";
 import { onStillClick } from "./viewer/stillClick";
 import { ITEM_ICON_DISPLAY } from "./book/itemIcons";
-import { initScene, sizeStage, startLoop } from "./viewer/scene";
+import { initScene, sizeStage, startLoop, widenStage } from "./viewer/scene";
 import {
   applySliceMask,
   disposeSchematic,
@@ -68,6 +68,7 @@ import { mountStepsBar } from "./viewer/stepsBar";
 import { floorTitle, mountFloorPicker } from "./viewer/floorPicker";
 import { PASSABLE, readHouse, type Floor, type FloorPlan, type HouseReader } from "./viewer/floors";
 import { measureRooms, nameRoom, readRoomNames, roomNames, roomOwners, writeRoomNames, type RoomFacts, type RoomName } from "./viewer/rooms";
+import { viewFor } from "./viewer/floorSheets";
 import { houseSide } from "./viewer/houseSide";
 import { createInsideView, SPACE_COLORS } from "./viewer/insideView";
 import { mountSlicesPanel } from "./viewer/slicesPanel";
@@ -164,7 +165,7 @@ let outlinedCells = 0;
 let heldBlock: { x: number; y: number; z: number } | null = null;
 bindSceneTheme(ctx.scene, ctx.ground);
 const renderLoop = startLoop(ctx, view);
-const inside = createInsideView(ctx.scene, ctx.renderer, ctx.camera, ctx.controls.target, () => renderLoop.requestRender());
+const inside = createInsideView(ctx.scene, ctx.renderer, ctx.camera, ctx.controls.target, () => renderLoop.requestRender(), showPaper);
 /** The open build's floors, as found or as set by hand; null while nothing in it is one. */
 let house: { reader: HouseReader; key: string } | null = null;
 
@@ -752,6 +753,8 @@ const houseKey = (stamp: Stamp) => stamp.shape ?? stamp.id;
 function openHouse(stamp: Stamp, volume: SchematicVolume): void {
   const key = houseKey(stamp);
   const same = house?.key === key;
+  spreadOn = null;
+  paperMoves = null;
   dragMoves(false);
   // Another palette of the house shows the same floor, without lifting the roof again.
   if (same) inside.still();
@@ -865,7 +868,34 @@ function enterFloor(floor: typeof floorHere, mode: ViewMode): void {
   if (changed && stamp && stamp.id === viewingId) showLists(stamp);
 }
 
-function lookInside(floors: Floor[], at: number | null, flat: boolean): void {
+/** The floor worked on while all lie side by side, and how many there are. */
+let spreadOn: { at: number; base: number; count: number } | null = null;
+/** How far what is seen lies from where it did, once it is drawn again. */
+let paperMoves: THREE.Vector3 | null = null;
+
+/** The part of the view between the panels, in px, and how far its middle is to the right of that of the whole view. */
+function freeView(): { wide: number; high: number; aside: number } {
+  const { left, right, width, height } = world.getBoundingClientRect();
+  // On a phone the panels are pages of their own.
+  if ("phone" in document.documentElement.dataset) return { wide: width, high: height, aside: 0 };
+  const side = (selector: string) => hudRoot.querySelector(`${selector}:not(.collapsed)`)?.getBoundingClientRect();
+  const [from, to] = [Math.max(left, side(".hud-library")?.right ?? left), Math.min(right, side("#hud-materials")?.left ?? right)];
+  return { wide: Math.max(200, to - from), high: height, aside: (from + to - left - right) / 2 };
+}
+
+/** Show all floors laid out side by side, for the way the plan is turned now. */
+function showPaper(): void {
+  if (!loaded || !spreadOn) return;
+  const { center, min } = loaded.mesh;
+  const free = freeView();
+  const { x, z, across, down, right } = inside.layOut(loaded, free.wide / free.high);
+  const high = viewFor(across, down, free.wide / free.high);
+  const aside = (free.aside * high) / free.high;
+  widenStage(ctx, high);
+  camera.visitPaper(new THREE.Vector3(x - center[0] - aside * right[0], spreadOn.base - min[1], z - center[2] - aside * right[1]), high);
+}
+
+function lookInside(floors: Floor[], at: number | null, flat: boolean, spread: boolean): void {
   if (!loaded || !house) return;
   const plan = at === null ? null : house.reader.plan(floors, at);
   letGo();
@@ -873,12 +903,21 @@ function lookInside(floors: Floor[], at: number | null, flat: boolean): void {
   const { reader } = house;
   const above = at === null || flat ? [] : floors.slice(at + 1).map(({ name }, i) => ({ plan: reader.plan(floors, at + 1 + i), name, at: at + 1 + i }));
   inside.set(plan, flat, above);
+  inside.spread(spread ? floors.map(({ name }, i) => ({ plan: i === at ? plan! : reader.plan(floors, i), name, at: i })) : null, at ?? 0);
+  const before = spreadOn;
+  spreadOn = spread && plan ? { at: at!, base: plan.base, count: floors.length } : null;
   const { width } = loaded.volume;
   const { center, min } = loaded.mesh;
   rulers.set({ ...loaded.volume, center, min, ...(plan && { floor: plan.base, height: plan.top - plan.base }) });
   enterFloor(plan && { key: `${plan.base}-${plan.top}`, name: floorTitle(floors[at!].name), cells: floorCells(plan, loaded.volume.height) }, !plan ? "whole" : flat ? "plan" : "inside");
   readRooms(flat ? plan : null);
-  if (plan) {
+  if (spreadOn && before?.count === floors.length) {
+    // The floor worked on is always drawn in the same place, so the others move round it; the view goes along.
+    const way = inside.between(spreadOn.at, before.at);
+    paperMoves = (paperMoves ?? new THREE.Vector3()).add(new THREE.Vector3(way.x, 0, way.z));
+    inside.still();
+  } else if (spreadOn) showPaper();
+  else if (plan) {
     const xs: number[] = [];
     const zs: number[] = [];
     // A floor moved by hand may have no room on it: then the whole layer is what there is to see.
@@ -912,6 +951,8 @@ function scheduleSliceRebuild(): void {
     sliceRaf = 0;
     const state = slices?.state();
     if (!loaded || !assetsReady || !state) return;
+    if (paperMoves) camera.shift(paperMoves);
+    paperMoves = null;
     drawBlocks(loaded, assetsReady.assets);
     castShadows(loaded);
     sliceRebuilds++;
@@ -1150,6 +1191,8 @@ function blockAt(event: PointerEvent): VoxelHit | null {
 function floorUnder(event: PointerEvent): number | null {
   if (!inside.active()) return null;
   aim(event);
+  // What is in hand goes into the floor worked on.
+  if (spreadOn && furnishing?.inHand()) return null;
   return inside.floorAt(raycaster);
 }
 
@@ -1167,7 +1210,7 @@ function onPointerMove(event: PointerEvent): void {
   inside.pointRoom(room);
   ctx.renderer.domElement.style.cursor = floor === null ? "" : "pointer";
   if (choosesRooms()) {
-    ctx.renderer.domElement.style.cursor = room === null ? "" : "pointer";
+    ctx.renderer.domElement.style.cursor = room === null && floor === null ? "" : "pointer";
     return clearHover();
   }
   if (heldBlock) return;

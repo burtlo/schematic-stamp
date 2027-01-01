@@ -2957,6 +2957,8 @@ button.page-over:hover { background: rgba(12, 20, 38, 0.85); }
 .hud-floors { margin-bottom: 0.8rem; }
 .hud-floors[hidden], .hud-floors [hidden] { display: none; }
 .hud-floors > p { display: flex; align-items: baseline; justify-content: space-between; margin: 0 0 0.35rem; color: var(--gold); font-weight: 700; font-size: 0.85rem; letter-spacing: 0.04em; text-transform: uppercase; }
+.hud-floors > p { gap: 1rem; }
+.hud-floors > p span { flex: 1; }
 .hud-floors .link { padding: 0; border: 0; background: none; color: var(--gold); font: inherit; font-weight: 400; letter-spacing: 0; text-transform: none; cursor: pointer; }
 .hud-floors .link:hover { text-decoration: underline; }
 .house-side { position: relative; }
