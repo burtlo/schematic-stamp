@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { byVersion, CARD, cardBehind, cardName, indexShapes, onePerShape, paletteName, shapeIndex, SLIDE, TURN } from "./shapes";
+import { byVersion, CARD, cardBehind, cardName, clearOfCorners, countHtml, indexShapes, onePerShape, paletteName, shapeIndex, SLIDE, TURN } from "./shapes";
+import { rowTagsHtml } from "./rowTags";
 import type { Stamp } from "./stampBook";
 
 const stamp = (id: string, shape?: string) => ({ id, shape, category: "houses", name: id, previews: [], schem: "", materials: [] }) as Stamp;
@@ -28,6 +29,8 @@ test("the card behind a build lies the same for every palette, differs between b
   const builds = Array.from({ length: 500 }, (_, i) => stamp(`house-${i}`));
   const seen = builds.flatMap((build) => [cardBehind(build), cardBehind(build, 1)]);
   for (const build of builds) assert.ok(Math.abs(cardBehind(build).turn - cardBehind(build, 1).turn) > 3);
+  for (const build of builds) assert.ok(clearOfCorners(cardBehind(build), cardBehind(build, 1)), `${build.id}: an edge shows beside a corner`);
+  assert.ok(new Set(builds.map((build) => JSON.stringify(cardBehind(build)))).size > 250, "stacks still differ");
   for (const { turn, x, y } of seen) {
     const angle = (Math.abs(turn) * Math.PI) / 180;
     const reach = (CARD * (Math.cos(angle) + Math.sin(angle))) / 2;
@@ -69,4 +72,16 @@ test("furnished palettes of a build come before its empty ones", () => {
   const all = [made("e1", "Empty"), made("f1", "Furnished"), made("e2", "Empty"), made("f2", "Furnished")];
   assert.deepEqual(ids(indexShapes(all).palettesOf(all[0])), ["f1", "f2", "e1", "e2"]);
   assert.deepEqual(byVersion([made("m", "Mirrored"), made("p")]).map(([version]) => version), ["", "Mirrored"]);
+});
+
+test("a card says how many palettes it stands for only when there are several", () => {
+  assert.equal(countHtml(1), "");
+  assert.match(countHtml(13), />13</);
+});
+
+test("a row's pills start with the palettes, say each thing once and leave out what the name says", () => {
+  const house = { ...stamp("h"), name: "Oak House", fit: [3, 4, 5] as [number, number, number], blocks: 1, kinds: 2, steps: 1, tags: ["oak", "houses", "cozy & small"] };
+  const said = (html: string) => [...html.matchAll(/<small[^>]*>([^<]*)</g)].map((match) => match[1]);
+  assert.deepEqual(said(rowTagsHtml(house, 13)), ["13 palettes", "3×4×5", "1 block", "2 kinds", "1 step", "cozy &amp; small"]);
+  assert.deepEqual(said(rowTagsHtml(stamp("x"), 1, { category: "Houses" })), ["Houses"]);
 });

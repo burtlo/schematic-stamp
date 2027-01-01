@@ -95,16 +95,78 @@ export const SLIDE = { behind: 0.02, picture: 0.06 };
  * How the cards behind a build with several palettes lie (`nth` 0 is just under the picture, 1 the lowest): each is
  * turned by `turn` degrees and slid out along [x, y], a direction of length 1. The golden ratio and the square root of
  * 2 spread both evenly without ever falling into step, so stacks differ but a build's own always looks the same,
- * whichever palette is on top, and its two cards are always turned well apart. They stay inside the tile.
+ * whichever palette is on top, and its two cards are always turned well apart. They stay inside the tile, and off each
+ * other's corners: an edge that ends right at a rounded corner would show through beside it as a stray gray mark.
  */
-export function cardBehind(stamp: Pick<Stamp, "id" | "shape">, nth = 0): { turn: number; x: number; y: number } {
+export function cardBehind(stamp: Pick<Stamp, "id" | "shape">, nth = 0): CardPlace {
   let seed = 0;
   for (const letter of stamp.shape ?? stamp.id) seed = (seed * 31 + letter.charCodeAt(0)) % 65521;
-  seed += nth;
+  // Few places will do, so each is used as it is, mirrored either way and both, by a part of the seed the search leaves alone.
+  const [left, up] = [seed % 2 ? -1 : 1, Math.floor(seed / 2) % 2 ? -1 : 1];
+  let start = starts.get(seed);
+  if (start === undefined) {
+    // Far apart for builds next to each other, which would otherwise end on the same place.
+    const first = (seed * 7919) % 65521;
+    start = first;
+    while (start < first + MOST_TRIES && !clearOfCorners(cardAt(start), cardAt(start + 1))) start++;
+    starts.set(seed, start);
+  }
+  const { turn, x, y } = cardAt(start + nth);
+  return { turn: turn * left * up, x: x * left, y: y * up };
+}
+
+export type CardPlace = { turn: number; x: number; y: number };
+/** Where a stack's search for its place ended, by what it began from. */
+const starts = new Map<number, number>();
+/** About one seed in 40 will do; from any of them the next is at most some 100 on. */
+const MOST_TRIES = 200;
+/** How far a lower card has to reach out past a corner over it, or else stay under it, as shares of the tile. */
+const CORNER_ROOM = { front: 0.015, middle: 0.01, under: 0.01 };
+/** How round the corners are, as a share of the tile; a square corner is this much outside the round one it is cut to. */
+const ROUND = 0.045;
+const CUT = ROUND * (Math.SQRT2 - 1);
+
+/** How far a point lies inside a card (below 0: outside it), both from the middle of the tile. */
+function inside(px: number, py: number, card: { turn: number; x: number; y: number }): number {
+  const angle = (-card.turn * Math.PI) / 180;
+  const [dx, dy] = [px - card.x, py - card.y];
+  const across = Math.abs(dx * Math.cos(angle) - dy * Math.sin(angle)) - CARD / 2 + ROUND;
+  const down = Math.abs(dx * Math.sin(angle) + dy * Math.cos(angle)) - CARD / 2 + ROUND;
+  return ROUND - Math.hypot(Math.max(across, 0), Math.max(down, 0)) - Math.min(Math.max(across, down), 0);
+}
+
+function corners(card: { turn: number; x: number; y: number }): [number, number][] {
+  const angle = (card.turn * Math.PI) / 180;
+  const half = CARD / 2;
+  return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => [
+    card.x + half * (a * Math.cos(angle) - b * Math.sin(angle)),
+    card.y + half * (a * Math.sin(angle) + b * Math.cos(angle)),
+  ]);
+}
+
+/** Whether no edge of a lower card ends at a corner that lies over it. */
+export function clearOfCorners(behind: CardPlace, low: CardPlace): boolean {
+  const front = { turn: 0, x: -behind.x * SLIDE.picture, y: -behind.y * SLIDE.picture };
+  const [second, third] = [behind, low].map(({ turn, x, y }) => ({ turn, x: x * SLIDE.behind, y: y * SLIDE.behind }));
+  const clear = (corner: [number, number], card: typeof front, room: number) => {
+    const depth = inside(...corner, card);
+    return depth >= room || depth <= -CUT - CORNER_ROOM.under;
+  };
+  return (
+    corners(front).every((corner) => clear(corner, second, CORNER_ROOM.front) && clear(corner, third, CORNER_ROOM.front)) &&
+    // Only the corners of the middle card that stick out from under the picture are seen.
+    corners(second).every((corner) => inside(...corner, front) > 0 || clear(corner, third, CORNER_ROOM.middle))
+  );
+}
+
+function cardAt(seed: number): CardPlace {
   const spread = (((seed * (Math.sqrt(5) - 1)) / 2) % 1) * 2 - 1;
   const way = 2 * Math.PI * ((seed * Math.SQRT2) % 1);
   return { turn: Math.sign(spread || 1) * (TURN.least + Math.abs(spread) * (TURN.most - TURN.least)), x: Math.cos(way), y: Math.sin(way) };
 }
+
+/** The corner of a card that says how many palettes its build has. */
+export const countHtml = (palettes: number) => (palettes > 1 ? `<span class="card-count" title="${palettes} palettes">${palettes}</span>` : "");
 
 /**
  * The class and style of a tile whose picture is a card, with others behind it when the build has more palettes (.cards in

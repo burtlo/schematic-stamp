@@ -2749,6 +2749,54 @@ test("book: a card has its star in the top right corner and its number of palett
   expect(Math.max(...off)).toBeLessThan(0.6);
 });
 
+test("pictures or a list carry over between the Stamps panel and the gallery, and the palettes are said in both", async ({ page }) => {
+  const all = catalog.stamps as Stamp[];
+  const build = all.find(({ id, shape }) => shape && all.some((other) => other.shape === shape && other.id !== id));
+  test.skip(!build, "No build with palettes in the library");
+  await openLoaded(page, `/#/${build!.category}/${build!.id}`);
+  const panel = page.locator("#hud-library-grid");
+  const gallery = page.locator(".book-grid");
+  const inGallery = async (list: boolean) => {
+    await page.locator("#hud-book-open").click();
+    await (list ? expect(gallery).toHaveClass(/as-list/) : expect(gallery).not.toHaveClass(/as-list/));
+  };
+  const palettes = (await panel.locator(".hud-thumb.selected").getAttribute("title"))!.match(/, (\d+) palettes/)![1];
+  await page.locator("#hud-size").fill("4");
+  const count = panel.locator(".hud-thumb.selected .card-count");
+  await expect(count).toHaveText(palettes);
+  // In the corner of the card, over its edge.
+  const off = await count.evaluate((ear) => {
+    const [a, b] = [ear, ear.closest(".card")!].map((el) => el.getBoundingClientRect());
+    return [a.right - b.right, a.bottom - b.bottom].map(Math.abs);
+  });
+  expect(Math.max(...off)).toBeLessThanOrEqual(2.5);
+
+  await page.locator('[data-layout="list"]').click();
+  await expect(panel.locator(".hud-thumb.selected .row-tags small").first()).toHaveText(`${palettes} palettes`);
+  // Whole at every size: nothing of a row is cut off at its foot.
+  for (const size of ["0", "1", "2", "3", "4"]) {
+    await page.locator("#hud-size").fill(size);
+    await expect(panel).toHaveAttribute("data-size", size);
+    const over = await panel.locator(".hud-thumb.selected").evaluate((row) => row.querySelector(".hud-row-text")!.getBoundingClientRect().height - row.clientHeight);
+    expect(over, `size ${size}`).toBeLessThanOrEqual(0);
+  }
+  await inGallery(true);
+  await expect(page.locator(".book-row.focus .row-tags small").first()).toHaveText(`${palettes} palettes`);
+  await page.locator('[data-book-layout="pictures"]').click();
+  await page.locator(".book-close").click();
+  await expect(page.locator(".book-view")).toHaveCount(0);
+  await expect(panel).not.toHaveClass(/as-list/);
+  await expect(panel.locator(".hud-thumb.selected .card")).toBeVisible();
+  await expect(page.locator('[data-layout="grid"]')).toHaveAttribute("aria-pressed", "true");
+  await inGallery(false);
+  await page.keyboard.press("b");
+  await page.locator(".book-close").click();
+  await expect(panel).toHaveClass(/as-list/);
+  await expect(panel.locator(".hud-thumb.selected")).toBeInViewport();
+  await reload(page);
+  await inGallery(true);
+});
+
 test("the gallery is the Stamps panel pulled out: what both have stays in its place, and the handle opens it", async ({ page }) => {
   const errors = watchErrors(page);
   await openLoaded(page, `/#/redstone/${andGate.id}`);

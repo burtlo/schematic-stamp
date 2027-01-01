@@ -134,15 +134,8 @@ describe("stampHud", () => {
 });
 
 describe("list view rows", () => {
-  it("prefers the summary, else size, blocks and main materials", async () => {
-    const { rowDetail } = await import("./stampBook");
-    const base = { id: "x", category: "boats", name: "X", previews: [], schem: "", materials: [] };
-    assert.equal(rowDetail({ ...base, summary: "A, B → Q · Lights the lamp." }), "A, B → Q · Lights the lamp.");
-    assert.equal(rowDetail({ ...base, size: "5×3×7", blocks: 40, main: ["Oak Planks", "Glass"] }), "5×3×7 · 40 blocks · Oak Planks, Glass");
-  });
-
   it("sorts by footprint, age and block types, unknowns last", async () => {
-    const { sortStamps, rowDetail } = await import("./stampBook");
+    const { sortStamps } = await import("./stampBook");
     const base = { category: "barrels", name: "", previews: [], schem: "", materials: [] };
     const stamps = [
       { ...base, id: "wide", fit: [6, 1, 6] as [number, number, number], added: 30, kinds: 2, blocks: 10 },
@@ -157,7 +150,6 @@ describe("list view rows", () => {
     assert.deepEqual(ids("newest"), ["wide", "flat", "tall", "unknown"]);
     assert.deepEqual(ids("simplest"), ["flat", "wide", "tall", "unknown"]);
     assert.deepEqual(ids("most"), ["tall", "wide", "flat", "unknown"]);
-    assert.equal(rowDetail({ ...stamps[2], size: "19×10×19" }), "2×9×2 · 50 blocks");
   });
 
   it("moves one row at a time in the list", () => {

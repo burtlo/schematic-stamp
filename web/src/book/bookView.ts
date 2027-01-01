@@ -14,7 +14,8 @@ import { mountBuildPage, type PageSource } from "./buildPage";
 import { setupDragToToggle } from "../viewer/dragToToggle";
 import { icon } from "../icons/icons";
 import { mountPhotoButton, type PhotoButton } from "./photos";
-import { cardName, cardTile, shapeIndex } from "./shapes";
+import { rowTagsHtml } from "./rowTags";
+import { cardName, cardTile, countHtml, shapeIndex } from "./shapes";
 import type { Stamp } from "./stampBook";
 import { createVirtualGrid, type VirtualGrid } from "./virtualGrid";
 
@@ -49,6 +50,9 @@ export type BookSource = PageSource & {
   backdrop: BackdropPicker;
   /** On a phone, where the panel and its buttons are out of sight: the categories and the order. */
   toCategories: () => void;
+  /** Pictures or a list, as in the panel: changed in one place, changed in both. */
+  layout: () => BookLayout;
+  setLayout: (layout: BookLayout) => void;
   sorts: () => { value: string; label: string }[];
   sort: () => string;
   setSort: (value: string) => void;
@@ -86,7 +90,6 @@ export type BookView = {
   refresh: () => void;
 };
 
-const LAYOUT_KEY = "stamp-book:book-layout";
 const SIZE_KEY = "stamp-book:book-size";
 const FACING_KEY = "stamp-book:book-facing";
 /** The slider's sizes, smallest first: a picture tile's least width, or a list row's height. */
@@ -164,7 +167,7 @@ export function bookStep(index: number, count: number, key: string, columns: num
 }
 
 export function mountBookView(source: BookSource): BookView {
-  let layout: BookLayout = stored(LAYOUT_KEY) === "list" ? "list" : "pictures";
+  let layout: BookLayout = source.layout();
   const sizes: Record<BookLayout, number> = { pictures: DEFAULT_SIZE, list: DEFAULT_SIZE };
   for (const key of ["pictures", "list"] as const) {
     const value = stored(`${SIZE_KEY}:${key}`);
@@ -356,10 +359,10 @@ export function mountBookView(source: BookSource): BookView {
   }
 
   function setLayout(next: BookLayout): void {
-    store(LAYOUT_KEY, next);
     gallery!.rescale(() => {
       layout = next;
     }, focus);
+    source.setLayout(next);
     renderHead();
   }
 
@@ -465,19 +468,15 @@ export function mountBookView(source: BookSource): BookView {
     // On the card itself, which lies somewhere else in its tile for each build.
     const licence = marked ? source.licence(stamp) : null;
     const badge = licence ? `<span class="lic lic-${licence.kind}" title="${esc(licence.title)}">${esc(layout === "list" ? licence.short : licence.tiny)}</span>` : "";
-    const marks = (marked ? '<span class="pick-box" aria-hidden="true"></span>' : "") + (layout === "list" ? "" : badge + star + (palettes > 1 ? `<span class="card-count" title="${palettes} palettes">${palettes}</span>` : ""));
+    const marks = (marked ? '<span class="pick-box" aria-hidden="true"></span>' : "") + (layout === "list" ? "" : badge + star + countHtml(palettes));
     const pic = `<span class="book-pic ${card.cls}" style="${card.style}"${colour}><span class="card"${back}><img src="${esc(big)}" alt="" decoding="async" draggable="false">${marks}</span></span>`;
     const facts = [stamp.fit ? stamp.fit.join("×") : stamp.size, stamp.blocks ? `${stamp.blocks} blocks` : ""].filter(Boolean);
     const on = index === focus ? " focus" : "";
     if (layout === "list") {
-      const more = [stamp.kinds ? `${stamp.kinds} ${stamp.kinds === 1 ? "kind" : "kinds"}` : "", palettes > 1 ? `${palettes} palettes` : "", stamp.steps ? `${stamp.steps} steps` : ""];
-      // Its category only where others are around it.
-      if (source.tab() !== stamp.category) more.push(source.label(stamp.category));
-      const chip = (text: string, cls = "") => `<small${cls}>${esc(text)}</small>`;
-      const chips = [...facts, ...more].filter(Boolean).map((text) => chip(text!)).join("") + (stamp.tags ?? []).filter((tag) => tag !== stamp.category && !stamp.name.toLowerCase().includes(tag.toLowerCase())).slice(0, 6).map((tag) => chip(tag, ' class="own"')).join("");
+      const tags = rowTagsHtml(stamp, palettes, { before: badge, category: source.tab() === stamp.category ? "" : source.label(stamp.category) });
       const main = (stamp.main ?? []).join(", ");
       const lines = (stamp.summary ? `<span class="book-row-line">${esc(stamp.summary)}</span>` : "") + (main ? `<span class="book-row-line of-blocks">${esc(main)}</span>` : "");
-      return `<button type="button" class="book-row${on}" data-index="${index}" title="${title}">${pic}<span class="book-row-text"><b>${esc(name)}</b>${lines}<span class="row-tags">${badge}${chips}</span></span>${star}</button>`;
+      return `<button type="button" class="book-row${on}" data-index="${index}" title="${title}">${pic}<span class="book-row-text"><b>${esc(name)}</b>${lines}${tags}</span>${star}</button>`;
     }
     return `<button type="button" class="book-tile${on}" data-index="${index}" title="${title}">${pic}<span class="book-name">${esc(name)}</span><small class="book-facts">${esc(facts.join(" · "))}</small></button>`;
   }
@@ -690,6 +689,7 @@ export function mountBookView(source: BookSource): BookView {
 
   function open(): void {
     if (el) return;
+    layout = source.layout();
     el = build();
     document.body.append(el);
     stamps = source.stamps();
