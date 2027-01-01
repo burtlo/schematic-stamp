@@ -1670,6 +1670,7 @@ export function mountStampHud(
     (root.querySelector("#hud-share-go") as HTMLButtonElement).disabled = !chosen.length || packing;
     if (!state.tab) renderNav();
     showShareBar(true);
+    book?.refreshShare();
   }
 
   /** Swap the bottom row between the Share button and the pick bar, growing one in as the other folds away. */
@@ -1685,7 +1686,8 @@ export function mountStampHud(
     }
   }
 
-  function setSharing(on: boolean): void {
+  /** `first` is picked to start with. */
+  function setSharing(on: boolean, first = state.selectedId): void {
     if (on === shareOpen) return;
     shareOpen = on;
     clearTimeout(shareClosing);
@@ -1694,7 +1696,7 @@ export function mountStampHud(
     if (on) {
       sharing = true;
       placeDesign();
-      if (state.selectedId) picked.add(state.selectedId);
+      if (first) picked.add(first);
       renderShareBar();
       const index = state.selectedId ? gridStamps.findIndex((stamp) => stamp.id === state.selectedId) : -1;
       if (index >= 0 && !showingCategories()) {
@@ -1709,6 +1711,7 @@ export function mountStampHud(
     picked.clear();
     libraryPanel().classList.remove("sharing");
     showShareBar(false);
+    book?.refreshShare();
     shareClosing = window.setTimeout(() => {
       sharing = false;
       placeDesign();
@@ -1727,15 +1730,17 @@ export function mountStampHud(
     try {
       const blob = await buildPack(chosen, catalog.sources, (done, total) => {
         count.textContent = `Packing ${done} of ${total}…`;
+        book?.refreshShare();
       });
       download(blob, `stamp-pack-${new Date().toISOString().slice(0, 10)}-${chosen.length}.zip`);
       packing = false;
       setSharing(false);
     } catch (error) {
       console.error(error);
-      count.textContent = "Could not build the pack";
       packing = false;
       renderShareBar();
+      count.textContent = "Could not build the pack";
+      book?.refreshShare();
     }
   }
 
@@ -2267,6 +2272,26 @@ export function mountStampHud(
     },
     sides: () => ({ left: root.querySelector<HTMLElement>(".hud-library")!, right: root.querySelector<HTMLElement>("#hud-materials") }),
     corner: () => corner,
+    share: {
+      on: () => shareOpen,
+      begin: (first) => setSharing(true, first),
+      cancel: () => {
+        if (!packing) setSharing(false);
+      },
+      has: (id) => picked.has(id),
+      set(ids, value) {
+        if (packing) return;
+        for (const id of ids) setPicked(id, value, false);
+        afterPicking();
+      },
+      state: () => ({
+        text: root.querySelector("#hud-share-count")!.textContent || "None picked",
+        ready: picked.size > 0 && !packing,
+        busy: packing,
+        mix: [...root.querySelectorAll("#hud-share-mix span")].map((kind) => kind.textContent).join(" · "),
+      }),
+      go: () => void sharePack(),
+    },
     onClose: () => panelPhotos?.check(),
     isStarred: (id) => state.favorites.includes(id),
     toggleStar: (id) => setKept("favorites", id, !state.favorites.includes(id)),

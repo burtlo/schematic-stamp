@@ -2056,14 +2056,23 @@ kbd {
 .book-layout button:last-child { border-radius: 0 7px 7px 0; border-left: 0; }
 .book-layout button[aria-pressed="true"] { background: rgba(var(--accent-rgb), 0.18); border-color: var(--gold); color: var(--gold); }
 .book-count { margin-right: auto; color: var(--muted); font-size: 0.75rem; font-variant-numeric: tabular-nums; }
-.book-close { order: 2; margin-left: 0.4rem; }
-.book-photos[hidden] ~ .book-close { margin-left: auto; }
-.book-photos { order: 1; margin-left: auto; }
-.book-photos, .book-close { flex: none; display: inline-flex; height: 2rem; padding: 0 0.6rem; border: 1px solid rgba(var(--fg-rgb), 0.15); border-radius: 7px; background: none; color: var(--text); font: inherit; cursor: pointer; align-items: center; gap: 0.4rem; font-variant-numeric: tabular-nums; }
-:is(.book-photos, .book-close):hover:not(:disabled) { border-color: rgba(var(--fg-rgb), 0.35); }
-.book-photos:disabled { opacity: 0.4; cursor: default; }
-.book-photos[hidden] { display: none; }
-.book-photos.working { border-color: var(--gold); color: var(--gold); }
+/* What to do with the stamps shown; without room for the words, the icons do. */
+.book-acts { container-type: inline-size; flex: 1 1 0; display: flex; align-items: center; justify-content: flex-end; gap: 0.4rem; min-width: 0; height: 2rem; }
+.book-acts[hidden], .book-acts [hidden] { display: none; }
+@container (max-width: 23rem) { .book-share span, .book-close span, .book-mix { display: none; } }
+@container (max-width: 15rem) { .book-photos span, .book-picked { display: none; } }
+.book-picked { flex: none; font-variant-numeric: tabular-nums; }
+.book-mix { flex: 0 1 auto; min-width: 0; margin-right: 0.3rem; overflow: hidden; color: var(--muted); font-size: 0.8rem; white-space: nowrap; text-overflow: ellipsis; }
+.book-acts button { flex: none; display: inline-flex; height: 2rem; padding: 0 0.6rem; border: 1px solid rgba(var(--fg-rgb), 0.15); border-radius: 7px; background: none; color: var(--text); font: inherit; cursor: pointer; align-items: center; gap: 0.4rem; font-variant-numeric: tabular-nums; }
+.book-acts .primary { border-color: #1d4f91; background: #1d4f91; color: #fff; font-weight: 700; }
+.book-acts button:hover:not(:disabled) { border-color: rgba(var(--fg-rgb), 0.35); }
+.book-acts button:disabled { opacity: 0.4; cursor: default; }
+/* Picking what to share: a box to tick on each picture, and what its license is. */
+.book-view.sharing .book-grid { user-select: none; cursor: cell; }
+.card > .pick-box { position: absolute; top: 5px; left: 5px; width: 18px; height: 18px; }
+.card > .lic { position: absolute; left: 5px; bottom: 5px; max-width: calc(100% - 2.6rem); overflow: hidden; text-overflow: ellipsis; font-size: 0.62rem; }
+.row-tags .lic { height: 1.2rem; box-sizing: border-box; border-radius: 6px; padding: 0 0.45rem; font-size: 11px; line-height: 1.2rem; }
+.book-acts .working { border-color: var(--gold); color: var(--gold); }
 .book-head .hud-size { min-width: 9rem; margin-right: 0; }
 .book-head .hud-size button { height: auto; padding: 0.2rem 0; border: 0; background: transparent; }
 .book-head .hud-size input { padding: 0; border: 0; background: transparent; }

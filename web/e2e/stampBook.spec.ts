@@ -1496,6 +1496,75 @@ test("share: the button in the bottom row picks the stamp on view; Cancel and Es
   expect(errors).toEqual([]);
 });
 
+test("share: the gallery picks stamps too, with the same picks as the panel", async ({ page }) => {
+  const errors = watchErrors(page);
+  await openLoaded(page, `/#/redstone/${andGate.id}`);
+  await page.keyboard.press("o");
+  const share = page.locator("[data-share]");
+  await expect(share).toBeVisible();
+  const viewed = page.locator(".book-grid .focus");
+  await share.click();
+  const count = page.locator(".book-picked");
+  await expect(count).toHaveText("1 picked");
+  await expect(viewed).toHaveClass(/picked/);
+  await expect(viewed.locator(".pick-box")).toBeVisible();
+  await expect(viewed.locator(".lic")).not.toHaveText("");
+  await expect(page.locator(".book-close")).toBeHidden();
+
+  // A click picks, and shows the stamp beside the gallery; Enter does the same from the keyboard.
+  const other = page.locator(".book-grid [data-index]:not(.picked)").first();
+  const index = await other.getAttribute("data-index");
+  const tile = page.locator(`.book-grid [data-index="${index}"]`);
+  await tile.click();
+  await expect(count).toHaveText("2 picked");
+  await expect(tile).toHaveClass(/picked/);
+  await expect(tile).toHaveClass(/focus/);
+  await page.keyboard.press("Enter");
+  await expect(count).toHaveText("1 picked");
+  await expect(tile).toHaveAttribute("aria-pressed", "false");
+
+  // All of them, in either layout, and none again.
+  await page.locator("[data-share-all]").click();
+  await expect(count).toHaveText(`${await page.locator(".book-count").textContent().then((text) => text!.replace(/ stamps?$/, ""))} picked`);
+  await page.locator('[data-book-layout="list"]').click();
+  await expect(page.locator(".book-row:not(.picked)")).toHaveCount(0);
+  await expect(page.locator(".book-row .row-tags > .lic").first()).toBeVisible();
+  await page.locator("[data-share-all]").click();
+  await expect(count).toHaveText("None picked");
+  await expect(page.locator("[data-share-go]")).toBeDisabled();
+
+  // A drag picks what it crosses, and the picks are there in the viewer's panel.
+  const rows = page.locator(".book-row");
+  const [from, to] = [(await rows.nth(0).boundingBox())!, (await rows.nth(1).boundingBox())!];
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 8 });
+  await page.mouse.up();
+  await expect(count).toHaveText("2 picked");
+  await page.keyboard.press("o");
+  await expect(page.locator(".book-view")).toHaveCount(0);
+  await expect(page.locator("#hud-share-count")).toHaveText("2 picked");
+  await page.keyboard.press("o");
+  await expect(count).toHaveText("2 picked");
+
+  const download = page.waitForEvent("download");
+  await page.locator("[data-share-go]").click();
+  expect((await download).suggestedFilename()).toMatch(/^stamp-pack-.*-2\.zip$/);
+  await expect(share).toBeVisible();
+  await expect(page.locator(".book-grid .pick-box")).toHaveCount(0);
+
+  // Esc leaves Share first, then the gallery.
+  await share.click();
+  await expect(count).toHaveText("1 picked");
+  await page.keyboard.press("Escape");
+  await expect(share).toBeVisible();
+  await expect(page.locator(".book-view")).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".book-view")).toHaveCount(0);
+  await expect(page.locator("#hud-library-foot")).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
 test("a link pasted into an open tab opens that stamp", async ({ page }) => {
   const errors = watchErrors(page);
   const other = catalog.stamps.find((s) => s.category !== "redstone")!;

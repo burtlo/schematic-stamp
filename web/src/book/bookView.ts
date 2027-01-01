@@ -11,6 +11,7 @@ import { returnTo, takeOff } from "../viewer/flight";
 import { shadeEdges } from "../viewer/edgeShade";
 import { pullDrawer, type Sides } from "../viewer/drawerMotion";
 import { mountBuildPage, type PageSource } from "./buildPage";
+import { setupDragToToggle } from "../viewer/dragToToggle";
 import { icon } from "../icons/icons";
 import { mountPhotoButton, type PhotoButton } from "./photos";
 import { cardTile, shapeIndex } from "./shapes";
@@ -54,6 +55,17 @@ export type BookSource = PageSource & {
   /** The viewer's panels this one is pulled out of, and the app's own buttons, which stay where they are. */
   sides: () => Sides;
   corner: () => HTMLElement;
+  /** Picking stamps to share: one set of picks, here and in the panel. */
+  share: {
+    on: () => boolean;
+    begin: (first: string) => void;
+    cancel: () => void;
+    has: (id: string) => boolean;
+    set: (ids: string[], value: boolean) => void;
+    /** What the bar says, whether there is something to share, and the picks by licence. */
+    state: () => { text: string; ready: boolean; busy: boolean; mix: string };
+    go: () => void;
+  };
   /** The book is on its way out. */
   onClose: () => void;
 };
@@ -68,6 +80,8 @@ export type BookView = {
   refreshPage: () => void;
   /** What takes photos while the book is open. */
   photos: () => PhotoButton | null;
+  /** Stamps were picked to share, or picking began or ended. */
+  refreshShare: () => void;
   /** The panel's stamps or filters changed: redraw if open. */
   refresh: () => void;
 };
@@ -164,6 +178,8 @@ export function mountBookView(source: BookSource): BookView {
   let other: Stamp | null = null;
   let gallery: VirtualGrid | null = null;
   let photos: PhotoButton | null = null;
+  /** The tiles on screen were drawn to be picked. */
+  let marked = false;
   const page = mountBuildPage(source, {
     open: (stamp) => openIn3d(stamp, page.el.querySelector<HTMLImageElement>(".page-shot img")),
     onPalette: choosePalette,
@@ -203,13 +219,23 @@ export function mountBookView(source: BookSource): BookView {
           <div class="book-filters"></div>
           <div class="book-pages"><div class="book-grid"></div></div>
           <footer class="book-foot">
-            <button type="button" class="book-photos book-aside" hidden></button>
             <span class="hud-size book-size" role="group" aria-label="Size of the stamps">
               <button type="button" data-book-size="-1" title="Smaller" aria-label="Smaller">${icon("grid", 12)}</button>
               <input type="range" min="0" max="${BOOK_SIZES.pictures.length - 1}" step="1" title="Size of the stamps" aria-label="Size">
               <button type="button" data-book-size="1" title="Larger" aria-label="Larger">${icon("grid", 19)}</button>
             </span>
-            <button type="button" class="book-close" data-close title="Back to the viewer (Esc)">${icon("minimize", 15)}<span>View</span></button>
+            <div class="book-acts book-aside">
+              <button type="button" class="book-share" data-share title="Share stamps: pick some to download as a pack, with their licenses" aria-label="Share stamps">${icon("share", 15)}<span>Share</span></button>
+              <button type="button" class="book-photos" hidden></button>
+              <button type="button" class="book-close" data-close title="Back to the viewer (Esc)">${icon("minimize", 15)}<span>View</span></button>
+            </div>
+            <div class="book-acts book-picks" hidden>
+              <b class="book-picked" role="status"></b>
+              <span class="book-mix"></span>
+              <button type="button" data-share-all></button>
+              <button type="button" data-share-cancel title="Leave Share and clear the picks (Esc)">Cancel</button>
+              <button type="button" class="primary" data-share-go>Share</button>
+            </div>
           </footer>
         </div>
         <div class="book-divider" role="separator" aria-orientation="vertical" aria-label="Width of the details" tabindex="0" title="Drag to resize; double-click for the usual size"></div>
@@ -220,7 +246,7 @@ export function mountBookView(source: BookSource): BookView {
     node.addEventListener("click", onClick);
     node.addEventListener("dblclick", (event) => {
       const tile = (event.target as HTMLElement).closest<HTMLElement>("[data-index]");
-      if (tile) openStamp(Number(tile.dataset.index));
+      if (tile && !sharing()) openStamp(Number(tile.dataset.index));
     });
     node.querySelector(".book-place")!.addEventListener("change", (event) => {
       source.goTo((event.target as HTMLSelectElement).value);
@@ -249,6 +275,12 @@ export function mountBookView(source: BookSource): BookView {
     // After dragging, the arrow keys go back to browsing the stamps.
     slider.addEventListener("pointerup", () => slider.blur());
     bindDivider(node.querySelector<HTMLElement>(".book-divider")!);
+    setupDragToToggle(node.querySelector<HTMLElement>(".book-grid")!, {
+      itemSelector: "[data-index]",
+      getKey: (tile) => (sharing() ? stamps[Number(tile.dataset.index)]?.id ?? null : null),
+      getValue: source.share.has,
+      setValue: (id, value) => source.share.set([id], value),
+    });
     // Pictures fade in as they arrive; the small thumbnail behind shows meanwhile.
     node.addEventListener("load", (event) => (event.target as HTMLElement).classList?.add("loaded"), true);
     return node;
@@ -275,8 +307,52 @@ export function mountBookView(source: BookSource): BookView {
       other = null;
       return refresh();
     }
+    if (target.closest("[data-share]")) return source.share.begin(current()?.id ?? "");
+    if (target.closest("[data-share-cancel]")) return source.share.cancel();
+    if (target.closest("[data-share-go]")) return source.share.go();
+    if (target.closest("[data-share-all]")) return source.share.set(stamps.map((stamp) => stamp.id), !allPicked());
     const tile = target.closest<HTMLElement>("[data-index]");
-    if (tile) return setFocus(Number(tile.dataset.index));
+    if (!tile) return;
+    const index = Number(tile.dataset.index);
+    setFocus(index);
+    if (sharing()) pick(stamps[index]);
+  }
+
+  /** A phone picks in the panel, which has the room for it. */
+  const sharing = () => source.share.on() && !document.documentElement.hasAttribute("data-phone");
+  const allPicked = () => stamps.length > 0 && stamps.every((stamp) => source.share.has(stamp.id));
+
+  function pick(stamp: Stamp): void {
+    source.share.set([stamp.id], !source.share.has(stamp.id));
+  }
+
+  /** The bottom row while stamps are picked, and the marks on those on screen. */
+  function renderShare(): void {
+    if (!el) return;
+    const on = sharing();
+    if (el.classList.toggle("sharing", on) !== marked) {
+      marked = on;
+      gallery!.refresh();
+    }
+    el.querySelector<HTMLElement>(".book-acts:not(.book-picks)")!.hidden = on;
+    el.querySelector<HTMLElement>(".book-picks")!.hidden = !on;
+    if (!on) return;
+    for (const tile of el.querySelectorAll<HTMLElement>(".book-grid [data-index]")) markPicked(tile);
+    const { text, ready, busy, mix } = source.share.state();
+    el.querySelector(".book-picked")!.textContent = text;
+    const kinds = el.querySelector<HTMLElement>(".book-mix")!;
+    kinds.textContent = kinds.title = mix;
+    const all = el.querySelector<HTMLButtonElement>("[data-share-all]")!;
+    all.hidden = !stamps.length;
+    all.textContent = `${allPicked() ? "Unpick" : "Pick"} all ${stamps.length.toLocaleString("en-US")}`;
+    el.querySelector<HTMLButtonElement>("[data-share-go]")!.disabled = !ready;
+    for (const button of [all, el.querySelector<HTMLButtonElement>("[data-share-cancel]")!]) button.disabled = busy;
+  }
+
+  function markPicked(tile: HTMLElement): void {
+    const on = source.share.has(stamps[Number(tile.dataset.index)]?.id);
+    tile.classList.toggle("picked", on);
+    tile.setAttribute("aria-pressed", String(on));
   }
 
   function setLayout(next: BookLayout): void {
@@ -367,6 +443,7 @@ export function mountBookView(source: BookSource): BookView {
         grid.dataset.size = String(sizes[layout]);
         for (const img of grid.querySelectorAll("img")) if (img.complete && img.naturalWidth) img.classList.add("loaded");
         markFocus();
+        if (marked) for (const tile of grid.querySelectorAll<HTMLElement>("[data-index]")) markPicked(tile);
       },
       2,
       () => shape().rowHeight,
@@ -385,7 +462,9 @@ export function mountBookView(source: BookSource): BookView {
     const title = esc(stamp.name + (palettes > 1 ? `, ${palettes} palettes` : ""));
     const star = source.isStarred(stamp.id) ? `<span class="book-star" title="In Favorites">${icon("star", 20)}</span>` : "";
     // On the card itself, which lies somewhere else in its tile for each build.
-    const marks = layout === "list" ? "" : star + (palettes > 1 ? `<span class="card-count" title="${palettes} palettes">${palettes}</span>` : "");
+    const licence = marked ? source.licence(stamp) : null;
+    const badge = licence ? `<span class="lic lic-${licence.kind}" title="${esc(licence.title)}">${esc(layout === "list" ? licence.short : licence.tiny)}</span>` : "";
+    const marks = (marked ? '<span class="pick-box" aria-hidden="true"></span>' : "") + (layout === "list" ? "" : badge + star + (palettes > 1 ? `<span class="card-count" title="${palettes} palettes">${palettes}</span>` : ""));
     const pic = `<span class="book-pic ${card.cls}" style="${card.style}"${colour}><span class="card"${back}><img src="${esc(big)}" alt="" decoding="async" draggable="false">${marks}</span></span>`;
     const facts = [stamp.fit ? stamp.fit.join("×") : stamp.size, stamp.blocks ? `${stamp.blocks} blocks` : ""].filter(Boolean);
     const on = index === focus ? " focus" : "";
@@ -394,10 +473,10 @@ export function mountBookView(source: BookSource): BookView {
       // Its category only where others are around it.
       if (source.tab() !== stamp.category) more.push(source.label(stamp.category));
       const chip = (text: string, cls = "") => `<small${cls}>${esc(text)}</small>`;
-      const chips = [...facts, ...more].filter(Boolean).map((text) => chip(text!)).join("") + (stamp.tags ?? []).filter((tag) => tag !== stamp.category).slice(0, 6).map((tag) => chip(tag, ' class="own"')).join("");
+      const chips = [...facts, ...more].filter(Boolean).map((text) => chip(text!)).join("") + (stamp.tags ?? []).filter((tag) => tag !== stamp.category && !stamp.name.toLowerCase().includes(tag.toLowerCase())).slice(0, 6).map((tag) => chip(tag, ' class="own"')).join("");
       const main = (stamp.main ?? []).join(", ");
       const lines = (stamp.summary ? `<span class="book-row-line">${esc(stamp.summary)}</span>` : "") + (main ? `<span class="book-row-line of-blocks">${esc(main)}</span>` : "");
-      return `<button type="button" class="book-row${on}" data-index="${index}" title="${title}">${pic}<span class="book-row-text"><b>${esc(stamp.name)}</b>${lines}<span class="row-tags">${chips}</span></span>${star}</button>`;
+      return `<button type="button" class="book-row${on}" data-index="${index}" title="${title}">${pic}<span class="book-row-text"><b>${esc(stamp.name)}</b>${lines}<span class="row-tags">${badge}${chips}</span></span>${star}</button>`;
     }
     return `<button type="button" class="book-tile${on}" data-index="${index}" title="${title}">${pic}<span class="book-name">${esc(stamp.name)}</span><small class="book-facts">${esc(facts.join(" · "))}</small></button>`;
   }
@@ -467,6 +546,7 @@ export function mountBookView(source: BookSource): BookView {
     filters.innerHTML = source.filtersHtml();
     filters.hidden = !filters.innerHTML.trim();
     source.paintIcons(filters);
+    renderShare();
   }
 
   function renderAll(): void {
@@ -520,9 +600,11 @@ export function mountBookView(source: BookSource): BookView {
     const typing = (event.target as HTMLElement)?.tagName === "INPUT" || (event.target as HTMLElement)?.tagName === "SELECT";
     // The 3D view's own shortcuts wait while the book is open.
     event.stopPropagation();
+    if (target.closest?.(".book-acts") && (event.key === "Enter" || event.key === " ")) return;
     if (event.key === "Escape") {
       event.preventDefault();
       if (typing) (event.target as HTMLElement).blur();
+      else if (sharing()) source.share.cancel();
       else close();
       return;
     }
@@ -537,6 +619,7 @@ export function mountBookView(source: BookSource): BookView {
     if (key === "Enter") {
       event.preventDefault();
       const stamp = current();
+      if (sharing()) return stamps[focus] ? pick(stamps[focus]) : undefined;
       return stamp ? openIn3d(stamp) : undefined;
     }
     if (key === "f" && current()) {
@@ -620,6 +703,7 @@ export function mountBookView(source: BookSource): BookView {
     photos = mountPhotoButton(el.querySelector<HTMLButtonElement>(".book-photos")!, () => {
       if (el) renderFacing();
     });
+    marked = false;
     gallery.setItems(stamps.length);
     renderHead();
     renderFacing();
@@ -652,5 +736,5 @@ export function mountBookView(source: BookSource): BookView {
     pullDrawer(node, source.sides(), false, () => node.remove());
   }
 
-  return { open, close: () => close(), leave: () => close(false), isOpen: () => !!el, refresh, refreshPage: () => void (el && renderFacing()), photos: () => photos };
+  return { open, close: () => close(), leave: () => close(false), isOpen: () => !!el, refresh, refreshShare: renderShare, refreshPage: () => void (el && renderFacing()), photos: () => photos };
 }
