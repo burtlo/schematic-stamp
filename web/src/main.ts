@@ -1415,7 +1415,8 @@ async function viewStamp(stamp: Stamp): Promise<void> {
     waterOutline.set([], null, null, null);
     hud?.showBlockInfo("");
     showLists(stamp);
-    slices?.setVolume(next.volume);
+    const empty = new Set(initial.assets.empty ?? ["minecraft:air"]);
+    slices?.setVolume(next.volume, (state) => empty.has(state));
     // What was hidden for the last stamp stays hidden, from this one's first frame.
     const layers = slices?.state();
     if ((layers && hiddenSlices(layers).length) || hiddenPalette.includes(true)) applySliceMask(next, initial.assets, hiddenByChoice);
@@ -1627,6 +1628,13 @@ async function main(): Promise<void> {
   });
   const visibilityTab = hudRoot.querySelector<HTMLElement>("#hud-visibility")!;
   slices = mountSlicesPanel(visibilityTab, scheduleSliceRebuild, pointLayer);
+  const right = new THREE.Vector3();
+  const followView = () => {
+    right.set(1, 0, 0).applyQuaternion(ctx.camera.quaternion);
+    slices?.look(right.x, right.z);
+  };
+  ctx.controls.addEventListener("change", followView);
+  followView();
   mountShortcutsAndExtras();
   doneOpening();
   ctx.renderer.domElement.addEventListener("pointermove", onPointerMove);

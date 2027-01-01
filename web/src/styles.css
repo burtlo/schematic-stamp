@@ -568,6 +568,12 @@ input, textarea, .stamp-about {
   min-height: 0;
   overflow-y: auto;
 }
+.hud-slice-scroll[hidden], .hud-silhouette[hidden] { display: none; }
+.hud-slice-as { display: inline-flex; align-items: center; justify-content: center; }
+/* The build from the side, to point at a layer of. */
+.hud-silhouette canvas { display: block; width: 100%; border-radius: 6px; cursor: pointer; touch-action: none; user-select: none; }
+.hud-silhouette canvas:focus { outline: none; }
+.hud-silhouette canvas:focus-visible { outline: 1px solid var(--gold); }
 /* One numbered square per layer, wrapping into a grid; drag across squares to paint them. */
 .hud-slice-list {
   display: grid;
