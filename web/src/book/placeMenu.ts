@@ -50,6 +50,7 @@ export function mountPlaceMenu({ button, places, tab, tags, tagOn, goTo, toggleT
     button,
     pop,
     mayClose: () => true,
+    round: "8px",
     place(rect) {
       const width = Math.min(620, window.innerWidth - 16);
       const left = Math.max(8, Math.min(rect.left, window.innerWidth - 8 - width));
