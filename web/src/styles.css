@@ -2815,6 +2815,8 @@ button.page-over:hover { background: rgba(12, 20, 38, 0.85); }
 :root[data-phone][data-typing][data-pane="build"] :is(#phone-handle, .hud-corner) { display: none; }
 :root[data-phone][data-typing] .hud-materials.picking { padding-top: 0.5rem; }
 :root[data-phone][data-typing] .hud-materials.picking :is(.swap-from, .swap-now, .swap-note, .swap-held, .swap-warning) { display: none; }
+/* A phone's scroll bar takes no room, so there is no strip to leave for it. */
+:root[data-phone] .swap-results { margin-right: 0; padding-right: 0; scrollbar-gutter: auto; }
 :root[data-phone] .swap-head h3 { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* The name starts level with its buttons. */
 :root[data-phone] .hud-materials:not(.collapsed) .hud-materials-head h2 { align-self: center; margin-bottom: 0; font-size: 1.05rem; }

@@ -2756,13 +2756,16 @@ export function mountStampHud(
       designPanel.update(info);
     },
     designBlock(id) {
-      swapPicker.close();
+      const phone = document.documentElement.hasAttribute("data-phone");
+      const swapping = listsPanel.classList.contains("picking");
       designPanel.choose(id);
-      // A block clicked in the view shows its row, whatever the filter says.
-      if (root.querySelector("#hud-design-blocks li.picked[hidden]")) {
-        blockFilter.clear();
-        root.querySelector("#hud-design-blocks li.picked")!.scrollIntoView({ block: "nearest" });
-      }
+      const row = () => root.querySelector<HTMLElement>(`#hud-design-blocks li.picked[data-design-block="${CSS.escape(id)}"]`);
+      // On a phone the lists are a long way from the build, so swapping goes on with the block tapped, if it can be swapped.
+      if (phone && swapping) return row() ? designPanel.swap() : undefined;
+      swapPicker.close();
+      // A block clicked in the view shows its row, whatever the filter says, and clear of the tabs that stay on top.
+      if (row()?.hidden) blockFilter.clear();
+      row()?.scrollIntoView({ block: phone ? "center" : "nearest" });
     },
     saveAsNew,
     setChanges,
