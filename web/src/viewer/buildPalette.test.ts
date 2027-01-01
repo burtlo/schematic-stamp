@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { SchematicVolume } from "../schem/parseSchem";
-import { alike, BUILD_PARTS, buildPalettes, buildParts, flatTop, inSails, isRidge, isRim, isSails, sameHue, wears } from "./buildPalette";
+import { type PlacedSource, alike, BUILD_PARTS, buildPalettes, buildParts, flatTop, inSails, isRidge, isRim, isSails, midSlope, ROOF_BLENDS, sameHue, wears } from "./buildPalette";
 import { swapCatalog, swapSources } from "./blockSwap";
 import { COMBINATIONS } from "./texture";
 
@@ -138,6 +138,41 @@ describe("a palette for a whole build", () => {
     assert.ok(isSails([...cross, ...cross.map((cell) => cell + 20)], 10, 100, 3), "cloth on both sides of a frame");
     assert.equal(isSails([0, 1, 2, 3, 4].flatMap((i) => [at(i, i), at(9 - i, i)]), 10, 100), false, "a gable");
     assert.equal(isSails(Array.from({ length: 49 }, (_, i) => at(i % 7, Math.floor(i / 7))), 10, 100), false, "a wall");
+  });
+
+  it("tells blocks blended into a roof from its edges", () => {
+    // A gable roof 10 wide and 10 deep, going up to the middle from both sides.
+    const heightOf = (column: number) => (column >= 0 && column < 100 ? 5 - Math.abs((column % 10) - 4.5) : undefined);
+    const roof = Array.from({ length: 100 }, (_, column) => column);
+    const gable = roof.filter((column) => column < 10 || column >= 90);
+    assert.equal(midSlope(gable, heightOf, 10), 0, "nothing beside it on one side");
+    assert.equal(midSlope(roof.filter((column) => column % 10 === 0), heightOf, 10), 0, "the eaves");
+    assert.equal(midSlope(roof.filter((column) => column % 10 === 3 && !gable.includes(column)), heightOf, 10), 1);
+    assert.ok(midSlope(roof.filter((column) => (column * 7) % 3 === 0), heightOf, 10) >= 0.4, "scattered over the slopes");
+    assert.equal(midSlope([], heightOf, 10), 0);
+  });
+
+  it("finds the two blocks of a striped roof, and the edging around it", () => {
+    const palette = ["minecraft:air", "minecraft:stone", "minecraft:oak_planks", "minecraft:cherry_planks", "minecraft:prismarine"];
+    const blocks = new Uint16Array(13 * 12 * 13);
+    for (let z = 0; z < 12; z++) for (let x = 0; x < 13; x++) {
+      const up = Math.min(x, 12 - x);
+      if (!up || z % 11 === 0) for (let y = 0; y < 6; y++) blocks[y * 156 + z * 13 + x] = 1;
+      blocks[(6 + up) * 156 + z * 13 + x] = z % 11 === 0 || up === 6 ? 4 : z % 4 < 2 ? 2 : 3;
+    }
+    const build = { width: 13, height: 13, length: 12, palette, blocks } as unknown as SchematicVolume;
+    const placed = buildParts(build, swapSources(build, () => true), catalog)!;
+    const part = (id: string) => placed.find((source) => source.id === `minecraft:${id}`)?.part;
+    assert.deepEqual([part("oak_planks"), part("cherry_planks")].sort(), ["blend", "roof"]);
+    assert.equal(part("prismarine"), "ridge");
+  });
+
+  it("gives a blended roof two blocks that are near in color and come as stairs", () => {
+    const placed: PlacedSource[] = [{ id: "minecraft:oak_planks", part: "roof", turn: 0 }, { id: "minecraft:birch_planks", part: "blend", turn: 0 }];
+    for (const { roof } of Object.values(BUILD_PARTS)) assert.ok(ROOF_BLENDS[roof] || roof === "purpur_block", roof);
+    const lodge = buildPalettes(catalog, placed).find(({ id }) => id === "combo-mermaid-cottage")!;
+    assert.equal(lodge.swaps["minecraft:oak_planks"]?.to, "minecraft:prismarine");
+    assert.ok(["minecraft:prismarine_bricks", "minecraft:prismarine"].includes(lodge.swaps["minecraft:birch_planks"]?.to ?? ""));
   });
 
   it("counts what is only at the tips of the sails with them", () => {

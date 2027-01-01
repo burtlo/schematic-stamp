@@ -48,6 +48,25 @@ export const BUILD_PARTS: Record<string, Parts> = {
   "combo-honey-and-quartz": parts("yellow_terracotta", "smooth_quartz", "white_concrete", "smooth_stone", "bamboo_planks"),
 };
 
+/** What blends into each roof block, for a roof made of two. Purpur has nothing near it. */
+export const ROOF_BLENDS: Record<string, string> = {
+  prismarine: "prismarine_bricks",
+  prismarine_bricks: "prismarine",
+  dark_prismarine: "warped_planks",
+  warped_planks: "dark_prismarine",
+  waxed_cut_copper: "acacia_planks",
+  waxed_weathered_cut_copper: "waxed_oxidized_cut_copper",
+  waxed_oxidized_cut_copper: "waxed_weathered_cut_copper",
+  spruce_planks: "dark_oak_planks",
+  jungle_planks: "oak_planks",
+  acacia_planks: "red_sandstone",
+  red_sandstone: "acacia_planks",
+  crimson_planks: "mangrove_planks",
+  bamboo_planks: "birch_planks",
+  polished_andesite: "stone_bricks",
+  smooth_quartz: "polished_diorite",
+};
+
 /** Full blocks that are ground, goods or treasure, not what a build is made of. */
 const NOT_BUILT_WITH = /^minecraft:(dirt|coarse_dirt|rooted_dirt|podzol|moss_block|pale_moss_block|clay|netherrack|bookshelf|hay_block|melon|dried_kelp_block|.*_ore|sculk|.*obsidian|(raw_)?(gold|iron|diamond|emerald|lapis|redstone|coal|netherite)_block|raw_copper_block)$/;
 /** Shapes that are trim whatever they are made of. */
@@ -66,6 +85,10 @@ const ONE_PIECE = 0.8;
 const WIDE = 0.75;
 /** A wide edge around a roof has this much of its top within two blocks of the rim. */
 const RIM = 0.75;
+/** A block mixed into a roof has at least this much of its top in the middle of a slope. Ridges and edges have less. */
+const MID_SLOPE = 0.4;
+/** Fewer blocks than this on a slope are decoration. */
+const MIXED_IN = 4;
 /** Of the build's height: a material whose blocks lie lower than this on average is its base. */
 const LOW = 0.3;
 /** And this much of a build's blocks lie below what counts as its height, so that a spire does not make its walls low. */
@@ -107,7 +130,7 @@ const BESIDE_ARM = 0.2;
 const IN_SHEET = 0.75;
 
 type Material = { id: string; cells: number; top: number; height: number; layers: number[] };
-type Role = Part | "accent" | "ridge" | "sail";
+type Role = Part | "accent" | "ridge" | "blend" | "sail";
 
 /** One of the build's own blocks, and the part it plays. Accents take turns: `turn` counts the materials before it. */
 export type PlacedSource = { id: string; part: Role; turn: number };
@@ -164,6 +187,18 @@ export function isRidge(columns: number[], width: number): boolean {
 export function isRim(columns: number[], all: ReadonlySet<number>, width: number): boolean {
   const out = (column: number, dx: number, dz: number) => (column % width) + dx < 0 || (column % width) + dx >= width || !all.has(column + dx + dz * width);
   return columns.filter((column) => [-2, -1, 1, 2].some((by) => out(column, by, 0) || out(column, 0, by))).length >= columns.length * RIM;
+}
+
+/** How much of these columns, from 0 to 1, has roof going up on one side, down on the other, and level to the left and right. */
+export function midSlope(columns: number[], heightOf: (column: number) => number | undefined, width: number): number {
+  const middle = columns.filter((column) => {
+    const own = heightOf(column)!;
+    const [[left, right], [back, front]] = [[column % width ? heightOf(column - 1) : undefined, (column + 1) % width ? heightOf(column + 1) : undefined], [heightOf(column - width), heightOf(column + width)]];
+    const level = (a?: number, b?: number) => a === own && b === own;
+    const slope = (a?: number, b?: number) => a !== undefined && b !== undefined && a !== b && Math.min(a, b) <= own && Math.max(a, b) >= own;
+    return (level(left, right) && slope(back, front)) || (level(back, front) && slope(left, right));
+  });
+  return columns.length ? middle.length / columns.length : 0;
 }
 
 /** The most of these columns that lie side by side at one height. */
@@ -277,18 +312,23 @@ export function buildParts(volume: SchematicVolume, sources: SwapSource[], catal
   const logs = all.filter(({ id }) => LOG.test(id));
   logs.forEach((material) => put(material, "post"));
   const rest = all.filter((material) => !logs.includes(material));
-  const ridged = (of: Material | SwapSource) => isRidge(tops.get(of) ?? [], volume.width);
+  const topOf = (column: number) => (highest.has(column) ? Math.floor(highest.get(column)!.cell / layer) : undefined);
+  const blended = (of: Material | SwapSource) => midSlope(tops.get(of) ?? [], topOf, volume.width) >= MID_SLOPE;
+  const ridged = (of: Material | SwapSource) => !blended(of) && isRidge(tops.get(of) ?? [], volume.width);
   const byTop = rest.filter(({ top }) => top).sort((a, b) => b.top - a.top);
   // On a small roof there can be more ridge or edge than roof.
   const columns = new Set(highest.keys());
-  const inside = byTop.length && (ridged(byTop[0]) || isRim(tops.get(byTop[0])!, columns, volume.width)) ? byTop.find((other) => other.top >= byTop[0].top * ALSO_ROOF && !ridged(other) && !isRim(tops.get(other)!, columns, volume.width)) : undefined;
+  const inside = byTop.length && !blended(byTop[0]) && (ridged(byTop[0]) || isRim(tops.get(byTop[0])!, columns, volume.width)) ? byTop.find((other) => other.top >= byTop[0].top * ALSO_ROOF && !ridged(other) && !isRim(tops.get(other)!, columns, volume.width)) : undefined;
   const roof = inside ?? byTop[0];
+  /** What a block that is in the roof, but not the main one, does there. */
+  const inRoof = (of: Material | SwapSource, material: string): Role => (ridged(of) ? "ridge" : roof && alike(material, roof.id) ? "roof" : "blend");
   if (roof) {
     put(roof, "roof");
     if (inside) put(byTop[0], "ridge");
     for (const other of rest) {
-      if (placed.has(other) || other.top < roof.top * ALSO_ROOF || other.top / other.cells < roof.top / roof.cells / 2) continue;
-      put(other, ridged(other) ? "ridge" : "roof");
+      const enough = other.top >= roof.top * ALSO_ROOF || (other.top >= MIXED_IN && blended(other));
+      if (placed.has(other) || !enough || other.top / other.cells < roof.top / roof.cells / 2) continue;
+      put(other, inRoof(other, other.id));
     }
   }
   const others = rest.filter((other) => !placed.has(other));
@@ -312,12 +352,18 @@ export function buildParts(volume: SchematicVolume, sources: SwapSource[], catal
   // A little of something that looks like the wall or the roof is part of it, and so is more of it all over the wall.
   const aboveBase = (y: number) => (y - low) / Math.max(1, most - low) >= LOW;
   const mixedIn = ({ cells, layers }: Material) => layers.reduce((sum, count, y) => sum + (aboveBase(y) ? count : 0), 0) > cells * ABOVE_BASE;
-  const main = all.filter((material) => /^(wall|roof)$/.test(placed.get(material)!));
+  const main = all.filter((material) => /^(wall|roof|blend)$/.test(placed.get(material)!));
   for (const material of left) {
     if ((material.cells >= total * FEW && !mixedIn(material)) || !/^(accent|base)$/.test(placed.get(material)!)) continue;
     const like = main.find((other) => other.cells > material.cells && alike(other.id, material.id) && (placed.get(material) === "accent" || placed.get(other) === "wall"));
     if (like) put(material, placed.get(like)!);
   }
+  /** Concrete powder on the roof, where that has more of its color. */
+  const powders = sometimes.filter(
+    ({ id, cells }) =>
+      cells.filter((cell) => over.get(cell % layer) === cell && Math.floor(cell / layer) > low + (high - low) * LOW).length > cells.length / 2 &&
+      main.some((other) => placed.get(other) !== "wall" && (alike(other.id, id) || sameHue(other.id, id))),
+  );
   const isWallSand = ({ id, cells }: SwapSource) =>
     cells.length >= total * SAND_ENOUGH &&
     cells.filter((cell) => over.get(cell % layer) !== cell).length >= cells.length * SAND_COVERED &&
@@ -327,17 +373,18 @@ export function buildParts(volume: SchematicVolume, sources: SwapSource[], catal
   /** Stairs and slabs mixed into the roof, of a material that is mostly used elsewhere. */
   const onRoof = (source: SwapSource) =>
     roof && /^(stairs|slab)$/.test(shapeOf(catalog.blocks.get(source.id)?.family)) && (tops.get(source)?.length ?? 0) / source.cells.length >= Math.max(0.5, roof.top / roof.cells / 2);
-  const sails = body.filter(({ source, material }) => /^(roof|ridge|accent)$/.test(placed.get(materials.get(material)!)!) && isSails(source.cells, volume.width, layer)).map(({ source }) => source);
+  const sails = body.filter(({ source, material }) => /^(roof|ridge|blend|accent)$/.test(placed.get(materials.get(material)!)!) && isSails(source.cells, volume.width, layer)).map(({ source }) => source);
   const isTrapdoorSail = (id: string, cells: number[]) => cells.length >= SAIL_TRAPDOORS && shapeOf(catalog.blocks.get(id)?.family) === "trapdoor" && isSails(cells, volume.width, layer, SAIL_THICK);
   return [
     ...body.map(({ source, material: id }) => {
       const material = materials.get(id)!;
       const part = placed.get(material)!;
-      if (/^(roof|ridge|accent)$/.test(part) && (sails.includes(source) || sails.some((sail) => inSails(source.cells, sail.cells, volume.width, layer)))) return { id: source.id, part: "sail" as const, turn: 0 };
-      if (/^(base|wall|accent|trim)$/.test(part) && onRoof(source)) return { id: source.id, part: ridged(source) ? "ridge" as const : "roof" as const, turn: 0 };
+      if (/^(roof|ridge|blend|accent)$/.test(part) && (sails.includes(source) || sails.some((sail) => inSails(source.cells, sail.cells, volume.width, layer)))) return { id: source.id, part: "sail" as const, turn: 0 };
+      if (/^(base|wall|accent|trim)$/.test(part) && onRoof(source)) return { id: source.id, part: inRoof(source, id), turn: 0 };
       return { id: source.id, part, turn: Math.max(0, accents.indexOf(material)) };
     }),
-    ...sometimes.filter(({ id }) => main.some((other) => placed.get(other) === "wall" && (alike(other.id, id) || sameHue(other.id, id)))).map(({ id }) => ({ id, part: "wall" as const, turn: 0 })),
+    ...powders.map(({ id }) => ({ id, part: "blend" as const, turn: 0 })),
+    ...sometimes.filter((source) => !powders.includes(source) && main.some((other) => placed.get(other) === "wall" && (alike(other.id, source.id) || sameHue(other.id, source.id)))).map(({ id }) => ({ id, part: "wall" as const, turn: 0 })),
     ...sands.filter(isWallSand).map(({ id }) => ({ id, part: "wall" as const, turn: 0 })),
     ...trim.map(({ id, cells }) => ({ id, part: isTrapdoorSail(id, cells) ? "sail" as const : "trim" as const, turn: 0 })),
   ];
@@ -382,8 +429,8 @@ export function buildPalettes(catalog: SwapCatalog, placed: PlacedSource[]): Bui
       .flatMap((block) => [block, ...standIns(block).filter((other) => other !== at.roof && other !== "iron_block" && !other.includes("copper"))]);
     const swaps: SwapChoice = {};
     for (const source of placed) {
-      const own = source.part === "ridge" || source.part === "sail" ? ridge : source.part === "accent" ? accents[source.turn % accents.length] ?? at.trim : at[source.part];
-      const choices = source.part === "sail" ? sails : [own, ...(source.part === "wall" && !isBeam(source) ? likeWall : []), at.trim, at.roof, at.wall, at.base, ...blocks];
+      const own = source.part === "ridge" || source.part === "sail" ? ridge : source.part === "blend" ? ROOF_BLENDS[at.roof] ?? at.roof : source.part === "accent" ? accents[source.turn % accents.length] ?? at.trim : at[source.part];
+      const choices = source.part === "sail" ? sails : [own, ...(source.part === "wall" && !isBeam(source) ? likeWall : source.part === "blend" ? [at.roof] : []), at.trim, at.roof, at.wall, at.base, ...blocks];
       for (const block of choices) {
         const to = fitted(catalog, `minecraft:${block}`, source.id, fits.get(source.id)!);
         if (!to) continue;
