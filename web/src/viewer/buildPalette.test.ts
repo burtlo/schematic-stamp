@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { SchematicVolume } from "../schem/parseSchem";
-import { BUILD_PARTS, buildPalettes, buildParts, isRidge, isRim, wears } from "./buildPalette";
+import { alike, BUILD_PARTS, buildPalettes, buildParts, isRidge, isRim, sameHue, wears } from "./buildPalette";
 import { swapCatalog, swapSources } from "./blockSwap";
 import { COMBINATIONS } from "./texture";
 
-const solids = [...new Set([...COMBINATIONS.flatMap(({ blocks }) => blocks), "stone", "white_wool", "birch_wood", "dirt", "nether_bricks"])];
+const solids = [...new Set([...COMBINATIONS.flatMap(({ blocks }) => blocks), "stone", "white_wool", "birch_wood", "white_concrete", "iron_block", "dirt", "nether_bricks"])];
 const shaped = ["stone_stairs", "prismarine_stairs", "nether_brick_stairs", "cherry_stairs", "oak_stairs", "sandstone_stairs", "oak_door", "cherry_door", "spruce_door"];
 const catalog = swapCatalog({
   solids: solids.map((id) => [`minecraft:${id}`, id, 1]),
@@ -83,8 +83,23 @@ describe("a palette for a whole build", () => {
 
   it("is not offered for something small or of few blocks", () => {
     assert.equal(buildParts(house([S]), swapSources(house([S]), () => true), catalog), null);
-    const plain = house([S, S, S, S, S]);
+    const plain = { ...house([S, S, S, S, S]) };
+    plain.blocks = plain.blocks.map((block) => (plain.palette[block] === "minecraft:birch_wood" ? plain.palette.indexOf(S) : block));
     assert.equal(buildParts(plain, swapSources(plain, () => true), catalog), null);
+  });
+
+  it("takes a few blocks that look like the wall for the wall", () => {
+    const mixed = house([S, S, W, W, W, "minecraft:white_concrete", W, W, "minecraft:iron_block", W, W, "minecraft:nether_bricks", "minecraft:nether_brick_stairs"]);
+    const roles = buildParts(mixed, swapSources(mixed, () => true), catalog)!;
+    for (const id of ["white_wool", "white_concrete", "iron_block"]) assert.equal(roles.find((source) => source.id === `minecraft:${id}`)?.part, "wall", id);
+  });
+
+  it("knows what looks alike and what is a shade of the same color", () => {
+    assert.ok(alike("minecraft:white_concrete", "minecraft:white_wool"));
+    assert.equal(alike("minecraft:stone", "minecraft:white_wool"), false);
+    assert.ok(sameHue("minecraft:prismarine", "minecraft:warped_planks"));
+    assert.equal(sameHue("minecraft:prismarine", "minecraft:bricks"), false);
+    assert.equal(sameHue("minecraft:stone", "minecraft:andesite"), false, "grays have no hue");
   });
 
   it("has parts for every combination, from its own blocks", () => {

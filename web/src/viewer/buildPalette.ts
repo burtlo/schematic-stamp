@@ -2,6 +2,7 @@
  * A palette for a whole build: its walls, roof, posts, base and trim each take a block of one color combination, and
  * every stair, slab and door stays one.
  */
+import { BLOCK_COLORS } from "./blockColors";
 import { shapeOf, type SwapCatalog, type SwapChoice, type SwapSource } from "./blockSwap";
 import type { SchematicVolume } from "../schem/parseSchem";
 import { COMBINATIONS, fitted, materialOf, mixable } from "./texture";
@@ -57,7 +58,7 @@ const PLANKS = /_planks$/;
 
 /** A build smaller than this, or of fewer materials, has no parts to tell apart. */
 const MIN_CELLS = 60;
-const MIN_MATERIALS = 3;
+const MIN_MATERIALS = 2;
 /** Much of a roof's top, against the material with the most of it. */
 const ALSO_ROOF = 0.35;
 /** A ridge has this much of its top in one piece, and no more than this much of it in squares two wide. Blocks mixed into a roof lie in many patches. */
@@ -67,14 +68,41 @@ const WIDE = 0.75;
 const RIM = 0.75;
 /** Of the build's height: a material whose blocks lie lower than this on average is its base. */
 const LOW = 0.3;
+/** And this much of a build's blocks lie below what counts as its height, so that a spire does not make its walls low. */
+const MOST = 0.95;
 /** Of a build's walls after the main one, those with less of the whole than this are accents. */
 const FEW = 0.12;
+/** Colors nearer than this look like one material side by side. */
+const ALIKE = 9;
+/** A material with more than this much of it above the base is not the base, but mixed into the wall. */
+const ABOVE_BASE = 0.2;
+/** Colors with at least this much color in them have a hue, and hues within this many degrees are the same one. */
+const COLORFUL = 10;
+const SAME_HUE = 25;
+/** Blocks that builders also use for walls, where they look like the rest of the wall. */
+const SOMETIMES_WALL = /^minecraft:(iron_block|.*_concrete_powder)$/;
 
-type Material = { id: string; cells: number; top: number; height: number };
+type Material = { id: string; cells: number; top: number; height: number; layers: number[] };
 type Role = Part | "accent" | "ridge";
 
 /** One of the build's own blocks, and the part it plays. Accents take turns: `turn` counts the materials before it. */
 export type PlacedSource = { id: string; part: Role; turn: number };
+
+const colorOf = (id: string) => BLOCK_COLORS[id.replace("minecraft:", "")];
+
+/** Whether two materials look like one side by side. */
+export function alike(a: string, b: string): boolean {
+  const [one, other] = [colorOf(a), colorOf(b)];
+  return !!one && !!other && Math.hypot(one[0] - other[0], one[1] - other[1], one[2] - other[2]) < ALIKE;
+}
+
+/** Whether two materials are lighter and darker shades of one color. */
+export function sameHue(a: string, b: string): boolean {
+  const [one, other] = [colorOf(a), colorOf(b)];
+  if (!one || !other || [one, other].some(([, red, yellow]) => Math.hypot(red, yellow) < COLORFUL)) return false;
+  const apart = (Math.abs(Math.atan2(one[2], one[1]) - Math.atan2(other[2], other[1])) * 180) / Math.PI;
+  return Math.min(apart, 360 - apart) < SAME_HUE;
+}
 
 /** The material a block counts as; logs, stripped or not in the same way, count with their wood. */
 function materialFor(catalog: SwapCatalog, id: string): string | undefined {
@@ -116,8 +144,10 @@ export function buildParts(volume: SchematicVolume, sources: SwapSource[], catal
   const layer = volume.width * volume.length;
   const body: { source: SwapSource; material: string }[] = [];
   const trim: SwapSource[] = [];
+  const sometimes: SwapSource[] = [];
   for (const source of sources) {
     const shape = shapeOf(catalog.blocks.get(source.id)?.family);
+    if (SOMETIMES_WALL.test(source.id) && source.cells.length) sometimes.push(source);
     const material = source.cells.length ? materialFor(catalog, source.id) : undefined;
     if (!material) continue;
     if (TRIM.test(shape)) trim.push(source);
@@ -125,15 +155,18 @@ export function buildParts(volume: SchematicVolume, sources: SwapSource[], catal
   }
   const materials = new Map<string, Material>();
   const highest = new Map<number, { cell: number; material: Material; source: SwapSource }>();
+  const perLayer: number[] = new Array(volume.height).fill(0);
   let low = Infinity;
   let high = 0;
   for (const { source, material: id } of body) {
-    const material = materials.get(id) ?? { id, cells: 0, top: 0, height: 0 };
+    const material = materials.get(id) ?? { id, cells: 0, top: 0, height: 0, layers: new Array(volume.height).fill(0) };
     materials.set(id, material);
     for (const cell of source.cells) {
       const y = Math.floor(cell / layer);
       material.cells++;
       material.height += y;
+      perLayer[y]++;
+      material.layers[y]++;
       low = Math.min(low, y);
       high = Math.max(high, y);
       if (cell > (highest.get(cell % layer)?.cell ?? -1)) highest.set(cell % layer, { cell, material, source });
@@ -141,7 +174,9 @@ export function buildParts(volume: SchematicVolume, sources: SwapSource[], catal
   }
   const all = [...materials.values()].sort((a, b) => b.cells - a.cells);
   const total = all.reduce((sum, { cells }) => sum + cells, 0);
-  if (total < MIN_CELLS || all.length < MIN_MATERIALS) return null;
+  const count = trim.reduce((sum, { cells }) => sum + cells.length, total);
+  const different = new Set([...materials.keys(), ...trim.map(({ id }) => materialFor(catalog, id))]).size;
+  if (!total || count < MIN_CELLS || different < MIN_MATERIALS) return null;
   // What stands at the foot of the build is no roof, though nothing is over it.
   const tops = new Map<Material | SwapSource, number[]>();
   for (const [column, { cell, material, source }] of highest) {
@@ -170,11 +205,25 @@ export function buildParts(volume: SchematicVolume, sources: SwapSource[], catal
     }
   }
   const others = rest.filter((other) => !placed.has(other));
-  const isLow = ({ cells, height }: Material) => (height / cells - low) / Math.max(1, high - low) < LOW;
-  const walls = others.filter((material) => !isLow(material));
+  let below = 0;
+  const most = perLayer.findIndex((cells) => (below += cells) >= total * MOST);
+  const mean = ({ cells, height }: Material) => height / cells;
+  const isLow = (material: Material) => (mean(material) - low) / Math.max(1, most - low) < LOW;
+  // A spire or dormer above the roof, in a shade of its color.
+  if (roof) for (const other of others) if (mean(other) > mean(roof) && sameHue(other.id, roof.id)) put(other, "roof");
+  const left = others.filter((other) => !placed.has(other));
+  const walls = left.filter((material) => !isLow(material));
   // Planks that lie low are floors.
-  for (const material of others.filter(isLow)) put(material, PLANKS.test(material.id) ? "trim" : "base");
+  for (const material of left.filter(isLow)) put(material, PLANKS.test(material.id) ? "trim" : "base");
   walls.forEach((material, i) => put(material, !i || material.cells >= total * FEW ? "wall" : "accent"));
+  // A little of something that looks like the wall or the roof is part of it, and so is more of it all over the wall.
+  const mixedIn = ({ cells, layers }: Material) => layers.reduce((sum, count, y) => sum + ((y - low) / Math.max(1, most - low) >= LOW ? count : 0), 0) > cells * ABOVE_BASE;
+  const main = all.filter((material) => /^(wall|roof)$/.test(placed.get(material)!));
+  for (const material of left) {
+    if ((material.cells >= total * FEW && !mixedIn(material)) || !/^(accent|base)$/.test(placed.get(material)!)) continue;
+    const like = main.find((other) => other.cells > material.cells && alike(other.id, material.id) && (placed.get(material) === "accent" || placed.get(other) === "wall"));
+    if (like) put(material, placed.get(like)!);
+  }
   const accents = all.filter((material) => placed.get(material) === "accent");
   /** Stairs and slabs mixed into the roof, of a material that is mostly used elsewhere. */
   const onRoof = (source: SwapSource) =>
@@ -186,6 +235,7 @@ export function buildParts(volume: SchematicVolume, sources: SwapSource[], catal
       if (/^(base|wall|accent|trim)$/.test(part) && onRoof(source)) return { id: source.id, part: ridged(source) ? "ridge" as const : "roof" as const, turn: 0 };
       return { id: source.id, part, turn: Math.max(0, accents.indexOf(material)) };
     }),
+    ...sometimes.filter(({ id }) => main.some((other) => placed.get(other) === "wall" && (alike(other.id, id) || sameHue(other.id, id)))).map(({ id }) => ({ id, part: "wall" as const, turn: 0 })),
     ...trim.map(({ id }) => ({ id, part: "trim" as const, turn: 0 })),
   ];
 }
