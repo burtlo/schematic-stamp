@@ -50,6 +50,10 @@ export function mountFurnishPanel(root: HTMLElement, actions: FurnishActions): (
       <label><span>Room</span><select data-furnish="room"></select></label>
       <label><span>Show</span><select data-furnish="kind"></select></label>
     </div>
+    <section class="furnish-kinds" aria-label="Make this room a">
+      <h3>Make this room a…</h3>
+      <div></div>
+    </section>
     <div class="furnish-idea">
       <label><span>Room idea</span><select data-furnish="idea"></select></label>
       <button type="button" data-idea="shuffle" title="Furnish it another way. Pieces you moved or added stay">Shuffle</button>
@@ -62,12 +66,15 @@ export function mountFurnishPanel(root: HTMLElement, actions: FurnishActions): (
     </section>
     <button type="button" class="link furnish-back"></button>
     <p class="meta furnish-none" hidden></p>
+    <p class="meta furnish-count"></p>
     <div class="furnish-tiles"></div>
     <button type="button" class="link furnish-more"></button>`;
   const roomBox = root.querySelector<HTMLSelectElement>('[data-furnish="room"]')!;
   const kindBox = root.querySelector<HTMLSelectElement>('[data-furnish="kind"]')!;
   const ideaBox = root.querySelector<HTMLSelectElement>('[data-furnish="idea"]')!;
   const ideaRow = root.querySelector<HTMLElement>(".furnish-idea")!;
+  const kindsOf = root.querySelector<HTMLElement>(".furnish-kinds")!;
+  const count = root.querySelector<HTMLElement>(".furnish-count")!;
   const placed = root.querySelector<HTMLElement>(".furnish-placed")!;
   const tiles = root.querySelector<HTMLElement>(".furnish-tiles")!;
   const none = root.querySelector<HTMLElement>(".furnish-none")!;
@@ -86,7 +93,11 @@ export function mountFurnishPanel(root: HTMLElement, actions: FurnishActions): (
     roomBox.innerHTML = rooms.map((name, i) => `<option value="${i}"${i === selected ? " selected" : ""}>${esc(name)}</option>`).join("");
     kindBox.innerHTML = [["", "All furniture"], ...kinds.map((each) => [each, title(each)])].map(([value, text]) => `<option value="${value}"${value === kind ? " selected" : ""}>${text}</option>`).join("");
     root.querySelector<HTMLElement>(".furnish-for")!.hidden = !offered || !rooms.length;
-    ideaRow.hidden = !rooms.length || !info.ideas.length;
+    const makes = info.ideas.filter(({ fits }) => fits);
+    kindsOf.hidden = Boolean(info.idea) || !rooms.length || !makes.length;
+    kindsOf.querySelector("div")!.innerHTML = makes.map(({ name }) => `<button type="button" data-make="${name}">${title(name)}</button>`).join("");
+    ideaRow.hidden = !rooms.length || (!info.idea && !info.earlier && !info.ideaSaid);
+    ideaRow.classList.toggle("none", !info.idea);
     ideaBox.innerHTML = `<option value="">${info.idea ? "None" : "Choose one"}</option>` + info.ideas.map(({ name, fits }) => `<option value="${name}"${name === info!.idea ? " selected" : ""}${fits ? "" : " disabled"}>${title(name)}${fits ? "" : " (no room)"}</option>`).join("");
     ideaRow.querySelector<HTMLButtonElement>('[data-idea="shuffle"]')!.disabled = !info.idea;
     ideaRow.querySelector<HTMLButtonElement>('[data-idea="earlier"]')!.disabled = !info.earlier;
@@ -103,6 +114,8 @@ export function mountFurnishPanel(root: HTMLElement, actions: FurnishActions): (
     none.textContent = !offered
       ? 'No furniture in your library yet. Stamps tagged "interior piece" or "interior set" show up here.'
       : !rooms.length ? "No rooms found on this floor to furnish." : !ready ? "Measuring the furniture…" : "Nothing here fits in this room.";
+    count.hidden = !ready || !rooms.length || !fitting.length;
+    count.textContent = `${fitting.length} ${fitting.length === 1 ? "piece" : "pieces"}${kind ? ` for ${/^[aeiou]/.test(kind) ? "an" : "a"} ${kind}` : ""} ${fitting.length === 1 ? "fits" : "fit"} in ${rooms[selected] ?? "this room"}`;
     const shown = !offered || !rooms.length || !ready ? [] : all ? info.tiles : fitting;
     const group = (name: string, list: FurnishTile[]) => (list.length ? `<h3>${name}</h3><div class="furnish-grid">${list.map(tileHtml).join("")}</div>` : "");
     const html = GROUPS.map(([own, name]) => group(name, shown.filter((tile) => tile.group === own))).join("");
@@ -117,6 +130,10 @@ export function mountFurnishPanel(root: HTMLElement, actions: FurnishActions): (
   roomBox.addEventListener("change", () => (actions.room(Number(roomBox.value)), roomBox.blur()));
   kindBox.addEventListener("change", () => (actions.kind(kindBox.value), kindBox.blur()));
   ideaBox.addEventListener("change", () => (actions.furnishAs(ideaBox.value), ideaBox.blur()));
+  kindsOf.addEventListener("click", (event) => {
+    const make = (event.target as HTMLElement).closest<HTMLElement>("[data-make]")?.dataset.make;
+    if (make) actions.furnishAs(make);
+  });
   ideaRow.addEventListener("click", (event) => {
     const does = (event.target as HTMLElement).closest<HTMLElement>("[data-idea]")?.dataset.idea;
     if (does === "shuffle") actions.shuffle();

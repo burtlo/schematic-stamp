@@ -67,6 +67,7 @@ export type MaterialRow = { id: string; name: string; count: number; role?: Mate
 
 /** A finger points at nothing: it taps. */
 const TOUCH = typeof matchMedia === "function" && matchMedia("(hover: none) and (pointer: coarse)").matches;
+const PLAN_INFO_HINT = `<p class="meta">A click on the plan chooses a room. ${TOUCH ? "Tap a row above" : "Point at a row above"} to see its block here, or leave the plan to pick one in the house.</p>`;
 const BLOCK_INFO_HINT = `<p class="meta">${TOUCH ? "Tap a block in the view, or a row above, to see it here and edit how it is set." : "Point at a block in the view, or at a row above. Click a block to keep it here and edit how it is set."}</p>`;
 
 /** At the top of each list of blocks. */
@@ -661,7 +662,7 @@ export function mountStampHud(
   saving: SaveAsOptions = { onSave: async () => {}, onUndo: () => {} },
   /** Puts a picture of a block in place of its icon in the lists. */
   pictured: (id: string, icon: string) => string = (_, icon) => icon,
-  roomActions: RoomActions = { pick: () => {}, point: () => {}, name: () => {} },
+  roomActions: RoomActions = { pick: () => {}, point: () => {}, name: () => {}, furnish: null },
   furnishActions: FurnishActions | null = null,
   planActions: PlanActions | null = null,
 ): StampHudHandle {
@@ -1479,6 +1480,8 @@ export function mountStampHud(
 
   /** The block shown in 3D or described, and whether it is selected. */
   let named = { name: "", held: false };
+  /** Whether the view is a plan with rooms, which are what a click there chooses. */
+  let roomsShown = false;
   /** The row under the pointer or the keyboard, which goes first. */
   let namedRow: HTMLElement | null = null;
 
@@ -1496,7 +1499,7 @@ export function mountStampHud(
     const more = row ? (row.classList.contains("fixed") ? "can't be swapped" : text(".free")) : named.held ? "selected" : "";
     line.innerHTML = name
       ? `<b>${esc(name)}</b>${count ? ` <span>${esc(count)}</span>` : ""}${more ? ` · ${esc(more)}` : ""}`
-      : `${TOUCH ? "Tap" : "Point at"} a block to see its name`;
+      : roomsShown ? `${TOUCH ? "Tap" : "Click"} a room to choose it` : `${TOUCH ? "Tap" : "Point at"} a block to see its name`;
     line.title = !row && named.held ? "Right-click, or click empty space, to let go" : "";
   }
 
@@ -2677,7 +2680,7 @@ export function mountStampHud(
         const used = body.contains(document.activeElement) ? (document.activeElement as HTMLElement) : null;
         const at = used && [...body.querySelectorAll("button, select")].indexOf(used);
         const { scrollTop } = panel;
-        const draw = () => (body.innerHTML = html || BLOCK_INFO_HINT);
+        const draw = () => (body.innerHTML = html || (roomsShown ? PLAN_INFO_HINT : BLOCK_INFO_HINT));
         if (subject && subject === infoSubject) redraw(body, draw);
         else draw();
         infoSubject = subject;
@@ -2727,6 +2730,11 @@ export function mountStampHud(
     },
     setRooms(info) {
       showRooms(info);
+      if (roomsShown !== Boolean(info?.rooms.length)) {
+        roomsShown = !roomsShown;
+        paintNameLine();
+        if (!infoHtml) root.querySelector("#hud-info-body")!.innerHTML = roomsShown ? PLAN_INFO_HINT : BLOCK_INFO_HINT;
+      }
       paintMaterialIcons(root.querySelector("#hud-rooms")!);
     },
     setPlans: (info) => showPlans?.(info),

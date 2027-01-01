@@ -836,9 +836,19 @@ function keepRoomNames(key: string, names: RoomName[]): void {
   writeRoomNames(givenNames);
 }
 
-/** The room under the pointer while the Rooms or Furnish tab is open, or null. */
+/** On a plan one chooses rooms, not blocks, unless no room was found on it. */
+const choosesRooms = () => inside.active() && planned !== null && planned.rooms.length > 0;
+
+/** A room clicked on the plan: its tab shows what it is like, every other makes way for what fits in it. */
+function clickRoom(room: number | null): void {
+  if (room === null) return;
+  if (room !== planned?.selected) pickRoom(room);
+  if (listView !== "rooms" && listView !== "furnish") hud?.openListView(furnishing?.hasAny ? "furnish" : "rooms");
+}
+
+/** The room under the pointer on a plan, or null. */
 function roomUnder(): number | null {
-  if (!planned || !loaded || (listView !== "rooms" && listView !== "furnish")) return null;
+  if (!planned || !loaded) return null;
   const place = inside.placeAt(raycaster);
   const room = place === null ? -1 : roomOwners(planned.rooms, planned.plan.room.length)[place];
   return room < 0 ? null : room;
@@ -858,6 +868,7 @@ function lookInside(floors: Floor[], at: number | null, flat: boolean): void {
   if (!loaded || !house) return;
   const plan = at === null ? null : house.reader.plan(floors, at);
   letGo();
+  if (flat) holdBlock(null);
   const { reader } = house;
   const above = at === null || flat ? [] : floors.slice(at + 1).map(({ name }, i) => ({ plan: reader.plan(floors, at + 1 + i), name, at: at + 1 + i }));
   inside.set(plan, flat, above);
@@ -1148,7 +1159,11 @@ function onPointerMove(event: PointerEvent): void {
   }
   const room = inside.active() ? roomUnder() : null;
   inside.pointRoom(room);
-  ctx.renderer.domElement.style.cursor = floor === null && (room === null || room === planned?.selected) ? "" : "pointer";
+  ctx.renderer.domElement.style.cursor = floor === null ? "" : "pointer";
+  if (choosesRooms()) {
+    ctx.renderer.domElement.style.cursor = room === null ? "" : "pointer";
+    return clearHover();
+  }
   if (heldBlock) return;
   const hit = blockAt(event);
   if (hit) showBlock(hit);
@@ -1169,10 +1184,9 @@ function onViewClick(event: PointerEvent, button: "main" | "second"): void {
       }
       return;
     }
-    if (button === "main" && furnishing.choose(place)) return;
+    if (button === "main" && furnishing.choose(place)) return clickRoom(roomUnder());
   }
-  const room = button === "main" && inside.active() ? roomUnder() : null;
-  if (room !== null && room !== planned?.selected) return pickRoom(room);
+  if (choosesRooms()) return button === "main" ? clickRoom(roomUnder()) : undefined;
   const hit = blockAt(event);
   // Furniture put in is moved in the Furnish tab, not block by block.
   const put = hit !== null && isPutIn(hit);
@@ -1476,7 +1490,7 @@ async function main(): Promise<void> {
     { pick: pickSwap, held: holdSwap, texture: setTexture, cells: savedCells, furniture: () => (house ? put.toSave(house.key) : []), scope: setFloorOnly },
     { onSave: saveShown, onUndo: undoChanges },
     listPictures.html,
-    { pick: pickRoom, point: (room) => inside.pointRoom(room), name: giveRoomName },
+    { pick: pickRoom, point: (room) => inside.pointRoom(room), name: giveRoomName, furnish: put.hasAny ? () => hud?.openListView("furnish") : null },
     { room: pickRoom, kind: put.ask, take: (id) => void put.take(id), drag: dragTile, choose: put.chooseNumber, putBack: put.putBack, furnishAs: put.furnishAs, shuffle: put.shuffle, earlier: put.earlier },
     housePlans.actions,
   );

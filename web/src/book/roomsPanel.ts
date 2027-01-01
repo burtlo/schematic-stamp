@@ -20,6 +20,8 @@ export type RoomActions = {
   /** Point a room out on the plan, or none. */
   point: (room: number | null) => void;
   name: (room: number, name: string) => void;
+  /** Go on to what fits in the chosen room; null without any furniture. */
+  furnish: (() => void) | null;
 };
 
 const NAMES = ["Bedroom", "Kitchen", "Living room", "Dining room", "Bathroom", "Hall", "Library", "Workshop", "Storage", "Enchanting room", "Stable", "Balcony"];
@@ -36,6 +38,7 @@ export function mountRoomsPanel(root: HTMLElement, iconHtml: (id: string) => str
     <section class="room-about" aria-label="Chosen room">
       <label class="room-name"><span>Name</span><input type="text" aria-label="Name of this room" maxlength="24" list="room-names" autocomplete="off" spellcheck="false"></label>
       <datalist id="room-names">${NAMES.map((name) => `<option value="${name}"></option>`).join("")}</datalist>
+      <button type="button" class="room-furnish"${actions.furnish ? "" : " hidden"}>Furnish this room</button>
       <dl class="room-facts"></dl>
       <h3>In it now</h3>
       <ul class="room-holds"></ul>
@@ -92,6 +95,7 @@ export function mountRoomsPanel(root: HTMLElement, iconHtml: (id: string) => str
     if (event.key === "Escape") paint();
     input.blur();
   });
+  root.querySelector(".room-furnish")!.addEventListener("click", () => actions.furnish?.());
   more.addEventListener("click", () => {
     all = !all;
     paint();

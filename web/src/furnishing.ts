@@ -445,6 +445,8 @@ export function createFurnishing({ stamps, scene, assets, isPlain, show, panel, 
   }
 
   return {
+    /** Whether the library has any furniture. */
+    hasAny: offered.length > 0,
     /** The tab is opened or left, or its floor changed. */
     open(now: boolean): void {
       isOpen = now;

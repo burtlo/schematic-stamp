@@ -3280,6 +3280,7 @@ test("the tabs follow what is looked at, and a swap can be for one floor", async
 });
 
 test("lists the rooms on a plan, by name, and picks one there or in the list", async ({ page }) => {
+  test.slow();
   const houses = catalog.stamps.filter((s) => s.category === "medieval_houses");
   const house = houses.find((s) => s.id === "medieval-houses-0969-x-2150-z-2377") ?? houses[0];
   test.skip(!house, "No houses in this library");
@@ -3328,6 +3329,24 @@ test("lists the rooms on a plan, by name, and picks one there or in the list", a
     await page.mouse.down();
     await page.mouse.up();
     await expect(rows.nth(1)).toHaveAttribute("aria-checked", "false");
+    // Once more in the same room takes no block, and from a tab about blocks it leads to the room's own.
+    const nothingHeld = () => expect(page.locator("#hud-block-name")).toHaveText("Click a room to choose it");
+    await page.mouse.down();
+    await page.mouse.up();
+    await nothingHeld();
+    await page.locator('[data-list="design"]').click();
+    const spot = { x: 0, y: 0 };
+    for (let i = 0; i < 100 && !spot.x; i++) {
+      const [x, y] = [box.x + box.width * (0.28 + 0.045 * (i % 10)), box.y + box.height * (0.2 + 0.06 * Math.floor(i / 10))];
+      await page.mouse.move(x, y);
+      await page.waitForTimeout(30);
+      if ((await cursor()) === "pointer") Object.assign(spot, { x, y });
+    }
+    expect(spot.x).toBeGreaterThan(0);
+    await page.mouse.click(spot.x, spot.y);
+    await expect(page.locator('[data-list="furnish"], [data-list="rooms"]').and(page.locator(".active"))).toHaveCount(1);
+    await nothingHeld();
+    await tab.click();
   }
 
   await page.reload();
@@ -3465,14 +3484,16 @@ test("furnishes a room as an idea, another way, back and out again, and leaves o
   await page.keyboard.press("y");
   await page.locator('[data-list="furnish"]').click();
   const idea = page.getByLabel("Room idea");
-  await expect(idea.locator("option")).toHaveText(["Choose one", "Library"], { timeout: 20_000 });
+  const make = page.locator('[data-make="library"]');
+  await expect(make).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator("[data-make]")).toHaveCount(1);
   const [shuffle, back] = [page.getByRole("button", { name: "Shuffle" }), page.getByRole("button", { name: "Back", exact: true })];
-  await expect(shuffle).toBeDisabled();
-  await expect(back).toBeDisabled();
+  await expect(shuffle).toBeHidden();
+  await expect(back).toBeHidden();
   type Kept = { stamp: string; x: number; z: number; turn: number; idea?: string };
   const kept = () => page.evaluate(() => Object.values(JSON.parse(localStorage.getItem("stamp-book:furniture") ?? "{}")).flat() as Kept[]);
 
-  await idea.selectOption("library");
+  await make.click();
   const placed = page.locator(".furnish-placed li");
   await expect(placed.filter({ hasText: /Test (Shelf|Case)/ })).toHaveCount(2);
   await expect(placed.filter({ hasText: "Test Nook" })).toHaveCount(1);
@@ -3488,8 +3509,8 @@ test("furnishes a room as an idea, another way, back and out again, and leaves o
   // Once more is the room as it was found.
   await back.click();
   await expect.poll(kept).toEqual([]);
-  await expect(back).toBeDisabled();
-  await idea.selectOption("library");
+  await expect(back).toBeHidden();
+  await make.click();
   await expect(placed.filter({ hasText: "Test Nook" })).toHaveCount(1);
 
   // One turned by hand is one's own.
@@ -3538,8 +3559,10 @@ test("keeps several floor plans for a house, each with its own furniture and roo
   await page.locator('[data-list="furnish"]').click();
   await expect(bar).toBeVisible();
   const idea = page.getByLabel("Room idea");
-  await expect(idea.locator("option")).toHaveText(["Choose one", "Library"], { timeout: 20_000 });
-  await idea.selectOption("library");
+  const make = page.locator('[data-make="library"]');
+  await expect(make).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator("[data-make]")).toHaveCount(1);
+  await make.click();
   await expect(placed).toHaveCount(1);
 
   // A new plan has empty rooms without names, and the first keeps its own.
