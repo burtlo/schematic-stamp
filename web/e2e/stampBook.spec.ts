@@ -3340,6 +3340,15 @@ test("Design opens its palettes in one movement, and the selected stamp stays in
   await expect(page.locator("#hud-library-grid .hud-thumb.selected")).toBeInViewport({ ratio: 0.95 });
   const [tile, list] = await Promise.all([page.locator("#hud-library-grid .hud-thumb.selected").boundingBox(), scroller.boundingBox()]);
   expect(tile!.y + tile!.height).toBeLessThanOrEqual(list!.y + list!.height);
+  // A busy computer skips frames: all of it in one step keeps the stamp in view too.
+  await page.locator('[data-list="visibility"]').click();
+  await expect(palettes).toBeHidden();
+  await page.evaluate(() => {
+    document.querySelector<HTMLElement>('[data-list="design"]')!.click();
+    document.querySelector("#hud-palettes")!.getAnimations().forEach((animation) => animation.finish());
+  });
+  await settled();
+  await expect(page.locator("#hud-library-grid .hud-thumb.selected")).toBeInViewport({ ratio: 0.95 });
   // Share is in the corner, the way to the gallery before it, and the same way around in there.
   await page.locator('[data-list="visibility"]').click();
   await expect(palettes).toBeHidden();

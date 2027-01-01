@@ -1058,11 +1058,12 @@ export function mountStampHud(
     if (!vgrid) {
       const grid = root.querySelector("#hud-library-grid") as HTMLElement;
       const scroller = root.querySelector(".hud-library-scroll") as HTMLElement;
+      // Before the grid's own look at its size, which takes away the tiles that are out of view.
+      followSelected(scroller);
       vgrid = createVirtualGrid(scroller, grid, libraryColumns, tileHtml, () => {
         thumbLoader.watch(grid);
       }, 3,
         () => (state.layout === "list" ? sizeNow().picture + LIST_ROW_EXTRA : null));
-      followSelected(scroller);
     }
     return vgrid;
   }
@@ -1081,8 +1082,9 @@ export function mountStampHud(
       if (!same || Math.round(scroller.scrollTop) !== leftAt) pushed = 0;
       if (!before || !height || !same) return;
       if (height < before) {
-        const tile = scroller.querySelector(".hud-thumb.selected")?.getBoundingClientRect();
-        const end = tile ? tile.bottom - scroller.getBoundingClientRect().top + SELECTED_MARGIN : 0;
+        // Not from its tile: the grid may have taken that away already, as it is out of view now.
+        const index = gridStamps.findIndex(({ id }) => id === state.selectedId);
+        const end = index < 0 ? 0 : libraryGrid().endOf(index) - scroller.scrollTop + SELECTED_MARGIN;
         if (end > height && end - SELECTED_MARGIN <= before) {
           const from = scroller.scrollTop;
           scroller.scrollTop += end - height;
