@@ -1,5 +1,6 @@
 import { animateResize } from "./panelMotion";
 import { setupDragToToggle } from "./dragToToggle";
+import type { Layer } from "./layerOutline";
 import {
   carriedLayers,
   dragRange,
@@ -44,10 +45,11 @@ const AXIS_TITLES: Record<SliceAxis, string> = {
  * only that layer (again to go back), as in the character editor. What is hidden stays
  * hidden when another stamp opens, until the page closes.
  */
-export function mountSlicesPanel(parent: HTMLElement, onChange: () => void): SlicesPanelHandle {
+export function mountSlicesPanel(parent: HTMLElement, onChange: () => void, onPoint: (layer: Layer | null) => void): SlicesPanelHandle {
   let state: SliceState | null = null;
   let marked: Record<SliceAxis, number> | null = null;
   let markHeld = false;
+  let pointed: Layer | null = null;
   let memory: SliceMemory = { y: [], x: [], z: [] };
   /** A layer shown alone by Alt+click, per axis, and the layers to go back to. */
   let solos: Partial<Record<SliceAxis, { index: number; before: boolean[] }>> = {};
@@ -88,6 +90,7 @@ export function mountSlicesPanel(parent: HTMLElement, onChange: () => void): Sli
     const current = state;
     if (!current) {
       list.replaceChildren();
+      point(null);
       return;
     }
     list.dataset.axis = current.axis;
@@ -110,6 +113,19 @@ export function mountSlicesPanel(parent: HTMLElement, onChange: () => void): Sli
     });
     syncSliceButtons();
     syncMark();
+    // The square under the pointer may stand for another layer now.
+    if (pointed) point(list.querySelector(".hud-slice:hover, .hud-slice:focus-visible"));
+  }
+
+  /** Point out the layer of a square in the view; null for none. */
+  function point(square: Element | null): void {
+    const index = square instanceof HTMLElement ? Number(square.dataset.index) : -1;
+    if (!state || index < 0 || index >= state.layers[state.axis].length) {
+      if (pointed) onPoint((pointed = null));
+      return;
+    }
+    if (pointed?.axis === state.axis && pointed.index === index) return;
+    onPoint((pointed = { axis: state.axis, index }));
   }
 
   /** Mark the block's layer on this axis; a long list scrolls to the selected block's, but keeps still while pointing. */
@@ -196,6 +212,19 @@ export function mountSlicesPanel(parent: HTMLElement, onChange: () => void): Sli
     if (event.altKey) soloLayer(index);
     else applyVisible(index, !isSliceVisible(state, index));
   });
+
+  const squareOf = (event: Event) => (event.target as HTMLElement).closest(".hud-slice");
+  list.addEventListener("pointerover", (event) => {
+    // A finger has nothing to point with, and between two squares the last one stays.
+    const square = squareOf(event);
+    if (square && event.pointerType !== "touch") point(square);
+  });
+  list.addEventListener("pointerleave", () => point(null));
+  list.addEventListener("focusin", (event) => {
+    const square = squareOf(event);
+    if (square?.matches(":focus-visible")) point(square);
+  });
+  list.addEventListener("focusout", () => point(list.querySelector(".hud-slice:hover")));
 
   // A drag works like selecting text: layers between where it started and the square under the
   // pointer take the drag's setting, and the rest go back to how they were when it began. So

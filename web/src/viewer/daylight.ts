@@ -19,6 +19,10 @@ const groundArea = { value: new THREE.Vector4(0, 0, 1, 1) };
  */
 const lightUniforms = { ...prettyUniforms, groundMap, groundTones, groundArea };
 
+/** The layer pointed at: lines and tint. */
+export const LAYER_COLOR = 0x5fd4ff;
+const layerColor = { value: new THREE.Color(LAYER_COLOR).convertLinearToSRGB() };
+
 let pretty = false;
 
 /** Whether blocks and ground are drawn in the light of prettyLight.ts instead of the game's. */
@@ -76,16 +80,37 @@ const LANDING = /* glsl */ `
   }
 `;
 
+/** `layer` is the axis of the layer pointed at (x, y, z as 0, 1, 2, or -1 for none), where it starts, and how thick it is. */
+const LAYER_TINT = /* glsl */ `
+  varying vec3 layerAt;
+  uniform vec4 layer;
+  uniform vec3 layerColor;
+  vec3 layerTinted(vec3 color) {
+    if (layer.x < 0.0) return color;
+    // A little into the block, so a face between two layers belongs to its own.
+    vec3 within = layerAt - 0.01 * normalize(cross(dFdx(layerAt), dFdy(layerAt)));
+    float along = (layer.x < 0.5 ? within.x : layer.x < 1.5 ? within.y : within.z) - layer.y;
+    return along > 0.0 && along < layer.z ? mix(color, layerColor, 0.4) : color;
+  }
+`;
+
 /** Draw blocks lit by their "light" attribute, with texture, tint, shade and light multiplied as sRGB values. */
 export function gameLit(material: THREE.MeshBasicMaterial): THREE.MeshBasicMaterial {
   material.userData.lit = true;
   const landing = { value: new THREE.Vector4(1, 0, LAND, 0) };
   material.userData.landing = landing;
+  const layer = { value: new THREE.Vector4(-1, 0, 1, 0) };
+  material.userData.layer = layer;
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, lightUniforms, { landing });
+    Object.assign(shader.uniforms, lightUniforms, { landing, layer, layerColor });
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", `#include <common>\n${LANDING}`)
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\ntransformed = landed(transformed);");
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\ntransformed = landed(transformed);")
+      .replace("#include <common>", "#include <common>\nvarying vec3 layerAt;")
+      .replace("#include <project_vertex>", "#include <project_vertex>\nlayerAt = (modelMatrix * vec4(transformed, 1.0)).xyz;");
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", `#include <common>\n${LAYER_TINT}`)
+      .replace("#include <dithering_fragment>", "#include <dithering_fragment>\ngl_FragColor.rgb = layerTinted(gl_FragColor.rgb);");
     if (pretty) return prettyBlocks(shader);
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", `#include <common>\nattribute vec2 light;\n${LIGHTMAP}`)

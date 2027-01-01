@@ -19,6 +19,7 @@ import { createRulers } from "./viewer/rulers";
 import { createRedstoneLabels } from "./viewer/redstoneLabels";
 import { mountCameraToolbar } from "./viewer/cameraToolbar";
 import { createHoverOutline } from "./viewer/hoverOutline";
+import { createLayerOutline, type Layer } from "./viewer/layerOutline";
 import { cellXyz, createMarkOutline, shownCells } from "./viewer/markOutline";
 import { createFurnishing, type Furnishing } from "./furnishing";
 import { createHousePlans } from "./housePlans";
@@ -150,6 +151,9 @@ ctx.onResize = () => {
 const waterOutline = createMarkOutline(ctx.scene, ctx.renderer, 0x3f8cff, 1, 9);
 const hoverOutline = createHoverOutline(ctx.scene, ctx.renderer);
 const markOutline = createMarkOutline(ctx.scene, ctx.renderer);
+const layerOutline = createLayerOutline(ctx.scene, ctx.renderer);
+/** The layer whose square the pointer is on. */
+let pointedLayer: Layer | null = null;
 /** Amber boxes on every block that needs a hand setting, while the Block setup tab is open. */
 const settingsOutline = createMarkOutline(ctx.scene, ctx.renderer, 0xffb347, 0.7, 9);
 /** What changes in the step showing: green goes in, red comes out, amber is set another way, violet the game does itself. */
@@ -269,6 +273,7 @@ if (import.meta.env.DEV) {
         settings: savedCells().flatMap(({ to, cells }) => cells.map((cell) => [cell, to])),
         outlined: outlinedCells,
         rulers: rulers.enabled(),
+        pointedLayer,
         step: building ? building.at : undefined,
         pretty: isPretty(),
         floor: floorPicker.at(),
@@ -294,11 +299,29 @@ function hiddenLayer(x: number, y: number, z: number): boolean {
   return !!state && voxelHiddenBySlices(state, x, y, z);
 }
 
+function pointLayer(layer: Layer | null): void {
+  pointedLayer = layer;
+  showPointedLayer();
+}
+
+/** A hidden layer is outlined as well: that shows where it would be. */
+function showPointedLayer(): void {
+  // Floors laid out side by side aren't where their layers are.
+  const layer = spreadOn ? null : pointedLayer;
+  const empty = emptyStates();
+  layerOutline.set(layer, loaded, (x, y, z) => inside.hidden(x, y, z) || hiddenKind(x, y, z), (state) => empty.has(state));
+  rulers.point(layer);
+  renderLoop.requestRender();
+}
+
 /** Hidden by layer, by kind of block, or by looking inside. */
 const hiddenVoxel = (x: number, y: number, z: number): boolean => inside.hidden(x, y, z) || hiddenByChoice(x, y, z);
 
 function hiddenByChoice(x: number, y: number, z: number): boolean {
-  if (hiddenLayer(x, y, z)) return true;
+  return hiddenLayer(x, y, z) || hiddenKind(x, y, z);
+}
+
+function hiddenKind(x: number, y: number, z: number): boolean {
   if (!loaded || !blockFilter.active()) return false;
   const { blocks, width, length } = loaded.volume;
   return hiddenPalette[blocks[idxXyz(x, y, z, width, length)]] ?? false;
@@ -982,6 +1005,7 @@ function scheduleSliceRebuild(): void {
     drawBlocks(loaded, assetsReady.assets);
     castShadows(loaded);
     sliceRebuilds++;
+    if (pointedLayer) showPointedLayer();
     refreshRedstoneLabels();
     clearHover();
     showSettingsOutline();
@@ -1403,6 +1427,7 @@ async function viewStamp(stamp: Stamp): Promise<void> {
     castShadows(next);
     refreshRedstoneLabels();
     rulers.set({ ...next.volume, center: next.mesh.center, min: next.mesh.min });
+    if (pointedLayer) showPointedLayer();
     const focus = schematicFocus(next.mesh);
     sizeStage(ctx, focus.center, focus.extent);
     camera.setHome(pictureLook(stamp.front, stamp.size));
@@ -1601,7 +1626,7 @@ async function main(): Promise<void> {
     pickSetting(box.closest<HTMLElement>("[data-prop]")!.dataset.prop!, box.value);
   });
   const visibilityTab = hudRoot.querySelector<HTMLElement>("#hud-visibility")!;
-  slices = mountSlicesPanel(visibilityTab, scheduleSliceRebuild);
+  slices = mountSlicesPanel(visibilityTab, scheduleSliceRebuild, pointLayer);
   mountShortcutsAndExtras();
   doneOpening();
   ctx.renderer.domElement.addEventListener("pointermove", onPointerMove);

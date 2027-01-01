@@ -8,6 +8,8 @@ import * as THREE from "three";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
+import { LAYER_COLOR } from "./daylight";
+import type { Layer } from "./layerOutline";
 import type { Theme } from "./theme";
 
 /** Blocks between the build and its rulers. */
@@ -112,6 +114,8 @@ export type RulerBuild = {
 export type Rulers = {
   /** Lay rulers round a build; null takes them away. */
   set(build: RulerBuild | null): void;
+  /** Mark a layer on the rulers, with its number; null for none. */
+  point(layer: Layer | null): void;
   setEnabled(on: boolean): void;
   enabled(): boolean;
   setTheme(theme: Theme): void;
@@ -131,9 +135,16 @@ export function createRulers(scene: THREE.Scene, renderer: THREE.WebGLRenderer, 
   /** The height ruler, and the corners it can stand at. */
   const post = new THREE.Group();
   let corners: THREE.Vector3[] = [];
+  let build: RulerBuild | null = null;
+  let pointed: Layer | null = null;
+  /** The marks of the layer pointed at: on the ground or round the build, and on the height ruler. */
+  const marks = new THREE.Group();
+  const postMarks = new THREE.Group();
+  const markLine = new LineMaterial({ color: LAYER_COLOR, linewidth: 2.4, toneMapped: false });
+  const markPost = new LineMaterial({ color: LAYER_COLOR, linewidth: 7, toneMapped: false });
 
   const syncResolution = () => {
-    for (const material of [thin, thick]) material.resolution.set(renderer.domElement.clientWidth, renderer.domElement.clientHeight);
+    for (const material of [thin, thick, markLine, markPost]) material.resolution.set(renderer.domElement.clientWidth, renderer.domElement.clientHeight);
   };
   syncResolution();
   window.addEventListener("resize", syncResolution);
@@ -175,6 +186,51 @@ export function createRulers(scene: THREE.Scene, renderer: THREE.WebGLRenderer, 
     to.add(lines);
   }
 
+  function addNumber(to: THREE.Group, layer: Layer, x: number, y: number, z: number, size: number): THREE.Mesh {
+    const material = textMaterial(String(layer.index)).clone();
+    material.color.setHex(LAYER_COLOR);
+    const label = new THREE.Mesh(plane, material);
+    label.position.set(x, y, z);
+    label.scale.setScalar(size * 1.3);
+    to.add(label);
+    return label;
+  }
+
+  function drawMarks(): void {
+    for (const each of [marks, postMarks]) {
+      for (const child of each.children) {
+        if (child instanceof LineSegments2) child.geometry.dispose();
+        else ((child as THREE.Mesh).material as THREE.Material).dispose();
+      }
+      each.clear();
+    }
+    if (!build || !pointed) return;
+    const { width, height, length, center, min, floor } = build;
+    const ends = [pointed.index, pointed.index + 1];
+    if (pointed.axis === "y") {
+      const [low, high] = ends.map((y) => y - (floor || 0));
+      if (low < 0 || high > height) return;
+      const scale = rulerScale(width, height, length);
+      const [x0, x1, z0, z1] = [-RULER_GAP - center[0], width + RULER_GAP - center[0], -RULER_GAP - center[2], length + RULER_GAP - center[2]];
+      const y = (low + high) / 2 - (floor ? 0 : min[1]);
+      addLines(marks, [x0, y, z0, x1, y, z0, x1, y, z0, x1, y, z1, x1, y, z1, x0, y, z1, x0, y, z1, x0, y, z0], markLine);
+      addLines(postMarks, [0, low, 0, 0, high, 0], markPost);
+      addNumber(postMarks, pointed, scale * 1.1, (low + high) / 2 + scale * 0.7, 0, scale);
+      return;
+    }
+    const scale = rulerScale(width, length);
+    const reach = RULER_GAP + scale * TICK.ten;
+    const alongX = pointed.axis === "x";
+    const far = alongX ? length : width;
+    const place = (along: number, across: number): [number, number, number] => (alongX ? [along - center[0], LIFT * 2, across - center[2]] : [across - center[0], LIFT * 2, along - center[2]]);
+    addLines(marks, ends.flatMap((at) => [...place(at, -reach), ...place(at, far + reach)]), markLine);
+    for (const across of [-reach - scale * 2.1, far + reach + scale * 2.1]) {
+      const label = addNumber(marks, pointed, ...place(pointed.index + 0.5, across), scale);
+      label.rotation.x = -Math.PI / 2;
+      label.onBeforeRender = faceViewer;
+    }
+  }
+
   const seen = new THREE.Vector3();
   /** Before each frame: stand the height ruler at the build's left edge, turned to the viewer. */
   scene.onBeforeRender = (_renderer, _scene, camera) => {
@@ -194,7 +250,8 @@ export function createRulers(scene: THREE.Scene, renderer: THREE.WebGLRenderer, 
   };
 
   return {
-    set(build) {
+    set(next) {
+      build = next;
       group.traverse((child) => {
         if (child instanceof LineSegments2) child.geometry.dispose();
       });
@@ -202,8 +259,8 @@ export function createRulers(scene: THREE.Scene, renderer: THREE.WebGLRenderer, 
       post.clear();
       group.position.y = build?.floor ? build.floor - build.min[1] : 0;
       corners = [];
-      if (!build) return;
-      const { width, height, length, center, min } = build;
+      if (!next) return;
+      const { width, height, length, center, min } = next;
       const layout = rulerLayout(width, length);
       for (const [flat, material] of [[layout.thin, thin], [layout.thick, thick]] as const) {
         const points: number[] = [];
@@ -233,9 +290,15 @@ export function createRulers(scene: THREE.Scene, renderer: THREE.WebGLRenderer, 
         post.add(label);
       }
       corners = [-RULER_GAP, width + RULER_GAP].flatMap((x) =>
-        [-RULER_GAP, length + RULER_GAP].map((z) => new THREE.Vector3(x - center[0], build.floor ? 0 : -min[1], z - center[2])),
+        [-RULER_GAP, length + RULER_GAP].map((z) => new THREE.Vector3(x - center[0], next.floor ? 0 : -min[1], z - center[2])),
       );
-      group.add(post);
+      group.add(post, marks);
+      post.add(postMarks);
+      drawMarks();
+    },
+    point(layer) {
+      pointed = layer;
+      drawMarks();
     },
     setEnabled(on) {
       group.visible = on;
