@@ -89,6 +89,17 @@ const RIM = 0.75;
 const MID_SLOPE = 0.4;
 /** Fewer blocks than this on a slope are decoration. */
 const MIXED_IN = 4;
+/** A block belongs to the roof when this much of it touches roof, and what lies around it is this much roof. */
+const IN_ROOF = 0.6;
+const ROOF_AROUND = 0.7;
+/** So do a few odd stairs or slabs, at most this many, nearly all of them touching roof. */
+const ODD_ONES = 12;
+const ODD_TOUCH = 0.85;
+const ODD_AROUND = 0.3;
+/** Full blocks with less than this much of them open to the sky are walls under a roof. */
+const OPEN = 0.35;
+/** A block that only looks like the roof is part of it when this much of it touches roof. */
+const TOUCHES = 0.5;
 /** Of the build's height: a material whose blocks lie lower than this on average is its base. */
 const LOW = 0.3;
 /** And this much of a build's blocks lie below what counts as its height, so that a spire does not make its walls low. */
@@ -154,9 +165,12 @@ export function sameHue(a: string, b: string): boolean {
   return Math.min(apart, 360 - apart) < SAME_HUE;
 }
 
+/** An old slab that looks just like oak. */
+const PETRIFIED = "minecraft:petrified_oak_slab";
+
 /** The material a block counts as; logs, stripped or not in the same way, count with their wood. */
 function materialFor(catalog: SwapCatalog, id: string): string | undefined {
-  const made = materialOf(catalog, id)?.replace(/_log$/, "_wood").replace(/(crimson|warped)_stem$/, "$1_hyphae");
+  const made = (id === PETRIFIED ? "minecraft:oak_planks" : materialOf(catalog, id))?.replace(/_log$/, "_wood").replace(/(crimson|warped)_stem$/, "$1_hyphae");
   return made && !NOT_BUILT_WITH.test(made) ? made : undefined;
 }
 
@@ -257,6 +271,35 @@ export function inSails(cells: number[], sails: number[], width: number, layer: 
   return cells.length >= 4 && cells.every((cell) => at(cell).every((value, axis) => value >= ends[axis][0] - (axis === deep ? 0 : 1) && value <= ends[axis][1] + (axis === deep ? 0 : 1)));
 }
 
+/**
+ * How much of these blocks, from 0 to 1, has at least two blocks of roof beside it, and how much roof there is around
+ * those with nothing over them, seen from above.
+ */
+export function besideRoof(cells: number[], roof: ReadonlySet<number>, topOf: (column: number) => number | undefined, width: number, layer: number): { touching: number; around: number } {
+  const own = new Set(cells);
+  let touching = 0;
+  let near = 0;
+  let sides = 0;
+  for (const cell of cells) {
+    const column = cell % layer;
+    const open = topOf(column) === cell;
+    let beside = 0;
+    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+      if (!dx && !dz) continue;
+      const to = column + dx + dz * width;
+      const inside = (column % width) + dx >= 0 && (column % width) + dx < width && to >= 0 && to < layer;
+      const level = [-layer, 0, layer].map((up) => cell + dx + dz * width + up);
+      if (inside) beside += level.filter((other) => roof.has(other) && !own.has(other)).length;
+      const top = inside ? topOf(to) : undefined;
+      if (!open || (top !== undefined && own.has(top) && level.includes(top))) continue;
+      sides++;
+      if (top !== undefined && roof.has(top) && level.includes(top)) near++;
+    }
+    if (beside >= 2) touching++;
+  }
+  return { touching: cells.length ? touching / cells.length : 0, around: sides ? near / sides : 0 };
+}
+
 /** What each of the build's own blocks is for, or null for a build too small to tell. */
 export function buildParts(volume: SchematicVolume, sources: SwapSource[], catalog: SwapCatalog): PlacedSource[] | null {
   const layer = volume.width * volume.length;
@@ -352,10 +395,15 @@ export function buildParts(volume: SchematicVolume, sources: SwapSource[], catal
   // A little of something that looks like the wall or the roof is part of it, and so is more of it all over the wall.
   const aboveBase = (y: number) => (y - low) / Math.max(1, most - low) >= LOW;
   const mixedIn = ({ cells, layers }: Material) => layers.reduce((sum, count, y) => sum + (aboveBase(y) ? count : 0), 0) > cells * ABOVE_BASE;
+  const roofCells = new Set(body.filter(({ material }) => /^(roof|blend)$/.test(placed.get(materials.get(material)!)!)).flatMap(({ source }) => source.cells));
+  const highestAt = (column: number) => highest.get(column)?.cell;
+  const beside = (cells: number[]) => besideRoof(cells, roofCells, highestAt, volume.width, layer);
   const main = all.filter((material) => /^(wall|roof|blend)$/.test(placed.get(material)!));
   for (const material of left) {
     if ((material.cells >= total * FEW && !mixedIn(material)) || !/^(accent|base)$/.test(placed.get(material)!)) continue;
-    const like = main.find((other) => other.cells > material.cells && alike(other.id, material.id) && (placed.get(material) === "accent" || placed.get(other) === "wall"));
+    const { touching, around } = beside(body.filter((other) => other.material === material.id).flatMap(({ source }) => source.cells));
+    const nearRoof = (touching >= TOUCHES && around >= ODD_AROUND) || (roof && material.top / material.cells >= roof.top / roof.cells / 2);
+    const like = main.find((other) => (nearRoof || placed.get(other) === "wall") && other.cells > material.cells && alike(other.id, material.id) && (placed.get(material) === "accent" || placed.get(other) === "wall"));
     if (like) put(material, placed.get(like)!);
   }
   /** Concrete powder on the roof, where that has more of its color. */
@@ -373,6 +421,18 @@ export function buildParts(volume: SchematicVolume, sources: SwapSource[], catal
   /** Stairs and slabs mixed into the roof, of a material that is mostly used elsewhere. */
   const onRoof = (source: SwapSource) =>
     roof && /^(stairs|slab)$/.test(shapeOf(catalog.blocks.get(source.id)?.family)) && (tops.get(source)?.length ?? 0) / source.cells.length >= Math.max(0.5, roof.top / roof.cells / 2);
+  const isFlight = ({ id }: SwapSource) => /^(stairs|slab)$/.test(shapeOf(catalog.blocks.get(id)?.family));
+  const open = ({ cells }: SwapSource) => cells.filter((cell) => highestAt(cell % layer) === cell).length / cells.length;
+  /** The roof or blend of the same color, for stairs and slabs of a lower roof. */
+  const lowerRoof = (source: SwapSource, material: string) =>
+    isFlight(source) ? main.find((other) => /^(roof|blend)$/.test(placed.get(other)!) && alike(other.id, material)) : undefined;
+  /** What is left over in the roof: blocks with roof all around, and a few odd stairs and slabs. */
+  const strays = (source: SwapSource) => {
+    const { touching, around } = beside(source.cells);
+    const flight = isFlight(source);
+    const odd = flight && source.cells.length <= ODD_ONES && touching >= ODD_TOUCH && around >= ODD_AROUND;
+    return odd || (source.cells.length >= MIXED_IN && (flight || open(source) >= OPEN) && touching >= IN_ROOF && around >= ROOF_AROUND);
+  };
   const sails = body.filter(({ source, material }) => /^(roof|ridge|blend|accent)$/.test(placed.get(materials.get(material)!)!) && isSails(source.cells, volume.width, layer)).map(({ source }) => source);
   const isTrapdoorSail = (id: string, cells: number[]) => cells.length >= SAIL_TRAPDOORS && shapeOf(catalog.blocks.get(id)?.family) === "trapdoor" && isSails(cells, volume.width, layer, SAIL_THICK);
   return [
@@ -381,6 +441,9 @@ export function buildParts(volume: SchematicVolume, sources: SwapSource[], catal
       const part = placed.get(material)!;
       if (/^(roof|ridge|blend|accent)$/.test(part) && (sails.includes(source) || sails.some((sail) => inSails(source.cells, sail.cells, volume.width, layer)))) return { id: source.id, part: "sail" as const, turn: 0 };
       if (/^(base|wall|accent|trim)$/.test(part) && onRoof(source)) return { id: source.id, part: inRoof(source, id), turn: 0 };
+      const same = part === "accent" ? lowerRoof(source, id) : undefined;
+      if (same) return { id: source.id, part: placed.get(same)!, turn: 0 };
+      if (/^(base|wall|accent|trim)$/.test(part) && strays(source)) return { id: source.id, part: "blend" as const, turn: 0 };
       return { id: source.id, part, turn: Math.max(0, accents.indexOf(material)) };
     }),
     ...powders.map(({ id }) => ({ id, part: "blend" as const, turn: 0 })),

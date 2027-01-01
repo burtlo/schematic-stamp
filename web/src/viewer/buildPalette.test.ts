@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { SchematicVolume } from "../schem/parseSchem";
-import { type PlacedSource, alike, BUILD_PARTS, buildPalettes, buildParts, flatTop, inSails, isRidge, isRim, isSails, midSlope, ROOF_BLENDS, sameHue, wears } from "./buildPalette";
+import { type PlacedSource, alike, besideRoof, BUILD_PARTS, buildPalettes, buildParts, flatTop, inSails, isRidge, isRim, isSails, midSlope, ROOF_BLENDS, sameHue, wears } from "./buildPalette";
 import { swapCatalog, swapSources } from "./blockSwap";
 import { COMBINATIONS } from "./texture";
 
@@ -165,6 +165,17 @@ describe("a palette for a whole build", () => {
     const part = (id: string) => placed.find((source) => source.id === `minecraft:${id}`)?.part;
     assert.deepEqual([part("oak_planks"), part("cherry_planks")].sort(), ["blend", "roof"]);
     assert.equal(part("prismarine"), "ridge");
+  });
+
+  it("tells what sits in a roof from what stands beside it", () => {
+    const roof = new Set(Array.from({ length: 100 }, (_, cell) => cell + 300).filter((cell) => cell !== 344 && cell % 10 < 8));
+    const topOf = (column: number) => (roof.has(column + 300) || column === 44 ? column + 300 : column);
+    assert.deepEqual(besideRoof([344], roof, topOf, 10, 100), { touching: 1, around: 1 });
+    const edge = Array.from({ length: 10 }, (_, z) => 308 + z * 10);
+    const beside = besideRoof(edge, roof, (column) => (column % 10 === 8 ? column + 300 : topOf(column)), 10, 100);
+    assert.equal(beside.touching, 1);
+    assert.ok(beside.around < 0.6, "nothing on its other side");
+    assert.deepEqual(besideRoof([], roof, topOf, 10, 100), { touching: 0, around: 0 });
   });
 
   it("gives a blended roof two blocks that are near in color and come as stairs", () => {
