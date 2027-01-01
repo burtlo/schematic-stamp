@@ -65,7 +65,7 @@ export function mountPhotoButton(button: HTMLButtonElement, onChange: () => void
     button.hidden = !status.ready || (!working() && !count);
     button.classList.toggle("working", working());
     button.disabled = status.state === "stopping";
-    let text = `Take photos (${count})`;
+    let text = `Take in-game photos (${count})`;
     let title = `Photograph the ${count === 1 ? "stamp" : `${count} stamps`} here without photos, in a Minecraft window of its own with your shaders: ${photoTime(count)}. You can keep working.`;
     if (missing.length > count) title += ` ${(missing.length - count).toLocaleString("en-US")} more can follow after that.`;
     if (status.state === "failed") title += ` Last time it stopped: ${status.error ?? "see build/photos/photos.log"}`;

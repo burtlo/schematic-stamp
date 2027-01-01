@@ -56,8 +56,6 @@ export type BookSource = PageSource & {
   corner: () => HTMLElement;
   /** The book is on its way out. */
   onClose: () => void;
-  /** One line under the name in the list layout. */
-  describe: (stamp: Stamp) => string;
 };
 
 export type BookView = {
@@ -191,7 +189,6 @@ export function mountBookView(source: BookSource): BookView {
               <button type="button" class="book-only-phone" data-to-categories title="All categories" aria-label="All categories">${icon("bookOpen", 18)}</button>
               <select class="book-place" aria-label="Browse"></select>
               <span class="book-count book-aside" aria-live="polite"></span>
-              <button type="button" class="book-photos book-aside" hidden></button>
               <button type="button" class="panel-corner book-close" data-close title="Back to the viewer (Esc)" aria-label="Back to the viewer">${icon("minimize", 15)}</button>
             </div>
             <div class="book-tools">
@@ -207,6 +204,7 @@ export function mountBookView(source: BookSource): BookView {
           <div class="book-filters"></div>
           <div class="book-pages"><div class="book-grid"></div></div>
           <footer class="book-foot">
+            <button type="button" class="book-photos book-aside" hidden></button>
             <span class="hud-size book-size" role="group" aria-label="Size of the stamps">
               <button type="button" data-book-size="-1" title="Smaller" aria-label="Smaller">${icon("grid", 12)}</button>
               <input type="range" min="0" max="${BOOK_SIZES.pictures.length - 1}" step="1" title="Size of the stamps" aria-label="Size">
@@ -366,6 +364,7 @@ export function mountBookView(source: BookSource): BookView {
         grid.style.gridAutoRows = `${rowHeight}px`;
         grid.style.setProperty("--row", `${rowHeight}px`);
         grid.classList.toggle("as-list", layout === "list");
+        grid.dataset.size = String(sizes[layout]);
         for (const img of grid.querySelectorAll("img")) if (img.complete && img.naturalWidth) img.classList.add("loaded");
         markFocus();
       },
@@ -388,12 +387,19 @@ export function mountBookView(source: BookSource): BookView {
     // On the card itself, which lies somewhere else in its tile for each build.
     const marks = layout === "list" ? "" : star + (palettes > 1 ? `<span class="card-count" title="${palettes} palettes">${palettes}</span>` : "");
     const pic = `<span class="book-pic ${card.cls}" style="${card.style}"${colour}><span class="card"${back}><img src="${esc(big)}" alt="" decoding="async" draggable="false">${marks}</span></span>`;
-    const facts = [stamp.fit ? stamp.fit.join("×") : stamp.size, stamp.blocks ? `${stamp.blocks} blocks` : "", layout === "list" && palettes > 1 ? `${palettes} palettes` : ""].filter(Boolean).join(" · ");
+    const facts = [stamp.fit ? stamp.fit.join("×") : stamp.size, stamp.blocks ? `${stamp.blocks} blocks` : ""].filter(Boolean);
     const on = index === focus ? " focus" : "";
     if (layout === "list") {
-      return `<button type="button" class="book-row${on}" data-index="${index}" title="${title}">${pic}<span class="book-row-text"><b>${esc(stamp.name)}</b><span class="book-row-line">${esc(source.describe(stamp))}</span><small>${esc(source.label(stamp.category))}${facts ? ` · ${esc(facts)}` : ""}</small></span>${star}</button>`;
+      const more = [stamp.kinds ? `${stamp.kinds} ${stamp.kinds === 1 ? "kind" : "kinds"}` : "", palettes > 1 ? `${palettes} palettes` : "", stamp.steps ? `${stamp.steps} steps` : ""];
+      // Its category only where others are around it.
+      if (source.tab() !== stamp.category) more.push(source.label(stamp.category));
+      const chip = (text: string, cls = "") => `<small${cls}>${esc(text)}</small>`;
+      const chips = [...facts, ...more].filter(Boolean).map((text) => chip(text!)).join("") + (stamp.tags ?? []).filter((tag) => tag !== stamp.category).slice(0, 6).map((tag) => chip(tag, ' class="own"')).join("");
+      const main = (stamp.main ?? []).join(", ");
+      const lines = (stamp.summary ? `<span class="book-row-line">${esc(stamp.summary)}</span>` : "") + (main ? `<span class="book-row-line of-blocks">${esc(main)}</span>` : "");
+      return `<button type="button" class="book-row${on}" data-index="${index}" title="${title}">${pic}<span class="book-row-text"><b>${esc(stamp.name)}</b>${lines}<span class="row-tags">${chips}</span></span>${star}</button>`;
     }
-    return `<button type="button" class="book-tile${on}" data-index="${index}" title="${title}">${pic}<span class="book-name">${esc(stamp.name)}</span><small class="book-facts">${esc(facts)}</small></button>`;
+    return `<button type="button" class="book-tile${on}" data-index="${index}" title="${title}">${pic}<span class="book-name">${esc(stamp.name)}</span><small class="book-facts">${esc(facts.join(" · "))}</small></button>`;
   }
 
   /** Mark the stamp in focus among the tiles on screen. */

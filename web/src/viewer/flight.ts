@@ -40,9 +40,10 @@ export const spotOf = (rect: { left: number; top: number; width: number; height:
 export const placeAt = (spot: Spot, size: number): string =>
   `translate(${spot.x - spot.size / 2}px, ${spot.y - spot.size / 2}px) scale(${spot.size / size})`;
 
-function launch(src: string, size: number): HTMLElement {
+/** `under` the panels and buttons, where the build itself stands, or over them, to a picture among them. */
+function launch(src: string, size: number, under: boolean): HTMLElement {
   const node = document.createElement("div");
-  node.className = `flight${/\/photo_/.test(src) ? " photo" : ""}`;
+  node.className = `flight${/\/photo_/.test(src) ? " photo" : ""}${under ? " under" : ""}`;
   node.setAttribute("aria-hidden", "true");
   node.style.width = node.style.height = `${size}px`;
   const img = document.createElement("img");
@@ -66,7 +67,7 @@ export function takeOff(id: string, img: HTMLImageElement | null | undefined): v
   const there = field.standing();
   const to = there?.id === id ? there.spot : field.landing();
   const src = img.currentSrc;
-  const node = launch(src, to.size);
+  const node = launch(src, to.size, true);
   const fly = node.animate([{ transform: placeAt(spotOf(rect), to.size) }, { transform: placeAt(to, to.size) }], { duration: FLY_MS, easing: EASE, fill: "forwards" });
   flight = { id, picture: Number(/preview_(\d)/.exec(src)?.[1] ?? 0), node, size: to.size, arrived: settled(fly), late: window.setTimeout(abort, LONGEST_MS) };
   document.documentElement.toggleAttribute("data-flying", true);
@@ -114,7 +115,7 @@ export function returnTo(id: string, img: HTMLImageElement | null | undefined): 
     const rect = img.getBoundingClientRect();
     if (!loaded || !img.naturalWidth || !img.isConnected || !seen(rect)) return;
     const to = spotOf(rect);
-    const node = launch(img.currentSrc, start.size);
+    const node = launch(img.currentSrc, start.size, false);
     img.classList.add("in-flight");
     const fly = node.animate([{ transform: placeAt(start, start.size) }, { transform: placeAt(to, start.size) }], { duration: FLY_MS, easing: EASE, fill: "forwards" });
     void settled(fly).then(() => {

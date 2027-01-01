@@ -2053,8 +2053,9 @@ kbd {
 .book-layout button:last-child { border-radius: 0 7px 7px 0; border-left: 0; }
 .book-layout button[aria-pressed="true"] { background: rgba(var(--accent-rgb), 0.18); border-color: var(--gold); color: var(--gold); }
 .book-count { margin-right: auto; color: var(--muted); font-size: 0.75rem; font-variant-numeric: tabular-nums; }
-.book-head .book-photos { height: var(--hud-btn); padding-block: 0; }
-.book-photos { display: inline-flex; align-items: center; gap: 0.4rem; font-variant-numeric: tabular-nums; }
+.book-photos { order: 1; flex: none; display: inline-flex; margin-left: auto; height: 2rem; padding: 0 0.6rem; border: 1px solid rgba(var(--fg-rgb), 0.15); border-radius: 7px; background: none; color: var(--text); font: inherit; cursor: pointer; align-items: center; gap: 0.4rem; font-variant-numeric: tabular-nums; }
+.book-photos:hover:not(:disabled) { border-color: rgba(var(--fg-rgb), 0.35); }
+.book-photos:disabled { opacity: 0.4; cursor: default; }
 .book-photos[hidden] { display: none; }
 .book-photos.working { border-color: var(--gold); color: var(--gold); }
 .book-head .hud-size { min-width: 9rem; margin-right: 0; }
@@ -2147,20 +2148,24 @@ kbd {
 .book-star { position: absolute; top: 6px; right: 6px; display: block; line-height: 0; color: var(--gold); }
 .book-star svg { fill: currentColor; }
 .card > .book-star { filter: drop-shadow(0 0 1px rgba(20, 30, 60, 0.9)) drop-shadow(0 1px 1.5px rgba(20, 30, 60, 0.55)); }
-/* How many palettes a build comes in: a rounded corner cut from the card's own edge, so it turns gold along with it. */
+/* The corner lies over the card's edge, so the card cannot cut off what is on it; the picture keeps to its round corners by itself. */
+.book-tile .cards > .card { overflow: visible; background-clip: padding-box; }
+.book-tile .card > img { clip-path: inset(0 round 6px); }
+/* How many palettes a build comes in: a rounded corner of the card's own edge, lifted a little, so it turns gold along with it. */
 .card-count {
   --ear: clamp(1.6rem, 17cqi, 2.1rem);
   position: absolute;
-  right: 0;
-  bottom: 0;
+  right: -2px;
+  bottom: -2px;
   display: grid;
   place-items: center;
   box-sizing: border-box;
   width: var(--ear);
   height: var(--ear);
   padding: calc(var(--ear) * 0.2) 0 0 calc(var(--ear) * 0.2);
-  border-top-left-radius: 100%;
-  background: var(--card-edge);
+  border-radius: 100% 0 8px;
+  background: radial-gradient(circle at 100% 100%, transparent 62%, rgba(20, 35, 80, 0.13)) var(--card-edge);
+  box-shadow: -1px -1px 3px rgba(20, 35, 80, 0.4);
   color: #3d4a66;
   font-size: max(10.5px, var(--ear) * 0.39);
   font-weight: 500;
@@ -2168,7 +2173,7 @@ kbd {
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.02em;
 }
-.book-tile.focus .card-count { color: rgb(var(--panel-rgb)); }
+.book-tile.focus .card-count { right: -4px; bottom: -4px; border-bottom-right-radius: 10px; color: rgb(var(--panel-rgb)); }
 @container (max-width: 105px) { .card > .book-star { top: 3px; right: 3px; } .card > .book-star svg { width: 14px; height: 14px; } }
 .book-grid.as-list .book-row { height: var(--row); align-items: center; gap: 0.7rem; padding-right: 1.6rem; }
 .book-grid.as-list .book-pic { flex: 0 0 calc(var(--row) - 2px); height: calc(var(--row) - 2px); }
@@ -2181,7 +2186,14 @@ kbd {
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
-.book-row-text small { color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.of-blocks { color: var(--muted); -webkit-line-clamp: 1; }
+/* With a description there is room for the blocks too only in the larger rows; the smallest have just their tags. */
+.book-grid:is([data-size="0"], [data-size="1"], [data-size="2"]) .book-row-line + .of-blocks, .book-grid[data-size="0"] .book-row-line { display: none; }
+.book-grid[data-size="1"] .book-row-line { -webkit-line-clamp: 1; }
+/* One row of them: what does not fit is left out whole. */
+.row-tags { display: flex; flex-wrap: wrap; gap: 0.3rem; height: 1.2rem; margin-top: 0.15rem; overflow: hidden; }
+.row-tags small { box-sizing: border-box; height: 1.2rem; padding: 0 0.45rem; border: 1px solid transparent; border-radius: 6px; background: rgba(var(--fg-rgb), 0.09); color: var(--muted); font-size: 11px; line-height: calc(1.2rem - 2px); white-space: nowrap; }
+.row-tags .own { border-color: rgba(var(--fg-rgb), 0.16); background: none; }
 .book-empty { color: var(--muted); }
 .book-facing {
   min-height: 0;
@@ -2788,6 +2800,7 @@ button.page-over:hover { background: rgba(12, 20, 38, 0.85); }
 
 /* The picture of a build on its way between its tile and the 3D view (viewer/flight.ts). */
 .flight { position: fixed; z-index: 200; top: 0; left: 0; transform-origin: 0 0; pointer-events: none; will-change: transform, opacity; }
+.flight.under { z-index: 2; }
 .flight img { display: block; width: 100%; height: 100%; object-fit: cover; filter: url(#picture-cutout); clip-path: inset(3px); }
 .flight.photo img { filter: none; clip-path: none; border-radius: 12px; }
 .in-flight { visibility: hidden; }

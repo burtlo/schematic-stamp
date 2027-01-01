@@ -2279,7 +2279,6 @@ export function mountStampHud(
       refresh: () => backdropPicker!.refresh(),
       close: () => backdropPicker!.close(),
     },
-    describe: rowDetail,
     facts: factsHtml,
     licence: (stamp) => licenceOf(stamp.src, catalog.sources),
     details: loadMaterials,

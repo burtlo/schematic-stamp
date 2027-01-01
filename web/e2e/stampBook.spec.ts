@@ -2066,7 +2066,7 @@ test("book: takes photos of the stamps shown, counts along, and shows them as th
   await page.keyboard.press("o");
   const book = page.locator(".book-view");
   const button = book.locator(".book-photos");
-  await expect(button).toHaveText(`Take photos (${redstone.length - 1})`);
+  await expect(button).toHaveText(`Take in-game photos (${redstone.length - 1})`);
 
   // A stamp with photos leads with them and keeps one drawn picture at the end.
   await book.locator(`[data-index][title="${redstone[0].name}"]`).first().click();
@@ -2090,7 +2090,7 @@ test("book: takes photos of the stamps shown, counts along, and shows them as th
   await expect.poll(() => asked[1]).toEqual({ stop: true });
   photographed = true;
   status = { state: "done", ready: true };
-  await expect(button).toHaveText(/^Take photos/, { timeout: 8000 });
+  await expect(button).toHaveText(/^Take in-game photos/, { timeout: 8000 });
   await book.locator("[data-game]").click();
   await expect(game.locator("[data-photo]")).toBeEnabled();
   await reload(page);
@@ -2538,13 +2538,21 @@ test("book: a card has its star in the top right corner and its number of palett
       input.dispatchEvent(new Event("input", { bubbles: true }));
     }, end);
     await expect(star).toBeVisible();
-    for (const gap of await gaps()) expect(Math.abs(gap - 5), end).toBeLessThanOrEqual(4);
+    const [top, right, ...ear] = await gaps();
+    for (const gap of [top, right]) expect(Math.abs(gap - 5), end).toBeLessThanOrEqual(4);
+    // Right over the edge, so nothing of the picture shows around it.
+    for (const gap of ear) expect(Math.abs(gap), end).toBeLessThanOrEqual(2);
   }
 
   // The list says it in words, with the star at the end of the row.
   await page.keyboard.press("b");
-  await expect(page.locator(".book-row.focus small")).toContainText(`${palettes} palettes`);
+  await expect(page.locator(".book-row.focus .row-tags")).toContainText(`${palettes} palettes`);
   await expect(page.locator(".book-row.focus > .book-star svg")).toBeVisible();
+  // Each thing once.
+  const said = await page.locator(".book-row.focus .row-tags small").allTextContents();
+  expect(new Set(said).size).toBe(said.length);
+  expect(said.filter((text) => / blocks$/.test(text))).toHaveLength(1);
+  await expect(page.locator(".book-row.focus .book-row-line").first()).not.toContainText(" blocks");
   await expect(count).toHaveCount(0);
 
   // The color dot sits in the middle of its button.
@@ -3168,7 +3176,7 @@ test("a build's picture flies into the 3D view and back to its tile, and leaves 
   // What goes on is noted as it happens: a flight takes half a second.
   await page.evaluate(() => {
     const seen: string[] = ((window as unknown as { flights: string[] }).flights = []);
-    new MutationObserver((all) => all.forEach(({ addedNodes }) => addedNodes.forEach((node) => (node as HTMLElement).matches?.(".flight") && seen.push((node as HTMLElement).querySelector("img")!.src)))).observe(document.body, { childList: true });
+    new MutationObserver((all) => all.forEach(({ addedNodes }) => addedNodes.forEach((node) => (node as HTMLElement).matches?.(".flight") && seen.push((node as HTMLElement).className)))).observe(document.body, { childList: true });
   });
   const flights = () => page.evaluate(() => (window as unknown as { flights: string[] }).flights.length);
   const over = async () => {
@@ -3189,6 +3197,9 @@ test("a build's picture flies into the 3D view and back to its tile, and leaves 
   await over();
   await page.keyboard.press("Escape");
   await expect.poll(flights).toBe(3);
+  // To the viewer the picture goes under the panels, where the build stands; back to its tile it goes over them.
+  const under = await page.evaluate(() => (window as unknown as { flights: string[] }).flights.map((name) => name.includes("under")));
+  expect(under).toEqual([true, false, true]);
   await expect(page.locator(".book-view")).toHaveCount(0);
   await over();
   // To the start page, where it is the last one opened.
@@ -3729,10 +3740,13 @@ test("puts furniture in a room on the plan, turns, keeps, saves and removes it",
   });
   await page.locator("#hud-save-new").click();
   await expect(page.locator("#hud-save-name")).toHaveValue(`${house!.name} (furnished)`);
+  // The page loads again by itself once it has saved; a reload of our own on top of that would cut it short.
+  const again = page.waitForEvent("load");
   await page.locator(".save-form button[type=submit]").click();
   await expect.poll(() => sent.length).toBe(1);
   expect(sent[0].furniture).toMatchObject([{ id: "e2e-barrel", turn: 1 }]);
 
+  await again;
   await expect(page.locator("#hud-save-undo")).toBeVisible();
   await page.reload();
   await openPlan();
