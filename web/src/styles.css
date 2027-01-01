@@ -2944,24 +2944,39 @@ button.page-over:hover { background: rgba(12, 20, 38, 0.85); }
 #floor-picker button:hover:not(:disabled) { border-color: var(--gold); color: var(--gold); }
 #floor-picker button:disabled { opacity: 0.35; cursor: default; }
 #floor-picker button[aria-pressed="true"] { border-color: var(--gold); background: rgba(var(--accent-rgb), 0.2); color: var(--gold); font-weight: 650; }
-#floor-picker .floor-enter, .floor-row, .floor-fix { border: 1px solid var(--line); border-radius: 12px; background: rgba(var(--panel-rgb), 0.92); box-shadow: 0 6px 20px rgba(var(--shadow-rgb), 0.3); }
+#floor-picker .floor-enter, .floor-row { border: 1px solid var(--line); border-radius: 12px; background: rgba(var(--panel-rgb), 0.92); box-shadow: 0 6px 20px rgba(var(--shadow-rgb), 0.3); }
 #floor-picker .floor-enter { min-height: 2.6rem; padding: 0 1.1rem; border-color: var(--gold); color: var(--gold); font-weight: 600; }
 .floor-row { display: flex; align-items: center; gap: 0.3rem; padding: 0.3rem; }
-.floor-key { display: flex; align-items: center; gap: 0.45rem; margin: 0; padding: 0.35rem 0.8rem; border: 1px solid var(--line); border-radius: 10px; background: rgba(var(--panel-rgb), 0.92); color: var(--muted); font-size: 0.82rem; }
-.floor-key i { width: 1.3rem; height: 0.8rem; border-radius: 2px; }
-.floor-key i:not(:first-child) { margin-left: 0.6rem; }
-.key-window { border-block: 3px solid #eaf6ff; background: #9fdcff; }
-.key-door { background: #ffc861; }
-.key-space { border: 2px solid #7fc8ff; background: rgba(127, 200, 255, 0.25); }
 .floor-list { display: flex; gap: 0.2rem; padding: 0 0.35rem; border-inline: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }
 #floor-picker .floor-list button { flex: none; }
-.floor-fix { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0.3rem 0.7rem; padding: 0.4rem 0.8rem; font-size: 0.88rem; }
-.floor-fix label, .floor-level { display: inline-flex; align-items: center; gap: 0.35rem; color: var(--muted); }
-.floor-fix input { width: 7rem; padding: 0.35rem 0.5rem; border: 1px solid var(--line); border-radius: 7px; background: var(--input-bg); color: var(--text); font: inherit; }
-.floor-level b { min-width: 1.4rem; color: var(--text); text-align: center; }
 :root[data-phone] #floor-picker { bottom: calc(var(--tabs) + 0.6rem); max-width: calc(100vw - 1rem); }
 :root[data-phone]:not([data-pane="view"]) #floor-picker { display: none; }
 :root[data-phone] .floor-row button > span { display: none; }
+
+/* The floors of a house in the right panel (book/floorsPanel.ts). */
+.hud-floors { margin-bottom: 0.8rem; }
+.hud-floors[hidden], .hud-floors [hidden] { display: none; }
+.hud-floors > p { display: flex; align-items: baseline; justify-content: space-between; margin: 0 0 0.35rem; color: var(--gold); font-weight: 700; font-size: 0.85rem; letter-spacing: 0.04em; text-transform: uppercase; }
+.hud-floors .link { padding: 0; border: 0; background: none; color: var(--gold); font: inherit; font-weight: 400; letter-spacing: 0; text-transform: none; cursor: pointer; }
+.hud-floors .link:hover { text-decoration: underline; }
+.house-side { position: relative; }
+.house-side canvas { display: block; height: 100%; image-rendering: pixelated; }
+.side-floors { position: absolute; inset: 0; }
+.side-floors button { position: absolute; left: 0; display: flex; align-items: center; justify-content: flex-end; width: 100%; min-height: 0; padding: 0 0.5rem; border: 0; border-bottom: 2px solid rgba(var(--fg-rgb), 0.35); background: none; color: var(--text); font: inherit; font-size: 0.85rem; line-height: 1; cursor: pointer; }
+.side-floors button span { max-width: 5.5rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side-floors button:hover { background: rgba(var(--fg-rgb), 0.1); }
+.side-floors button[aria-pressed="true"] { border-color: var(--gold); background: rgba(var(--accent-rgb), 0.24); color: var(--gold); font-weight: 650; }
+.floor-line { position: absolute; left: 0; width: 100%; height: 14px; margin-bottom: -6px; cursor: ns-resize; touch-action: none; }
+.floor-line::before { content: ""; position: absolute; inset: 5px 0 auto; height: 3px; border-radius: 2px; background: var(--gold); }
+.floor-line b { position: absolute; left: 0; top: -2px; min-width: 1.5rem; padding: 0.1rem 0.3rem; border-radius: 5px; background: var(--gold); color: #14110a; font: 700 0.75rem/1.1 system-ui, sans-serif; text-align: center; }
+.floor-change { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin-top: 0.6rem; font-size: 0.85rem; }
+.floor-change p { flex-basis: 100%; margin: 0; }
+.floor-change label { display: flex; flex-basis: 100%; align-items: center; gap: 0.5rem; color: var(--muted); }
+.floor-change input { flex: 1; min-width: 0; padding: 0.35rem 0.5rem; border: 1px solid rgba(var(--fg-rgb), 0.2); border-radius: 6px; background: var(--input-bg); color: var(--text); font: inherit; }
+:root[data-phone] .floor-change input { font-size: 16px; }
+.floor-change button:not(.link, [hidden]) { padding: 0.35rem 0.7rem; border: 1px solid rgba(var(--fg-rgb), 0.25); border-radius: 6px; background: var(--input-bg); color: var(--text); font: inherit; cursor: pointer; }
+.floor-change button:not(.link):hover:not(:disabled) { border-color: var(--gold); color: var(--gold); }
+.floor-change button:disabled { opacity: 0.45; cursor: default; }
 
 /* Which book this is, when its folder has a name: a line along the top edge with a tag on it (bookLabel.server.ts). */
 #book-label { position: fixed; inset: 0 0 auto; z-index: 400; height: 3px; background: var(--label); pointer-events: none; }

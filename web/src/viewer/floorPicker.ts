@@ -1,15 +1,20 @@
 /**
- * The bar under a house: look inside, choose a floor, see it as a plan, and put right what was found by itself.
- * What is put right holds for every palette of the house, and is kept in this browser.
+ * The floors of a house: a small bar under it to look inside, go up and down and see a plan, and a part of the right
+ * panel with the house cut open, to pick a floor on and put right what was found by itself. What is put right holds for
+ * every palette of the house, and is kept in this browser.
  */
+import { mountFloorsPanel, type FloorsPanel } from "../book/floorsPanel";
 import { icon } from "../icons/icons";
 import type { Floor } from "./floors";
+import type { HouseSide } from "./houseSide";
 
-export type HouseFloors = { key: string; found: Floor[]; height: number };
+export type HouseFloors = { key: string; found: Floor[]; height: number; side: HouseSide };
 
 export type FloorPicker = {
   /** Offer these floors; null takes the bar away. With `stay` the floor looked at stays open, as in another palette. */
   open: (house: HouseFloors | null, stay: boolean) => void;
+  /** Where the floors go in the right panel. */
+  mountPanel: (host: HTMLElement) => void;
   /** Look inside, or at the whole house again. */
   toggle: () => void;
   step: (by: 1 | -1) => void;
@@ -38,23 +43,24 @@ function readFixed(): Record<string, Floor[]> {
   }
 }
 
-/** Move a floor by a layer, if it stays inside the house and clear of the floors next to it. */
-export function moveFloor(floors: Floor[], at: number, by: number, height: number): Floor[] | null {
-  const base = floors[at].base + by;
-  if (base < (floors[at - 1]?.base ?? 1 - LEAST_RISE) + LEAST_RISE || base > (floors[at + 1]?.base ?? height) - LEAST_RISE) return null;
-  return floors.map((floor, i) => (i === at ? { ...floor, base } : floor));
+/** The floors with one at another layer, or as near to it as the house and the floors next to it allow. */
+export function placeFloor(floors: Floor[], at: number, base: number, height: number): Floor[] {
+  const low = (floors[at - 1]?.base ?? 1 - LEAST_RISE) + LEAST_RISE;
+  const high = (floors[at + 1]?.base ?? height) - LEAST_RISE;
+  const to = Math.max(low, Math.min(high, base));
+  return to === floors[at].base ? floors : floors.map((floor, i) => (i === at ? { ...floor, base: to } : floor));
 }
 
-/** Put a floor in the largest gap above `at`, halfway up, or null where none fits. */
-export function addFloor(floors: Floor[], at: number, height: number): Floor[] | null {
-  const from = floors[at].base;
-  const to = floors[at + 1]?.base ?? height;
-  const base = Math.round((from + to) / 2);
-  if (base - from < LEAST_RISE || to - base < LEAST_RISE) return null;
+/** One more floor halfway up the gap above `at`, or up the largest where that is too low; null where none fits. */
+export function addFloor(floors: Floor[], at: number, height: number): { floors: Floor[]; at: number } | null {
+  const gap = (i: number) => (floors[i + 1]?.base ?? height) - floors[i].base;
+  const under = gap(at) >= 2 * LEAST_RISE ? at : floors.reduce((best, _, i) => (gap(i) > gap(best) ? i : best), 0);
+  if (gap(under) < 2 * LEAST_RISE) return null;
   const taken = new Set(floors.map(({ name }) => name));
   let n = floors.length + 1;
   while (taken.has(String(n))) n++;
-  return [...floors.slice(0, at + 1), { base, name: String(n) }, ...floors.slice(at + 1)];
+  const added = { base: floors[under].base + Math.round(gap(under) / 2), name: String(n) };
+  return { floors: [...floors.slice(0, under + 1), added, ...floors.slice(under + 1)], at: under + 1 };
 }
 
 export function mountFloorPicker(after: HTMLElement, look: (floors: Floor[], at: number | null, plan: boolean) => void, point: (floor: number | null) => void): FloorPicker {
@@ -67,7 +73,7 @@ export function mountFloorPicker(after: HTMLElement, look: (floors: Floor[], at:
   let floors: Floor[] = [];
   let at: number | null = null;
   let plan = false;
-  let fixing = false;
+  let panel: FloorsPanel | null = null;
   /** The floor to come back to. */
   let lastAt = 0;
 
@@ -75,35 +81,22 @@ export function mountFloorPicker(after: HTMLElement, look: (floors: Floor[], at:
     root.hidden = !floors.length;
     root.classList.toggle("open", at !== null);
     const focused = root.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.role : undefined;
-    if (at === null) {
-      root.innerHTML = `<button type="button" class="floor-enter" data-role="enter" title="Lift off the roof and look inside (U)">${icon("house", 18)}<span>Look inside</span></button>`;
-    } else {
-      const floor = floors[at];
-      root.innerHTML = `
-        ${fixing ? `<div class="floor-fix" role="group" aria-label="Change this floor">
-          <label>Name <input type="text" maxlength="16" value="${esc(floor.name)}" data-role="name" aria-label="Name of this floor"></label>
-          <span class="floor-level">Floor height <button type="button" data-role="lower" title="One block lower" aria-label="One block lower" ${moveFloor(floors, at, -1, house!.height) ? "" : "disabled"}>−</button><b>${floor.base}</b><button type="button" data-role="higher" title="One block higher" aria-label="One block higher" ${moveFloor(floors, at, 1, house!.height) ? "" : "disabled"}>+</button></span>
-          <button type="button" data-role="add" ${addFloor(floors, at, house!.height) ? "" : "disabled"}>Add one above</button>
-          <button type="button" data-role="remove" ${floors.length > 1 ? "" : "disabled"}>Remove</button>
-          <button type="button" data-role="reset" ${readFixed()[house!.key] ? "" : "disabled"}>As found</button>
-        </div>` : ""}
-        ${plan ? `<p class="floor-key"><i class="key-window"></i>Window<i class="key-door"></i>Door<i class="key-space"></i>Open floor, in blocks. Point at a spot to see what fits there</p>` : ""}
-        <div class="floor-row">
-          <button type="button" data-role="leave" title="See the whole house again (U)">${icon("house", 18)}<span>Whole house</span></button>
+    root.innerHTML = at === null
+      ? `<button type="button" class="floor-enter" data-role="enter" title="Lift off the roof and look inside (U)">${icon("house", 18)}<span>Look inside</span></button>`
+      : `<div class="floor-row">
+          <button type="button" data-role="leave" title="Put the roof back on and see the house from outside (U)">${icon("house", 18)}<span>Back outside</span></button>
           <span class="floor-list" role="group" aria-label="Floor">${floors.map(({ name }, i) => `<button type="button" data-role="floor-${i}" data-floor="${i}" aria-pressed="${i === at}" title="${esc(floorTitle(name))} (Page Up and Page Down)">${esc(name)}</button>`).join("")}</span>
           <button type="button" data-role="plan" aria-pressed="${plan}" title="Floor plan, from straight above (Y)">${icon("ruler", 18)}<span>Plan</span></button>
-          <button type="button" class="floor-pencil" data-role="fix" aria-pressed="${fixing}" title="Change the floors, if one was found wrong" aria-label="Change the floors">${icon("pencil", 16)}</button>
         </div>`;
-    }
     if (focused) root.querySelector<HTMLElement>(`[data-role="${focused}"]:not(:disabled)`)?.focus();
+    panel?.show(house && at !== null ? { floors, at, side: house.side, fixed: Boolean(readFixed()[house.key]), canAdd: addFloor(floors, at, house.height) !== null } : null);
   }
 
   function go(next: number | null, onPlan = plan): void {
     if (!floors.length) return;
     at = next === null ? null : Math.max(0, Math.min(floors.length - 1, next));
     plan = at !== null && onPlan;
-    if (at === null) fixing = false;
-    else lastAt = at;
+    if (at !== null) lastAt = at;
     look(floors, at, plan);
     paint();
   }
@@ -122,10 +115,8 @@ export function mountFloorPicker(after: HTMLElement, look: (floors: Floor[], at:
     go(there);
   }
 
-  const start = () => {
-    // The first floor with a way in from the ground is usually the lowest.
-    go(Math.min(lastAt, floors.length - 1), false);
-  };
+  // The first floor with a way in from the ground is usually the lowest.
+  const start = () => go(Math.min(lastAt, floors.length - 1), false);
 
   root.addEventListener("click", (event) => {
     const button = (event.target as HTMLElement).closest<HTMLButtonElement>("button");
@@ -136,27 +127,12 @@ export function mountFloorPicker(after: HTMLElement, look: (floors: Floor[], at:
     if (at === null) return;
     if (role === "leave") go(null);
     else if (role === "plan") go(at, !plan);
-    else if (role === "fix") {
-      fixing = !fixing;
-      paint();
-    } else if (role === "lower") fix(moveFloor(floors, at, -1, house!.height), at);
-    else if (role === "higher") fix(moveFloor(floors, at, 1, house!.height), at);
-    else if (role === "add") fix(addFloor(floors, at, house!.height), at + 1);
-    else if (role === "remove") fix(floors.filter((_, i) => i !== at), Math.max(0, at - 1));
-    else if (role === "reset") fix(null, at);
   });
   root.addEventListener("pointerover", (event) => {
     const floor = (event.target as HTMLElement).closest<HTMLElement>("[data-floor]")?.dataset.floor;
     point(floor === undefined ? null : Number(floor));
   });
   root.addEventListener("pointerleave", () => point(null));
-  root.addEventListener("change", (event) => {
-    const input = event.target as HTMLInputElement;
-    if (input.dataset.role !== "name" || at === null) return;
-    const name = input.value.trim();
-    if (name) fix(floors.map((floor, i) => (i === at ? { ...floor, name } : floor)), at);
-    else input.value = floors[at].name;
-  });
 
   return {
     open(next, stay) {
@@ -166,10 +142,29 @@ export function mountFloorPicker(after: HTMLElement, look: (floors: Floor[], at:
       floors = (next && readFixed()[next.key]) ?? next?.found ?? [];
       if (!stay) lastAt = 0;
       at = null;
-      plan = fixing = false;
+      plan = false;
       if (was !== null && floors[was]) go(was, wasPlan);
-      else if (!stay || !floors.length) paint();
       else paint();
+    },
+    mountPanel(host) {
+      panel = mountFloorsPanel(host, {
+        pick: (floor) => go(floor),
+        point,
+        place: (all, floor, base) => placeFloor(all, floor, base, house!.height)[floor].base,
+        move(floor, base) {
+          const next = placeFloor(floors, floor, base, house!.height);
+          if (next !== floors) fix(next, floor);
+        },
+        name: (name) => at !== null && fix(floors.map((floor, i) => (i === at ? { ...floor, name } : floor)), at),
+        add() {
+          const next = at !== null && addFloor(floors, at, house!.height);
+          if (next) fix(next.floors, next.at);
+        },
+        remove: () => at !== null && floors.length > 1 && fix(floors.filter((_, i) => i !== at), Math.max(0, at - 1)),
+        reset: () => at !== null && fix(null, at),
+        title: floorTitle,
+      });
+      paint();
     },
     toggle: () => (at === null ? floors.length && start() : go(null)),
     goTo: (floor) => go(floor),

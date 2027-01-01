@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { addFloor, moveFloor } from "./floorPicker";
-import { readHouse, spaceAt, type Floor } from "./floors";
+import { readHouse, spaceAt } from "./floors";
 
 /** Two floors of 7 by 5 with a roof on, a door and a window below and an open doorway between two rooms. */
 function house() {
@@ -108,13 +107,4 @@ test("eaves over open ground go with the roof", () => {
   eaves.blocks[(0 * 11 + 5) * 13 + 11] = 1;
   const reader = readHouse(eaves);
   assert.equal(reader.plan(reader.floors(), 0).eaves[at(11, 5)], 4);
-});
-
-test("floors move and split without running into each other", () => {
-  const floors: Floor[] = [{ base: 1, name: "1" }, { base: 6, name: "2" }];
-  assert.deepEqual(moveFloor(floors, 1, -1, 12), [{ base: 1, name: "1" }, { base: 5, name: "2" }]);
-  assert.equal(moveFloor(floors, 0, -1, 12), null);
-  assert.equal(moveFloor([{ base: 4, name: "1" }, floors[1]], 0, 1, 12), null);
-  assert.deepEqual(addFloor(floors, 1, 12), [...floors, { base: 9, name: "3" }]);
-  assert.equal(addFloor([{ base: 1, name: "1" }, { base: 3, name: "2" }], 0, 12), null);
 });

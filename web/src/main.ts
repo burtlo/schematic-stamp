@@ -66,8 +66,9 @@ import { isFlat, mixable, otherShapes, palettesFor, type Texture, type TextureCh
 import { occupiedBox, sameSize, standChanges, stepChanges, stepExtras, stepWork, type BuildStep } from "./viewer/buildSteps";
 import { mountStepsBar } from "./viewer/stepsBar";
 import { floorTitle, mountFloorPicker } from "./viewer/floorPicker";
-import { readHouse, type Floor, type FloorPlan, type HouseReader } from "./viewer/floors";
+import { PASSABLE, readHouse, type Floor, type FloorPlan, type HouseReader } from "./viewer/floors";
 import { measureRooms, nameRoom, readRoomNames, roomNames, roomOwners, writeRoomNames, type RoomFacts, type RoomName } from "./viewer/rooms";
+import { houseSide } from "./viewer/houseSide";
 import { createInsideView, SPACE_COLORS } from "./viewer/insideView";
 import { mountSlicesPanel } from "./viewer/slicesPanel";
 import { icon, type IconName } from "./icons/icons";
@@ -756,7 +757,7 @@ function openHouse(stamp: Stamp, volume: SchematicVolume): void {
   if (same) inside.still();
   if (stamp.category === "redstone" || stamp.steps) house = null;
   else house = { reader: readHouse(volume), key };
-  floorPicker.open(house && { key, found: house.reader.floors(), height: volume.height }, same);
+  floorPicker.open(house && { key, found: house.reader.floors(), height: volume.height, side: houseSide(volume, (state) => !PASSABLE.test(baseName(state))) }, same);
   if (floorPicker.at() !== null) return;
   readRooms(null);
   enterFloor(null, "whole");
@@ -882,8 +883,13 @@ function lookInside(floors: Floor[], at: number | null, flat: boolean): void {
     const zs: number[] = [];
     // A floor moved by hand may have no room on it: then the whole layer is what there is to see.
     plan.room.forEach((room, cell) => (room || !plan.rooms.length) && (xs.push(cell % width), zs.push(Math.floor(cell / width))));
-    const [x0, x1, z0, z1] = [Math.min(...xs) - 1, Math.max(...xs) + 2, Math.min(...zs) - 1, Math.max(...zs) + 2];
-    camera.visit(new THREE.Vector3((x0 + x1) / 2 - center[0], plan.base - min[1], (z0 + z1) / 2 - center[2]), Math.hypot(x1 - x0, z1 - z0) * (flat ? 0.8 : 1), flat ? 0 : LOOK_DOWN, flat);
+    let [x0, x1, z0, z1] = [Math.min(...xs) - 1, Math.max(...xs) + 2, Math.min(...zs) - 1, Math.max(...zs) + 2];
+    if (flat) {
+      // The key moves to the near side as the plan turns, so it needs room on each.
+      const key = inside.keyEnds(loaded);
+      [x0, x1, z0, z1] = [Math.min(x0, key.x0), Math.max(x1, key.x1), Math.min(z0, key.z0), Math.max(z1, key.z1)];
+    }
+    camera.visit(new THREE.Vector3((x0 + x1) / 2 - center[0], plan.base - min[1], (z0 + z1) / 2 - center[2]), Math.hypot(x1 - x0, z1 - z0) * (flat ? 0.7 : 1), flat ? 0 : LOOK_DOWN, flat);
   } else {
     const focus = schematicFocus(loaded.mesh);
     const stamp = hud?.selected();
@@ -1494,6 +1500,7 @@ async function main(): Promise<void> {
     { room: pickRoom, kind: put.ask, take: (id) => void put.take(id), drag: dragTile, choose: put.chooseNumber, putBack: put.putBack, furnishAs: put.furnishAs, shuffle: put.shuffle, earlier: put.earlier },
     housePlans.actions,
   );
+  floorPicker.mountPanel(hudRoot.querySelector<HTMLElement>("#hud-floors")!);
   hud.mountBackForward(cameraRoot);
   const startButton = document.createElement("button");
   startButton.type = "button";
