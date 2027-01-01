@@ -1857,6 +1857,7 @@ kbd {
 
 /* Collections: your own named groups, next to Favorites. */
 .head-actions { display: flex; gap: 0.3rem; flex-shrink: 0; }
+.head-actions [hidden] { display: none; }
 .in-collections { margin-top: 0.15rem; }
 .in-collections .link,
 .hud-place-tools .link {

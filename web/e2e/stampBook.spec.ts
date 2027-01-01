@@ -2603,7 +2603,7 @@ test("book page: the description, tags, setup notes and blocks open in place, an
   expect(errors.filter((text) => !text.startsWith("Failed to load resource"))).toEqual([]);
 });
 
-test("game: the button at the foot of the stamp's panel puts it in the game and takes photos, counting along beside it", async ({ page }) => {
+test("game: the button beside the stamp's name puts it in the game and takes photos, counting along at the foot of the panel", async ({ page }) => {
   const errors = watchErrors(page);
   let status: object = { ready: true };
   const asked: { ids?: string[]; stop?: boolean }[] = [];
@@ -2626,12 +2626,12 @@ test("game: the button at the foot of the stamp's panel puts it in the game and 
   }
   await expect(photos).toBeHidden();
   await button.click();
-  // It grows up out of the button and stays in the window, also with more to tell.
+  // It grows down out of the button and stays in the window, also with more to tell.
   await game.locator("[data-put]").click();
   await expect(game.locator(".game-said")).toHaveText("Not in a test.");
   await expect.poll(async () => {
-    const [menu, own] = [(await game.boundingBox())!, (await button.evaluate((el) => el.getBoundingClientRect().bottom))];
-    return Math.abs(menu.y + menu.height - own) < 1.5 && menu.y > 0;
+    const [menu, own] = [(await game.boundingBox())!, (await button.evaluate((el) => el.getBoundingClientRect().top))];
+    return Math.abs(menu.y - own) < 1.5 && menu.y + menu.height < page.viewportSize()!.height;
   }).toBe(true);
   await game.locator("[data-photo]").click();
   await expect(game).toBeHidden();

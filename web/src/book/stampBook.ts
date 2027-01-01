@@ -1971,6 +1971,7 @@ export function mountStampHud(
           <button type="button" class="star" id="hud-save-undo" aria-label="Undo all" disabled>${icon("undo", 20)}</button>
           <button type="button" class="star save-as" id="hud-save-new" aria-label="Save as" aria-expanded="false" aria-controls="hud-save" disabled>${icon("save", 20)}</button>
           <button type="button" class="star keep" id="hud-keep"></button>
+          <button type="button" class="star" id="hud-game" title="Minecraft: put it in the game, or take photos" aria-label="Minecraft" aria-haspopup="dialog" aria-expanded="false" hidden>${icon("cube", 18)}</button>
         </span>
       </div>
       <div class="hud-stage">
@@ -2023,7 +2024,6 @@ export function mountStampHud(
       <div class="panel-foot">
         <p class="block-name" id="hud-block-name" aria-live="polite"></p>
         <button type="button" class="foot-photos" id="hud-photos" hidden></button>
-        <button type="button" class="hud-share-toggle" id="hud-game" title="Minecraft: put it in the game, or take photos" aria-label="Minecraft" hidden>${icon("cube", 18)}</button>
       </div>
       </div>
       <section class="swap-screen" id="hud-swap-screen" aria-label="Choose a block"></section>
