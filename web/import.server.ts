@@ -71,7 +71,7 @@ function whereInbox(repo: string): Promise<string> {
  * Imports for the dev viewer, matching tools/open_viewer.py:
  * - GET /import/info?category=NAME gives the inbox folder for that category (and makes it);
  * - POST /import/NAME adds an upload to a category; POST /import/category makes a new one;
- *   POST /import/swap saves a stamp with other solid blocks, or only some of its layers, as a new stamp;
+ *   POST /import/swap saves a stamp with other solid blocks, furniture put in, or only some of its layers, as a new stamp;
  *   POST /import/send puts a stamp in the game folders; POST /import/rename gives one another name;
  *   POST /import/describe changes its description or setup notes;
  * - GET /import/game tells whether there are game folders to put stamps in;

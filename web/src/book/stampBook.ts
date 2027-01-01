@@ -9,6 +9,8 @@ import { createCategory, describeStamp, hasGame, mountImport, putInGame, renameS
 import { ITEM_ICON_DISPLAY, itemSpriteHtml, loadItemAtlas, loadItemSheet, paintItemIcon, reloadItems, type ItemAtlas } from "./itemIcons";
 import { createThumbLoader } from "./thumbLoader";
 import { swapTile } from "./pictureFade";
+import { mountFurnishPanel, type FurnishActions, type FurnishInfo } from "./furnishPanel";
+import type { PutPiece } from "../furnishing";
 import { mountRoomsPanel, type RoomActions, type RoomsInfo } from "./roomsPanel";
 import { loadRecipes, rawResources, type Recipes } from "./rawResources";
 import { makeCollapsible } from "../viewer/collapsible";
@@ -173,9 +175,14 @@ function gatherRows(stamp: Stamp): ListRow[] {
   return listRows(stamp).filter((row) => row.id !== "minecraft:piston_head");
 }
 
-/** What to gather for what is shown: the stamp's own with swapped blocks in place, and any blocks only used on the way. */
+/** What to gather for what is shown: the stamp's own with swapped blocks in place, and any blocks only used on the way.
+ * An extra below 0 is what is no longer needed. */
 export function shownMaterials(stamp: Stamp): MaterialRow[] {
-  return [...swapMaterials(stamp.materials ?? [], stamp.swapped ?? []), ...(stamp.extras ?? [])];
+  const rows: MaterialRow[] = swapMaterials(stamp.materials ?? [], stamp.swapped ?? []);
+  const extras = stamp.extras ?? [];
+  const less = new Map(extras.filter(({ count }) => count < 0).map(({ id, count }) => [id, count]));
+  const left = less.size ? rows.map((row) => ({ ...row, count: row.count + (less.get(row.id) ?? 0) })).filter(({ count }) => count > 0) : rows;
+  return [...left, ...extras.filter(({ count }) => count > 0)];
 }
 
 type StampJson = {
@@ -333,7 +340,7 @@ export function sortRows<T extends { count: number; name: string }>(rows: T[], s
   return [...rows].sort(order[sort]);
 }
 
-export type ListView = "visibility" | "shopping" | "settings" | "design" | "rooms";
+export type ListView = "visibility" | "shopping" | "settings" | "design" | "rooms" | "furnish";
 /** What is being looked at: the whole build, one floor of a house, or that floor as a plan. */
 export type ViewMode = "whole" | "inside" | "plan";
 
@@ -341,10 +348,12 @@ export type ViewMode = "whole" | "inside" | "plan";
 export const TABS: Record<ViewMode, ListView[]> = {
   whole: ["visibility", "design", "settings", "shopping"],
   inside: ["design", "visibility", "shopping", "settings"],
-  plan: ["rooms", "design", "shopping", "visibility", "settings"],
+  plan: ["rooms", "furnish", "design", "shopping", "visibility", "settings"],
 };
 /** Tabs that can be about one floor. */
 const FLOOR_TABS: ListView[] = ["design", "shopping"];
+/** Tabs that only a plan has. */
+const PLAN_TABS: ListView[] = ["rooms", "furnish"];
 
 /** Which kinds of block the 3D view shows, and what to call after changing it. */
 export type BlockVisibility = { filter: BlockFilter; onChange: () => void };
@@ -356,6 +365,8 @@ export type BlockSwapping = {
   /** Mix other blocks into one of the stamp's own, or stop with null. */
   texture: (from: string, texture: Texture | null) => void;
   cells: () => SwappedCells[];
+  /** Furniture put in, to save too. */
+  furniture: () => PutPiece[];
   /** Whether swaps, textures and the List are for the floor looked at, or for the whole house. */
   scope: (floorOnly: boolean) => void;
 };
@@ -418,6 +429,8 @@ export type StampHudHandle = {
   setFloorList: (list: FloorList | null) => void;
   /** Fill the Rooms tab of a floor plan. */
   setRooms: (info: RoomsInfo | null) => void;
+  /** Fill the Furnish tab of a floor plan. */
+  setFurnish: (info: FurnishInfo) => void;
   /** Add blocks only used on the way to a stamp's List. */
   setExtras: (stampId: string, extras: StepItem[]) => void;
   /** Say which of the open stamp's blocks can be textured, and how they are. */
@@ -640,11 +653,12 @@ export function mountStampHud(
   onRowHover: (row: ListRowHover | null) => void = () => {},
   onListView: (view: ListView) => void = () => {},
   { filter, onChange }: BlockVisibility = { filter: createBlockFilter(), onChange: () => {} },
-  swapping: BlockSwapping = { pick: () => {}, held: () => {}, texture: () => {}, cells: () => [], scope: () => {} },
+  swapping: BlockSwapping = { pick: () => {}, held: () => {}, texture: () => {}, cells: () => [], furniture: () => [], scope: () => {} },
   saving: SaveAsOptions = { onSave: async () => {}, onUndo: () => {} },
   /** Puts a picture of a block in place of its icon in the lists. */
   pictured: (id: string, icon: string) => string = (_, icon) => icon,
   roomActions: RoomActions = { pick: () => {}, point: () => {}, name: () => {} },
+  furnishActions: FurnishActions | null = null,
 ): StampHudHandle {
   let itemAtlas: ItemAtlas | null = null;
   let itemSheet: HTMLImageElement | null = null;
@@ -1266,7 +1280,7 @@ export function mountStampHud(
     root.querySelectorAll("[data-swap-mode]").forEach((button) => button.setAttribute("aria-pressed", String(on)));
     if (on) {
       if (listsPanel.classList.contains("collapsed")) listsPanel.querySelector<HTMLButtonElement>(".panel-fold")?.click();
-      if (currentListView() === "settings" || currentListView() === "rooms") setListView("visibility");
+      if (currentListView() === "settings" || PLAN_TABS.includes(currentListView())) setListView("visibility");
     }
     renderMaterials();
   }
@@ -1390,7 +1404,7 @@ export function mountStampHud(
   function renderListTools(stamp: Stamp): void {
     const tools = root.querySelector("#hud-list-tools") as HTMLElement;
     const view = currentListView();
-    tools.hidden = view === "visibility" || view === "design" || view === "rooms" || (view === "settings" && !stamp.settings?.length);
+    tools.hidden = view === "visibility" || view === "design" || PLAN_TABS.includes(view) || (view === "settings" && !stamp.settings?.length);
     if (tools.hidden) return;
     const keys = view === "shopping"
       ? rawOf(stamp)?.rows.map((row) => tick("r", row.id)) ?? toGather(stamp).map((row) => tick("m", row.id))
@@ -1446,7 +1460,7 @@ export function mountStampHud(
     const scope = root.querySelector("#hud-floor-scope") as HTMLElement;
     scope.hidden = !floorName || !FLOOR_TABS.includes(view);
     scope.querySelectorAll<HTMLButtonElement>("[data-scope]").forEach((button) => button.setAttribute("aria-pressed", String((button.dataset.scope === "floor") === floorOnly)));
-    for (const [pane, own] of [["#hud-visibility", "visibility"], ["#hud-list", "shopping"], ["#hud-settings-list", "settings"], ["#hud-design", "design"], ["#hud-rooms", "rooms"]]) {
+    for (const [pane, own] of [["#hud-visibility", "visibility"], ["#hud-list", "shopping"], ["#hud-settings-list", "settings"], ["#hud-design", "design"], ["#hud-rooms", "rooms"], ["#hud-furnish", "furnish"]]) {
       const element = root.querySelector(pane) as HTMLElement;
       const comes = element.hidden && view === own;
       element.hidden = view !== own;
@@ -1507,16 +1521,17 @@ export function mountStampHud(
     (root.querySelector("#hud-palettes .design-picks") as HTMLElement).hidden = !on;
   }
 
-  /** Only a plan has it. */
-  let roomsTab: HTMLElement;
+  let planTabs: HTMLElement[] = [];
 
   /** Put the tabs in this mode's order; they glide to their places. */
   function orderTabs(): void {
     const bar = root.querySelector(".list-tabs") as HTMLElement;
     const tabs = [...bar.querySelectorAll<HTMLElement>("[data-list]")];
     const from = new Map(tabs.map((tab) => [tab, tab.offsetLeft]));
-    if (TABS[mode].includes("rooms")) tabs.push(roomsTab);
-    else roomsTab.remove();
+    for (const tab of planTabs) {
+      if (!TABS[mode].includes(tab.dataset.list as ListView)) tab.remove();
+      else if (!tabs.includes(tab)) tabs.push(tab);
+    }
     const focused = tabs.find((tab) => tab === document.activeElement);
     bar.append(...TABS[mode].map((view) => tabs.find((tab) => tab.dataset.list === view)!));
     focused?.focus({ preventScroll: true });
@@ -1531,7 +1546,7 @@ export function mountStampHud(
   function setListView(view: ListView): void {
     swapPicker.close();
     listView = view;
-    if (swapMode && (view === "settings" || view === "design" || view === "rooms" || (view === "shopping" && gatherRaw))) setSwapMode(false);
+    if (swapMode && (view === "settings" || view === "design" || PLAN_TABS.includes(view) || (view === "shopping" && gatherRaw))) setSwapMode(false);
     applyListView();
     const stamp = selectedStamp();
     if (stamp) renderListTools(stamp);
@@ -1957,6 +1972,7 @@ export function mountStampHud(
         <button type="button" role="tab" data-list="settings">Block setup</button>
         <button type="button" role="tab" data-list="shopping" title="Everything to gather before you build (L switches tabs)">List</button>
         <button type="button" role="tab" data-list="rooms" title="The rooms on this floor: name them, and see what fits (L switches tabs)">Rooms</button>
+        <button type="button" role="tab" data-list="furnish" title="Put furniture in the rooms (L switches tabs)">Furnish</button>
       </div>
       <div class="gather-as floor-scope" id="hud-floor-scope" role="group" aria-label="What to change and count" hidden>
         <button type="button" data-scope="floor">This floor</button>
@@ -1992,6 +2008,7 @@ export function mountStampHud(
       <ol id="hud-settings-list" data-motion="settings" hidden></ol>
       <div class="hud-design design-ui" id="hud-design" hidden></div>
       <div class="hud-rooms" id="hud-rooms" hidden></div>
+      <div class="hud-rooms hud-furnish" id="hud-furnish" hidden></div>
       <div class="panel-foot">
         <p class="block-name" id="hud-block-name" aria-live="polite"></p>
         <button type="button" class="foot-photos" id="hud-photos" hidden></button>
@@ -2017,9 +2034,10 @@ export function mountStampHud(
     iconHtml: (id) => pictured(id, itemSpriteHtml(itemAtlas, id)),
     onPick: (from, to) => swapping.pick(from, to),
     onHeld: (from, held) => swapping.held(from, held),
-    from: () => ({ visibility: "Visibility", shopping: "List", settings: "Block setup", design: "Design", rooms: "Rooms" })[currentListView()],
+    from: () => ({ visibility: "Visibility", shopping: "List", settings: "Block setup", design: "Design", rooms: "Rooms", furnish: "Furnish" })[currentListView()],
   });
   const showRooms = mountRoomsPanel(root.querySelector("#hud-rooms")!, (id) => listIconHtml(id), roomActions);
+  const showFurnish = furnishActions && mountFurnishPanel(root.querySelector("#hud-furnish")!, furnishActions);
   const showBuildPalettes = mountBuildPalettes(root.querySelector("#hud-build-palettes")!, {
     onPick: pickStamp,
     onSend: (stamp) => putInGame(stamp.category, stamp.id),
@@ -2090,7 +2108,7 @@ export function mountStampHud(
   async function saveAsNew(stampId: string, name: string, layers?: KeptLayers): Promise<void> {
     const stamp = byId.get(stampId);
     if (!stamp) return;
-    const { id, ...game } = await saveSwapped({ category: stamp.category, id: stamp.id, name, swaps: swapping.cells(), layers });
+    const { id, ...game } = await saveSwapped({ category: stamp.category, id: stamp.id, name, swaps: swapping.cells(), furniture: swapping.furniture(), layers });
     keepSaved({ id, name, from: { id: stamp.id, name: stamp.name }, ...game });
     reopenAt(STORE, stamp.category, id);
   }
@@ -2327,8 +2345,8 @@ export function mountStampHud(
   root.querySelectorAll<HTMLButtonElement>("[data-list]").forEach((tab) =>
     tab.addEventListener("click", () => setListView(tab.dataset.list as ListView)),
   );
-  roomsTab = root.querySelector<HTMLElement>('[data-list="rooms"]')!;
-  roomsTab.remove();
+  planTabs = PLAN_TABS.map((view) => root.querySelector<HTMLElement>(`[data-list="${view}"]`)!);
+  for (const tab of planTabs) tab.remove();
   root.querySelector("#hud-floor-scope")!.addEventListener("click", (event) => {
     const button = (event.target as HTMLElement).closest<HTMLButtonElement>("[data-scope]");
     if (!button || (button.dataset.scope === "floor") === floorOnly) return;
@@ -2702,6 +2720,9 @@ export function mountStampHud(
     setRooms(info) {
       showRooms(info);
       paintMaterialIcons(root.querySelector("#hud-rooms")!);
+    },
+    setFurnish(info) {
+      showFurnish?.(info);
     },
     setFloorList(list) {
       floorList = list;

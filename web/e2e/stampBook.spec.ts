@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { gzipSync } from "node:zlib";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { filterStamps, type Stamp } from "../src/book/stampBook";
 import { onePerShape } from "../src/book/shapes";
@@ -2407,7 +2408,8 @@ test("list: filter, sort and pictures with stack counts, for blocks and raw reso
 test("a house in many palettes is one stamp, and Design switches between them", async ({ page }) => {
   const members = new Map<string, Stamp[]>();
   for (const stamp of catalog.stamps as Stamp[]) if (stamp.shape) members.set(stamp.shape, [...(members.get(stamp.shape) ?? []), stamp]);
-  const house = [...members.values()].find((all) => all.length > 5);
+  // The most palettes, to fill the column with.
+  const house = [...members.values()].filter((all) => all.length > 5).sort((a, b) => b.length - a.length)[0];
   test.skip(!house, "needs a house pack");
   const [first, , third] = house!;
   // The palettes to mix with, and so the panel's height, come once the build has loaded.
@@ -3266,7 +3268,7 @@ test("the tabs follow what is looked at, and a swap can be for one floor", async
 
   // Each mode comes back to its own tab, in its own order.
   await page.keyboard.press("y");
-  await expect.poll(order).toEqual(["rooms", "design", "shopping", "visibility", "settings"]);
+  await expect.poll(order).toEqual(["rooms", "furnish", "design", "shopping", "visibility", "settings"]);
   await expect(page.locator('[data-list="rooms"]')).toHaveClass(/active/);
   await page.keyboard.press("u");
   await expect.poll(order).toEqual(["visibility", "design", "settings", "shopping"]);
@@ -3340,4 +3342,92 @@ test("lists the rooms on a plan, by name, and picks one there or in the list", a
   await page.keyboard.press("u");
   await expect(tab).toHaveCount(0);
   expect(errors).toEqual([]);
+});
+
+/** A schematic of one barrel. */
+function barrelSchem(): Buffer {
+  const text = (value: string) => Buffer.concat([Buffer.from([value.length >> 8, value.length & 255]), Buffer.from(value)]);
+  const named = (type: number, name: string, value: Buffer) => Buffer.concat([Buffer.from([type]), text(name), value]);
+  const end = Buffer.from([0]);
+  const one = Buffer.from([0, 1]);
+  return gzipSync(Buffer.concat([
+    named(10, "", Buffer.alloc(0)),
+    ...["Width", "Height", "Length"].map((name) => named(2, name, one)),
+    named(3, "PaletteMax", Buffer.from([0, 0, 0, 1])),
+    named(10, "Palette", Buffer.concat([named(3, "minecraft:barrel[facing=south,open=false]", Buffer.alloc(4)), end])),
+    named(7, "BlockData", Buffer.from([0, 0, 0, 1, 0])),
+    end,
+  ]));
+}
+
+test("puts furniture in a room on the plan, turns, keeps, saves and removes it", async ({ page }) => {
+  test.slow();
+  const houses = catalog.stamps.filter((s) => s.category === "medieval_houses");
+  const house = houses.find((s) => s.id === "medieval-houses-0969-x-2150-z-2377") ?? houses[0];
+  test.skip(!house, "No houses in this library");
+  const errors = watchErrors(page);
+  // A piece of its own, so it does not matter which furniture this copy has.
+  const piece = { id: "e2e-barrel", category: "medieval_houses", name: "Test Barrel", tags: ["interior piece", "furniture"] };
+  const others = (catalog.stamps as Stamp[]).map((s) => ({ ...s, tags: s.tags?.filter((tag) => !/^interior (piece|set)$/.test(tag)) }));
+  await page.route("**/catalog.json", (route) => route.fulfill({ json: { ...catalog, stamps: [...others, piece] } }));
+  await page.route("**/library/medieval_houses/e2e-barrel/**", (route) =>
+    route.request().url().includes("schematic.schem") ? route.fulfill({ body: barrelSchem() }) : route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg"/>' }),
+  );
+  const openPlan = async () => {
+    await expect(page.locator("#floor-picker .floor-enter")).toBeVisible({ timeout: 30_000 });
+    await page.keyboard.press("u");
+    await page.keyboard.press("y");
+    await page.locator('[data-list="furnish"]').click();
+  };
+  await page.goto(`/#/${house!.category}/${house!.id}`);
+  await openPlan();
+  const tile = page.locator('[data-tile="e2e-barrel"]');
+  await expect(tile).toBeEnabled({ timeout: 20_000 });
+  const placed = page.locator(".furnish-placed li");
+  await expect(placed).toHaveCount(0);
+
+  await tile.click();
+  await expect(tile).toHaveAttribute("aria-pressed", "true");
+  const tip = page.locator("#furnish-tip");
+  const box = (await page.locator("#viewer-root canvas, canvas").first().boundingBox())!;
+  let fits = false;
+  for (let i = 0; i < 100 && !fits; i++) {
+    await page.mouse.move(box.x + box.width * (0.28 + 0.045 * (i % 10)), box.y + box.height * (0.2 + 0.06 * Math.floor(i / 10)));
+    await page.waitForTimeout(40);
+    fits = /^Click to put it here/.test(await tip.innerText());
+  }
+  expect(fits).toBe(true);
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect(placed).toHaveText(["Test Barrel"]);
+  await expect(tile).toHaveAttribute("aria-pressed", "false");
+  const kept = () => page.evaluate(() => Object.values(JSON.parse(localStorage.getItem("stamp-book:furniture") ?? "{}")).flat() as { stamp: string; turn: number }[]);
+  expect(await kept()).toMatchObject([{ stamp: "e2e-barrel", turn: 0 }]);
+  await tip.locator("[data-do=turn]").click();
+  await expect.poll(async () => (await kept())[0].turn).toBe(1);
+
+  await page.reload();
+  await openPlan();
+  await expect(placed).toHaveText(["Test Barrel"], { timeout: 20_000 });
+  const sent: { furniture?: { id: string; turn: number }[] }[] = [];
+  await page.route("**/import/swap", (route) => {
+    sent.push(route.request().postDataJSON());
+    return route.fulfill({ json: { added: 1, skipped: 0, category: house!.category, id: house!.id } });
+  });
+  await page.locator("#hud-save-new").click();
+  await expect(page.locator("#hud-save-name")).toHaveValue(`${house!.name} (furnished)`);
+  await page.locator(".save-form button[type=submit]").click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0].furniture).toMatchObject([{ id: "e2e-barrel", turn: 1 }]);
+
+  await expect(page.locator("#hud-save-undo")).toBeVisible();
+  await page.reload();
+  await openPlan();
+  // The house still has it: only its copy was saved.
+  await expect(placed).toHaveText(["Test Barrel"], { timeout: 20_000 });
+  await placed.locator("button").first().click();
+  await page.keyboard.press("Delete");
+  await expect(placed).toHaveCount(0);
+  expect(await kept()).toEqual([]);
+  expect(errors.filter((text) => !text.startsWith("Failed to load resource"))).toEqual([]);
 });

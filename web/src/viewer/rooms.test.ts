@@ -30,10 +30,10 @@ const measured = () => {
 
 test("measures each room and counts its ways in, windows and what is in it", () => {
   const { rooms, volume } = measured();
-  const facts = rooms.map(({ cells, holds, ...rest }) => ({ ...rest, places: cells.length, holds: Object.fromEntries([...holds].map(([kind, count]) => [volume.palette[kind].replace(/^minecraft:|\[.*/g, ""), count])) }));
+  const facts = rooms.map(({ cells, holds, doorsteps, ...rest }) => ({ ...rest, places: cells.length, doorsteps: doorsteps.length, holds: Object.fromEntries([...holds].map(([kind, count]) => [volume.palette[kind].replace(/^minecraft:|\[.*/g, ""), count])) }));
   assert.deepEqual(facts, [
-    { wide: 5, long: 5, square: true, open: 23, headroom: 4, lowest: 4, ways: 2, windows: 0, places: 25, holds: { red_bed: 1, lantern: 1 } },
-    { wide: 3, long: 5, square: true, open: 14, headroom: 4, lowest: 4, ways: 1, windows: 1, places: 15, holds: { barrel: 1 } },
+    { wide: 5, long: 5, square: true, open: 23, headroom: 4, lowest: 4, ways: 2, windows: 0, places: 25, doorsteps: 2, holds: { red_bed: 1, lantern: 1 } },
+    { wide: 3, long: 5, square: true, open: 14, headroom: 4, lowest: 4, ways: 1, windows: 1, places: 15, doorsteps: 1, holds: { barrel: 1 } },
   ]);
 });
 

@@ -20,6 +20,8 @@ import { createRedstoneLabels } from "./viewer/redstoneLabels";
 import { mountCameraToolbar } from "./viewer/cameraToolbar";
 import { createHoverOutline } from "./viewer/hoverOutline";
 import { cellXyz, createMarkOutline, shownCells } from "./viewer/markOutline";
+import { createFurnishing, type Furnishing } from "./furnishing";
+import { furnish, furnishedPlan } from "./viewer/furniture";
 import { onStillClick } from "./viewer/stillClick";
 import { ITEM_ICON_DISPLAY } from "./book/itemIcons";
 import { initScene, sizeStage, startLoop } from "./viewer/scene";
@@ -197,8 +199,8 @@ let parts: SwapPart[] = [];
 /** The floor looked at, and what belongs to it. */
 let floorHere: { key: string; name: string; cells: FloorCells } | null = null;
 let floorOnly = true;
-/** The plan looked at, with its rooms and the one chosen; null when no plan shows. */
-let planned: { plan: FloorPlan; key: string; rooms: RoomFacts[]; selected: number } | null = null;
+/** The plan looked at, `bare` without the furniture put in, with its rooms and the one chosen; null when no plan shows. */
+let planned: { bare: FloorPlan; plan: FloorPlan; key: string; rooms: RoomFacts[]; selected: number } | null = null;
 const givenNames = readRoomNames();
 /** Textures made in one stamp, kept while the page is open. */
 const ownTextures = new Map<string, TextureChoice>();
@@ -207,6 +209,9 @@ let textures: TextureChoice = {};
 const ownSettings = new Map<string, SettingChanges>();
 /** The open stamp with its swaps made but every block set as it was. */
 let built: SchematicVolume | null = null;
+/** The open stamp as shown but for furniture put in. */
+let bare: SchematicVolume | null = null;
+let furnishing: Furnishing | null = null;
 /** While the Block panel is being edited: the values picked, last one last, and whether they are for every block like the
  *  selected one. They are drawn at once, but count as changes only when kept. */
 let edit: { set: Record<string, string>; all: boolean } | null = null;
@@ -251,6 +256,7 @@ if (import.meta.env.DEV) {
         pretty: isPretty(),
         floor: floorPicker.at(),
         rooms: planned?.rooms.map(({ cells }) => cells.length) ?? [],
+        furniture: house && furnishing ? furnishing.known(house.key).map(({ at }) => at) : [],
         hiddenBlocks: loaded ? [...new Set(loaded.volume.palette.filter((_, i) => hiddenPalette[i]).map(itemIdFromState))] : [],
         sliceRebuilds,
         frames: renderLoop.frames(),
@@ -322,6 +328,7 @@ function stampChanges(): StampChanges | null {
     textured: [...new Set(parts.flatMap((part) => part.sources.flatMap(({ id }) => (part.textures[id] ? swapBlocks.blocks.get(id)?.name ?? titleCaseId(id) : []))))],
     settings: { count: set.reduce((sum, { cells }) => sum + countBlocks(loaded!.volume, cells), 0), words: built ? settingWords(set, built, (state) => itemName(itemIdFromState(state))) : [] },
     testsLost: stamp.category === "redstone" && (set.length > 0 || changesCircuit(sources, swaps, swapBlocks, textures)),
+    furniture: furnishing?.count(houseKey(stamp)) ?? 0,
     layers: layers && `${layers.axis.toUpperCase()} ${layerRanges(layers.shown)}`,
     layersHoldBlocks: !layers || layersHoldBlocks(state, loaded.volume, (block) => empty.has(block) || empty.has(baseName(block))),
     kindsHidden: hiddenPalette.includes(true),
@@ -385,13 +392,14 @@ function stampSwaps(stamp: Stamp, original: SchematicVolume, assets: McAssets): 
 }
 
 /** Work out a stamp's blocks and return the build to draw, with any swaps made and their models read. */
-async function withSwaps(stamp: Stamp, original: SchematicVolume, assets: McAssets): Promise<ReturnType<typeof stampSwaps> & { built: SchematicVolume; volume: SchematicVolume }> {
+async function withSwaps(stamp: Stamp, original: SchematicVolume, assets: McAssets): Promise<ReturnType<typeof stampSwaps> & { built: SchematicVolume; bare: SchematicVolume; volume: SchematicVolume }> {
   const chosen = stampSwaps(stamp, original, assets);
   const built = swapVolume(original, partCells(original, chosen.parts, swapBlocks), swapBlocks);
   // Settings are for the finished build; a step shows its blocks as they are set just then.
-  const volume = stamp.id === viewingId && stepShows() ? built : swapVolume(built, settingCells(built, draftSettings(stamp.id)), swapBlocks);
+  const bare = stamp.id === viewingId && stepShows() ? built : swapVolume(built, settingCells(built, draftSettings(stamp.id)), swapBlocks);
+  const volume = furnish(bare, furnishing && !stamp.steps ? await furnishing.placed(houseKey(stamp)) : []);
   await loadModels(assets, drawnStates(volume));
-  return { ...chosen, built, volume };
+  return { ...chosen, built, bare, volume };
 }
 
 /** What the swaps change in the List, which is always for the finished build, whichever step shows. */
@@ -414,7 +422,7 @@ function floorList({ key, cells }: NonNullable<typeof floorHere>, volume: Schema
   const each = volume.palette.map(itemsFor);
   for (const kind of kinds) if (counts.has(ids[kind])) items.set(ids[kind], (items.get(ids[kind]) ?? 0) + each[kind]);
   // What the whole build's list does not ask for, like water, is no item here either.
-  const gathered = new Set([...(hud?.selected()?.materials ?? []).map(({ id }) => id), ...swapBlocks.blocks.keys()]);
+  const gathered = new Set([...(hud?.selected()?.materials ?? []).map(({ id }) => id), ...(hud?.selected()?.extras ?? []).map(({ id }) => id), ...swapBlocks.blocks.keys()]);
   return {
     key,
     materials: [...items].filter(([id, count]) => count && gathered.has(id)).map(([id, count]) => ({ id, name: itemName(id), count })),
@@ -432,6 +440,7 @@ function showLists(stamp: Stamp): void {
   // The latest textures, which may be newer than what is drawn: the panel goes on from them.
   const latest = ownTextures.get(stamp.id) ?? {};
   const here = floor ? choicesOn(swaps, latest, edits.find(({ key }) => key === floor.key)) : { swaps, textures: latest };
+  if (!stamp.steps) hud?.setExtras(stamp.id, [...((bare && furnishing?.items(houseKey(stamp), bare)) ?? [])].map(([id, count]) => ({ id, name: titleCaseId(id), count })));
   const listed = floor ? sourcesOn(original, sources, floor.cells) : sources;
   /** Floors with their own of this block, when it is about the whole house. */
   const apart = (id: string) => (floor ? [] : edits.filter((edit) => id in edit.swaps || id in edit.textures));
@@ -500,9 +509,13 @@ async function applySwaps(): Promise<void> {
   const run = ++swapRun;
   const next = await withSwaps(stamp, target.original, assetsReady.assets);
   if (run !== swapRun || loaded !== target) return;
-  ({ sources, swaps, textures, parts, built } = next);
+  ({ sources, swaps, textures, parts, built, bare } = next);
   target.volume = next.volume;
-  if (planned) readRooms(planned.plan);
+  if (planned) {
+    readRooms(planned.bare);
+    // Only the blocks changed: nothing comes off or lands.
+    inside.still();
+  }
   showLists(stamp);
   showSettingsOutline();
   onBlocksChanged();
@@ -687,6 +700,7 @@ function resetSwaps(): void {
   ownTextures.delete(stamp.id);
   ownFloors.delete(stamp.id);
   ownSettings.delete(stamp.id);
+  furnishing?.clear(houseKey(stamp));
   edit = null;
   clearHover();
   if (takesPreference(stamp)) {
@@ -717,9 +731,12 @@ function drawBlocks(target: LoadedSchematic, assets: McAssets): void {
 /** The blocks were last drawn looking inside, so the roof still has to come back. */
 let lookedIn = false;
 
+/** A house in other blocks is the same house: it has the same rooms, and the same furniture in them. */
+const houseKey = (stamp: Stamp) => stamp.shape ?? stamp.id;
+
 /** Offer to look into a build that has floors. */
 function openHouse(stamp: Stamp, volume: SchematicVolume): void {
-  const key = stamp.shape ?? stamp.id;
+  const key = houseKey(stamp);
   const same = house?.key === key;
   dragMoves(false);
   // Another palette of the house shows the same floor, without lifting the roof again.
@@ -736,13 +753,18 @@ function openHouse(stamp: Stamp, volume: SchematicVolume): void {
 const isPlainBlock = (state: string) => /^(solid|concrete_powder|glass|leaves)$/.test(shapeOf(swapBlocks.familyOf.get(baseName(state))));
 
 /** Measure the rooms of the plan looked at, again when its blocks changed. */
-function readRooms(plan: FloorPlan | null): void {
-  if (!plan || !loaded || !house) planned = null;
+function readRooms(empty: FloorPlan | null): void {
+  if (!empty || !loaded || !house) planned = null;
   else {
-    const key = `${house.key}|${plan.base}`;
-    planned = { plan, key, rooms: measureRooms(plan, loaded.volume, isPlainBlock), selected: planned?.key === key ? planned.selected : 0 };
+    const key = `${house.key}|${empty.base}`;
+    const put = furnishing?.known(house.key) ?? [];
+    const { volume } = loaded;
+    const plan = furnishedPlan(empty, put, volume.width);
+    planned = { bare: empty, plan, key, rooms: measureRooms(plan, volume, isPlainBlock, empty.level), selected: planned?.key === key ? planned.selected : 0 };
+    inside.refit(plan, new Set(put.flatMap(({ at, piece }) => piece.blocks.map(({ x, y, z }) => idxXyz(at.x + x, at.y + y, at.z + z, volume.width, volume.length)))));
   }
   showRooms();
+  furnishing?.refresh();
 }
 
 /** The Rooms tab, and while it is open the rooms on the plan. */
@@ -778,13 +800,14 @@ function showRooms(): void {
       };
     }),
   });
-  inside.showRooms(listView === "rooms" ? rooms.map(({ cells }, i) => ({ cells, name: names[i] })) : null, selected);
+  inside.showRooms(listView === "rooms" || listView === "furnish" ? rooms.map(({ cells }, i) => ({ cells, name: names[i] })) : null, selected);
 }
 
 function pickRoom(room: number): void {
   if (!planned?.rooms[room]) return;
   planned.selected = room;
   showRooms();
+  furnishing?.refresh();
 }
 
 function giveRoomName(room: number, name: string): void {
@@ -795,9 +818,9 @@ function giveRoomName(room: number, name: string): void {
   showRooms();
 }
 
-/** The room under the pointer while the Rooms tab is open, or null. */
+/** The room under the pointer while the Rooms or Furnish tab is open, or null. */
 function roomUnder(): number | null {
-  if (!planned || !loaded || listView !== "rooms") return null;
+  if (!planned || !loaded || (listView !== "rooms" && listView !== "furnish")) return null;
   const place = inside.placeAt(raycaster);
   const room = place === null ? -1 : roomOwners(planned.rooms, planned.plan.room.length)[place];
   return room < 0 ? null : room;
@@ -908,7 +931,7 @@ function blockInfoHtml(cells: number[]): string {
   const held = contentsLines(contents?.get(cell), itemName).map((line) => line.replace(/^Holds /, ""));
   const notes = one ? (hud?.selected()?.blockNotes ?? []).filter((n) => n.x === x && n.y === y && n.z === z).map((n) => n.note) : [];
   // Only a block on offer can be placed again when saving. Its settings are told until the selected block is edited.
-  const choices = one && !stepShows() && swapBlocks.complete && swapBlocks.familyOf.has(baseName(state)) ? changeable(state) : [];
+  const choices = one && !isPutIn({ x, y, z }) && !stepShows() && swapBlocks.complete && swapBlocks.familyOf.has(baseName(state)) ? changeable(state) : [];
   const { props } = parseState(state);
   const controls = heldBlock && edit ? choices : [];
   const changed = controls.length > 0 && editChanges();
@@ -1012,6 +1035,7 @@ function onListView(view: ListView): void {
   const stamp = hud?.selected();
   if (other && floorHere && stamp && stamp.id === viewingId) showLists(stamp);
   if (other && planned) showRooms();
+  if (other) furnishing?.open(view === "furnish");
   showSettingsOutline();
   paintBlockPicture();
 }
@@ -1097,7 +1121,13 @@ function floorUnder(event: PointerEvent): number | null {
 function onPointerMove(event: PointerEvent): void {
   const floor = floorUnder(event);
   inside.point(floor);
-  inside.measure(inside.active() ? raycaster : null);
+  const onPiece = furnishing?.isOpen() && furnishing.point(inside.placeAt(raycaster));
+  inside.measure(inside.active() && !onPiece ? raycaster : null);
+  if (onPiece) {
+    inside.pointRoom(null);
+    ctx.renderer.domElement.style.cursor = furnishing!.inHand() ? "grabbing" : "grab";
+    return clearHover();
+  }
   const room = inside.active() ? roomUnder() : null;
   inside.pointRoom(room);
   ctx.renderer.domElement.style.cursor = floor === null && (room === null || room === planned?.selected) ? "" : "pointer";
@@ -1111,22 +1141,88 @@ function onPointerMove(event: PointerEvent): void {
 function onViewClick(event: PointerEvent, button: "main" | "second"): void {
   const floor = button === "main" ? floorUnder(event) : null;
   if (floor !== null) return floorPicker.goTo(floor);
+  if (furnishing?.isOpen()) {
+    const place = inside.placeAt(raycaster);
+    if (furnishing.inHand()) {
+      if (button === "second") furnishing.escape();
+      else {
+        furnishing.point(place);
+        furnishing.drop();
+      }
+      return;
+    }
+    if (button === "main" && furnishing.choose(place)) return;
+  }
   const room = button === "main" && inside.active() ? roomUnder() : null;
   if (room !== null && room !== planned?.selected) return pickRoom(room);
   const hit = blockAt(event);
+  // Furniture put in is moved in the Furnish tab, not block by block.
+  const put = hit !== null && isPutIn(hit);
   const next = button === "main" ? hit : null;
   if (!next && !heldBlock) return;
   if (editChanges()) return askToFinish();
   // Editing goes on with the next block that has something to set.
-  const editing = edit !== null && !stepShows() && next && hit && changeable(hit.state).length > 0;
+  const editing = edit !== null && !stepShows() && !put && next && hit && changeable(hit.state).length > 0;
   holdBlock(next);
   if (editing) edit ??= { set: {}, all: false };
   if (hit) showBlock(hit);
   else clearHover();
-  if (next && listView === "design" && loaded) {
+  if (next && !put && listView === "design" && loaded) {
     const { original } = loaded;
     hud?.designBlock(itemIdFromState(original.palette[original.blocks[idxXyz(next.x, next.y, next.z, original.width, original.length)]]));
   }
+}
+
+/** Whether a block is of furniture put in. */
+function isPutIn({ x, y, z }: { x: number; y: number; z: number }): boolean {
+  if (!loaded || !bare || bare === loaded.volume) return false;
+  const cell = idxXyz(x, y, z, bare.width, bare.length);
+  return bare.palette[bare.blocks[cell]] !== loaded.volume.palette[loaded.volume.blocks[cell]];
+}
+
+/** Drag furniture: off its tile onto the plan, or from one place on it to another. */
+function mountDragging(put: Furnishing): (id: string) => void {
+  const canvas = ctx.renderer.domElement;
+  let press: { x: number; y: number; place: number } | null = null;
+  let dragging = false;
+  const release = () => {
+    press = null;
+    ctx.controls.enabled = true;
+  };
+  // Before the camera's own controls hear of it.
+  window.addEventListener("pointerdown", (event) => {
+    if (event.target !== canvas || event.button !== 0 || !event.isPrimary || !put.isOpen() || put.inHand()) return;
+    aim(event);
+    const place = inside.placeAt(raycaster);
+    if (place === null || !put.isPieceAt(place)) return;
+    press = { x: event.clientX, y: event.clientY, place };
+    ctx.controls.enabled = false;
+  }, true);
+  window.addEventListener("pointermove", (event) => {
+    if (!press || Math.hypot(event.clientX - press.x, event.clientY - press.y) < 6) return;
+    dragging = true;
+    void put.lift(press.place);
+    press = null;
+  }, true);
+  window.addEventListener("pointerup", (event) => {
+    release();
+    if (!dragging) return;
+    dragging = false;
+    if (event.target === canvas) {
+      aim(event);
+      put.point(inside.placeAt(raycaster));
+    }
+    if (event.target !== canvas || !put.drop()) put.escape();
+  });
+  window.addEventListener("pointercancel", () => {
+    release();
+    if (dragging) put.escape();
+    dragging = false;
+  });
+  return (id) => {
+    dragging = true;
+    void put.take(id);
+  };
 }
 
 /** Another block was clicked with changes neither kept nor discarded: point at the two buttons instead of losing them. */
@@ -1175,7 +1271,7 @@ async function viewStamp(stamp: Stamp): Promise<void> {
     clearHover();
     loaded = next;
     clearSteps();
-    ({ sources, swaps, textures, parts, built } = drawn!);
+    ({ sources, swaps, textures, parts, built, bare } = drawn!);
     floorHere = null;
     planned = null;
     hiddenPalette = hiddenStates(next.volume.palette, blockFilter);
@@ -1238,7 +1334,7 @@ function mountShortcutsAndExtras(): void {
     { group: "Camera", keys: ["S"], match: ["s"], label: "Look from lower", run: () => camera.act("down") },
     { group: "Camera", keys: ["E", "+"], match: ["e", "+", "="], label: "Move closer", run: () => camera.act("in") },
     { group: "Camera", keys: ["Q", "−"], match: ["q", "-", "_"], label: "Move farther", run: () => camera.act("out") },
-    { group: "Camera", keys: ["R", "Home"], match: ["r", "Home"], label: "Reset the view", run: () => camera.act("recenter") },
+    { group: "Camera", keys: ["R", "Home"], match: ["Home"], label: "Reset the view", run: () => camera.act("recenter") },
     { group: "Camera", keys: ["G"], match: ["g"], label: "Rulers around the build", run: () => camera.toggleRulers() },
     { group: "Camera", keys: ["N"], match: ["n"], label: "Redstone numbers (dust power, repeater delay)", run: () => camera.toggleNumbers() },
     { group: "Inside", keys: ["U"], match: ["u"], label: "Look inside a house, or see it whole again", run: () => floorPicker.toggle() },
@@ -1250,12 +1346,14 @@ function mountShortcutsAndExtras(): void {
     { group: "Stamps", keys: ["[", "Alt ←"], match: ["["], label: "Back to the stamp you had open before", run: () => hud?.step(-1) },
     { group: "Stamps", keys: ["]", "Alt →"], match: ["]"], label: "Forward again", run: () => hud?.step(1) },
     { group: "Stamps", keys: ["H"], match: ["h"], label: "Start page: what you had open, favorites, and something new", run: () => hud?.start() },
-    { group: "Stamps", keys: ["Backspace"], match: ["Backspace"], label: "Back to all categories", run: () => hud?.back() },
+    { group: "Stamps", keys: ["Backspace"], match: ["Backspace"], label: "Back to all categories", run: () => furnishing?.remove() || hud?.back() },
     { group: "Stamps", keys: ["B"], match: ["b"], label: "Show stamps as pictures or a list", run: () => hud?.toggleLayout() },
     { group: "Stamps", keys: ["F"], match: ["f"], label: "Put the open stamp in Favorites, or take it out", run: () => hud?.toggleStar() },
     { group: "Stamps", keys: ["C"], match: ["c"], label: "Choose what the open stamp is in: Favorites and your collections", run: () => hud?.toggleCollections() },
     { group: "Stamps", keys: ["F2"], match: ["F2"], label: "Rename the open stamp, or click its name", run: () => hud?.renameOpen() },
     { group: "Stamps", keys: ["O"], match: ["o"], label: "Browse full screen, a page at a time", run: () => hud?.openBook() },
+    { group: "Furnish", keys: ["R"], match: ["r"], label: "Turn the piece of furniture in hand, or the one chosen", run: () => furnishing?.turn() || camera.act("recenter") },
+    { group: "Furnish", keys: ["Delete"], match: ["Delete"], label: "Take the chosen piece out", run: () => furnishing?.remove() },
     { group: "Blocks", keys: ["Click"], match: [], label: "Select a block in the view, so pointing at others changes nothing; zooming in centers it", run: () => {} },
     { group: "Blocks", keys: ["Right-click"], match: [], label: "Let go of it (or click empty space)", run: () => {} },
     { group: "Steps", keys: [","], match: [","], label: "Step before, in a build made in steps", run: () => moveStep(-1) },
@@ -1274,7 +1372,7 @@ function mountShortcutsAndExtras(): void {
     { group: "Look", keys: ["T"], match: ["t"], label: "Switch light / dark mode", run: toggleTheme },
     { group: "Look", keys: ["?"], match: ["?"], label: "Show these shortcuts", run: () => help.toggle() },
     { group: "Look", keys: ["I"], match: ["i"], label: "About & credits", run: () => about.toggle() },
-    { group: "Look", keys: ["Esc"], match: ["Escape"], label: "Close this panel, leave the search box, discard an edit, or let go of the selected block", run: () => closeOpenDialog() || letGo() },
+    { group: "Look", keys: ["Esc"], match: ["Escape"], label: "Close this panel, leave the search box, discard an edit, or let go of the selected block", run: () => closeOpenDialog() || furnishing?.escape() || letGo() },
   ];
   const help = mountHotkeyHelp(bindings);
   const about = mountAbout();
@@ -1320,6 +1418,34 @@ async function main(): Promise<void> {
     return;
   }
   const catalog = hydrateCatalog(await catalogRes.json());
+  const tip = document.createElement("div");
+  tip.id = "furnish-tip";
+  tip.innerHTML = `<span role="status"></span><button type="button" data-do="turn" title="Turn it (R)">Turn</button><button type="button" data-do="move" title="Take it in hand, or drag it on the plan">Move</button><button type="button" data-do="remove" title="Take it out (Delete)">Remove</button>`;
+  tip.hidden = true;
+  world.after(tip);
+  furnishing = createFurnishing({
+    stamps: catalog.stamps,
+    scene: () => (planned && bare && house && loaded ? { key: house.key, plan: planned.bare, bare, rooms: planned.rooms, selected: planned.selected, names: roomNames(planned.rooms, givenNames[house.key] ?? [], planned.bare.base, loaded.volume.width) } : null),
+    assets: () => assetsReady?.assets ?? null,
+    isPlain: isPlainBlock,
+    show: (marks, ghost) => inside.showPieces(marks, ghost),
+    panel: (info) => hud?.setFurnish(info),
+    tip: (text, chosen) => {
+      tip.querySelector("span")!.textContent = text;
+      tip.hidden = !text;
+      tip.querySelectorAll("button").forEach((button) => (button.hidden = !chosen));
+    },
+    pickRoom,
+    redraw: applySwaps,
+  });
+  const put = furnishing;
+  tip.addEventListener("click", (event) => {
+    const what = (event.target as HTMLElement).dataset.do;
+    if (what === "turn") put.turn();
+    else if (what === "remove") put.remove();
+    else if (what === "move") void put.liftChosen();
+  });
+  const dragTile = mountDragging(put);
   hud = mountStampHud(
     hudRoot,
     catalog,
@@ -1329,10 +1455,11 @@ async function main(): Promise<void> {
     onRowHover,
     onListView,
     { filter: blockFilter, onChange: onBlocksChanged },
-    { pick: pickSwap, held: holdSwap, texture: setTexture, cells: savedCells, scope: setFloorOnly },
+    { pick: pickSwap, held: holdSwap, texture: setTexture, cells: savedCells, furniture: () => (house ? put.toSave(house.key) : []), scope: setFloorOnly },
     { onSave: saveShown, onUndo: undoChanges },
     listPictures.html,
     { pick: pickRoom, point: (room) => inside.pointRoom(room), name: giveRoomName },
+    { room: pickRoom, kind: put.ask, take: (id) => void put.take(id), drag: dragTile, choose: put.chooseNumber, putBack: put.putBack },
   );
   hud.mountBackForward(cameraRoot);
   const startButton = document.createElement("button");
@@ -1373,6 +1500,7 @@ async function main(): Promise<void> {
     if (event.target !== ctx.renderer.domElement) {
       inside.measure(null);
       if (!(event.target as HTMLElement).closest?.("#hud-rooms")) inside.pointRoom(null);
+      if (furnishing?.isOpen()) furnishing.point(null);
       clearHover();
     }
   });

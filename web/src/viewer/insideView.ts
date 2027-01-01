@@ -7,6 +7,7 @@ import * as THREE from "three";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
+import type { Ghost, PieceMark } from "../furnishing";
 import { spreadLight, type LightGrid } from "../schem/light";
 import { buildSchematicMesh, idxXyz, type McAssets, type MeshArrays, type VoxelHidden } from "../schem/meshBuild";
 import { gameLit, LAND, POP, POUR } from "./daylight";
@@ -47,6 +48,8 @@ export type InsideView = {
   active: () => boolean;
   /** Look at a floor, or with null at the whole house again. Call `draw` after. */
   set: (plan: FloorPlan | null, flat: boolean, upper?: UpperFloor[]) => void;
+  /** The floor on show with other furniture: `keep` are blocks to show on a plan whatever they are. */
+  refit: (plan: FloorPlan, keep: Set<number>) => void;
   /** Draw the build with the floor set; `hidden` are blocks out of sight for other reasons. `landed` is called once all is in place, if that takes time. */
   draw: (loaded: LoadedSchematic, assets: McAssets, hidden: VoxelHidden, landed: () => void) => void;
   /** Show the outline of an upper floor, or with null of none. */
@@ -57,6 +60,8 @@ export type InsideView = {
   showRooms: (rooms: RoomMark[] | null, selected: number) => void;
   /** Point out one of the rooms marked, or none. */
   pointRoom: (room: number | null) => void;
+  /** Mark furniture on a plan, and show a piece before it is put down. */
+  showPieces: (marks: PieceMark[], ghost: Ghost | null) => void;
   /** The place on a plan under the pointer, by z * width + x, or null. */
   placeAt: (ray: THREE.Raycaster) => number | null;
   /** The upper floor whose name is under the pointer, or null. */
@@ -77,6 +82,8 @@ const ROOM_FILL = 0.28;
 const ROOM_POINTED = 0.5;
 /** From the edge of the chosen room to the middle of its name, in blocks. */
 const NAME_AWAY = 1.7;
+/** Of furniture on a plan, by how it is marked. */
+const PIECE_COLORS: Record<PieceMark["kind"], number> = { fits: 0x6fe08a, careful: 0xffb84d, problem: 0xff5f57, chosen: 0xffffff, pointed: 0xf2d489 };
 
 /** Line ends round the marked columns, at one height. */
 function outlineOf(marks: Uint8Array, width: number, length: number, y: number): number[] {
@@ -137,6 +144,13 @@ export function createInsideView(scene: THREE.Scene, renderer: THREE.WebGLRender
   let measured: { space: Space; group: THREE.Group } | null = null;
   /** The open floor or the rooms marked on a plan, and the plan they are of. */
   let marks: { group: THREE.Group; of: FloorPlan } | null = null;
+  /** Blocks of furniture put in, which a plan always shows. */
+  let keep = new Set<number>();
+  /** Outlives a drawing, so a piece in hand does not blink. */
+  const pieces = new THREE.Group();
+  scene.add(pieces);
+  let ghostMesh: { of: MeshArrays; mesh: THREE.Mesh } | null = null;
+  let like: THREE.MeshBasicMaterial[] = [];
   let rooms: RoomMark[] | null = null;
   let chosen = 0;
   let owners: Int16Array = new Int16Array(0);
@@ -160,13 +174,14 @@ export function createInsideView(scene: THREE.Scene, renderer: THREE.WebGLRender
   const spaceLines = SPACE_COLORS.map((color) => line(color, 2, 0.9));
   const measureLines = line(0xffffff, 3, 1);
   const roomLines = line(0xf2d489, 4, 1);
-  for (const each of [...spaceLines, measureLines, roomLines]) each.depthTest = false;
+  const pieceLines = Object.fromEntries(Object.entries(PIECE_COLORS).map(([kind, color]) => [kind, line(color, 4, 1)])) as Record<PieceMark["kind"], LineMaterial>;
+  for (const each of [...spaceLines, measureLines, roomLines, ...Object.values(pieceLines)]) each.depthTest = false;
 
   function line(color: number, linewidth: number, opacity: number): LineMaterial {
     return new LineMaterial({ color, linewidth, transparent: true, opacity, depthWrite: false, toneMapped: false });
   }
   const syncResolution = () => {
-    for (const each of [frameLines.window, frameLines.door, upperLines, planLines, measureLines, roomLines, ...spaceLines]) each.resolution.set(renderer.domElement.clientWidth, renderer.domElement.clientHeight);
+    for (const each of [frameLines.window, frameLines.door, upperLines, planLines, measureLines, roomLines, ...spaceLines, ...Object.values(pieceLines)]) each.resolution.set(renderer.domElement.clientWidth, renderer.domElement.clientHeight);
   };
   window.addEventListener("resize", syncResolution);
 
@@ -185,6 +200,7 @@ export function createInsideView(scene: THREE.Scene, renderer: THREE.WebGLRender
     for (let y = 0; y < height; y++) for (let z = 0; z < length; z++) for (let x = 0; x < width; x++) {
       const column = z * width + x;
       const at = idxXyz(x, y, z, width, length);
+      if (flat && keep.has(at) && y < top) continue;
       if (y >= top || (eaves[column] && y >= eaves[column]) || (room[column] && y >= ceiling[column])) out[at] = LIFTED;
       else if (!room[column] && y > stump[column]) out[at] = hides[column] | PLAN_ONLY;
       else if (room[column] && level[column] && y >= base && clutter[blocks[at]] && !palette[blocks[at - width * length]].endsWith("air")) out[at] = LIFTED;
@@ -344,7 +360,7 @@ export function createInsideView(scene: THREE.Scene, renderer: THREE.WebGLRender
     // Walls that can sink let light through, or what is left of them would be as dark as the inside of a wall.
     const grid = spreadLight(width, height, length, blocks, palette, assets, (x, y, z) => next[at(x, y, z)] !== SHOWN || hidden(x, y, z));
     const build = (skip: VoxelHidden, light: LightGrid, apart = false) => buildSchematicMesh(width, height, length, blocks, palette, assets, skip, stands, light, apart);
-    const like = display.material as THREE.MeshBasicMaterial[];
+    like = display.material as THREE.MeshBasicMaterial[];
 
     const wasMoving = moving !== null;
     dropMoving();
@@ -608,6 +624,57 @@ export function createInsideView(scene: THREE.Scene, renderer: THREE.WebGLRender
     if (changed) redraw();
   }
 
+  function showPieces(all: PieceMark[], ghost: Ghost | null): void {
+    if (!all.length && !ghost && !pieces.children.length) return;
+    for (const child of [...pieces.children]) {
+      pieces.remove(child);
+      if (child !== ghostMesh?.mesh) (child as THREE.Mesh).geometry.dispose();
+    }
+    const { width, length } = size;
+    if (plan && flat) for (const { columns, kind } of all) {
+      const own = new Uint8Array(width * length);
+      const y = plan.base + 1.07 - origin.y;
+      const corners = columns.flatMap((cell) => {
+        own[cell] = 1;
+        const [x, z] = [(cell % width) - origin.x, Math.floor(cell / width) - origin.z];
+        return [x, y, z, x, y, z + 1, x + 1, y, z + 1, x, y, z, x + 1, y, z + 1, x + 1, y, z];
+      });
+      if (!corners.length) continue;
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute("position", new THREE.BufferAttribute(new Float32Array(corners), 3));
+      const fill = new THREE.Mesh(geometry, flatFill(PIECE_COLORS[kind], ghost ? 0.35 : 0.18));
+      fill.renderOrder = 13;
+      const edges = outlineOf(own, width, length, plan.base + 1.07).map((n, at) => n - [origin.x, origin.y, origin.z][at % 3]);
+      const lines = new LineSegments2(new LineSegmentsGeometry().setPositions(edges), pieceLines[kind]);
+      lines.frustumCulled = false;
+      lines.renderOrder = 15;
+      pieces.add(fill, lines);
+    }
+    if (plan && flat && ghost && like.length) {
+      if (ghostMesh?.of !== ghost.mesh) {
+        dropGhost();
+        const none = { ...ghost.mesh, center: [0, 0, 0], min: [0, 0, 0] } as MeshArrays;
+        // Above all that is marked on the plan, which is drawn without depth.
+        const materials = like.map((each) => gameLit(new THREE.MeshBasicMaterial({ map: each.map, vertexColors: true, transparent: true, opacity: 0.92, depthWrite: true, alphaTest: each.alphaTest, side: each.side })));
+        ghostMesh = { of: ghost.mesh, mesh: new THREE.Mesh(geometryFromArrays(ghost.mesh, none), materials) };
+        ghostMesh.mesh.frustumCulled = false;
+        ghostMesh.mesh.renderOrder = 14;
+      }
+      ghostMesh!.mesh.position.set(ghost.x - origin.x, ghost.y - origin.y, ghost.z - origin.z);
+      pieces.add(ghostMesh!.mesh);
+    }
+    syncResolution();
+    redraw();
+  }
+
+  function dropGhost(): void {
+    if (!ghostMesh) return;
+    pieces.remove(ghostMesh.mesh);
+    ghostMesh.mesh.geometry.dispose();
+    for (const each of ghostMesh.mesh.material as THREE.Material[]) each.dispose();
+    ghostMesh = null;
+  }
+
   function placeAt(ray: THREE.Raycaster): number | null {
     const spot = plan && flat && !moving ? ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), origin.y - plan.base), new THREE.Vector3()) : null;
     if (!spot) return null;
@@ -722,6 +789,7 @@ export function createInsideView(scene: THREE.Scene, renderer: THREE.WebGLRender
     measure,
     showRooms,
     pointRoom,
+    showPieces,
     placeAt,
     floorAt(ray) {
       const hit = moving ? undefined : ray.intersectObjects(names, false)[0];
@@ -731,6 +799,10 @@ export function createInsideView(scene: THREE.Scene, renderer: THREE.WebGLRender
       upper = above;
       plan = next;
       flat = onPlan && next !== null;
+    },
+    refit(next, kept) {
+      plan = next;
+      keep = kept;
     },
     draw,
     still() {
@@ -746,6 +818,9 @@ export function createInsideView(scene: THREE.Scene, renderer: THREE.WebGLRender
       flat = false;
       fate = null;
       quiet = false;
+      keep = new Set();
+      showPieces([], null);
+      dropGhost();
       dropMoving();
       dropParts();
     },
