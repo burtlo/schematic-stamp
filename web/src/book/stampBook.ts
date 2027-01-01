@@ -56,7 +56,8 @@ import { mountStartPage } from "./startPage";
 import { mountBackdropPicker, type BackdropPicker } from "./backdropPicker";
 import { bindPull } from "../viewer/drawerMotion";
 import { backdropAttrs, EVERYWHERE, mountBackdrops, placeBackdrop, placeBackdropAttrs, readBackdrops, repaintBackdrops, setBackdrop, stampBackdrop, tagPlace, writeBackdrops, type Backdrops } from "./backdrops";
-import { cardName, cardTile, indexShapes, onePerShape, shapeIndex } from "./shapes";
+import { rowTagsHtml } from "./rowTags";
+import { cardName, cardTile, countHtml, indexShapes, onePerShape, shapeIndex } from "./shapes";
 import { isDialogOpen } from "../viewer/overlays";
 import type { Texture } from "../viewer/texture";
 import { readSteps, type BuildStep, type StepItem } from "../viewer/buildSteps";
@@ -511,7 +512,7 @@ const STORE = "schematic-stamp-book";
 export const LIBRARY_COLUMNS = 4;
 
 /** The sizes on the slider under the stamps, smallest first. Categories stop at four across, where their names still fit; `sharp` ones outgrow the 128px thumbnail. */
-export const LIBRARY_SIZES: Record<LibraryLayout, { columns: number; categoryColumns: number; picture: number; lines: number; sharp?: boolean }[]> = {
+export const LIBRARY_SIZES: Record<LibraryLayout, { columns: number; categoryColumns: number; picture: number; lines: number; tagRows?: number; sharp?: boolean }[]> = {
   grid: [
     { columns: 8, categoryColumns: 4, picture: 0, lines: 0 },
     { columns: 6, categoryColumns: 4, picture: 0, lines: 0 },
@@ -520,11 +521,11 @@ export const LIBRARY_SIZES: Record<LibraryLayout, { columns: number; categoryCol
     { columns: 2, categoryColumns: 1, picture: 0, lines: 0, sharp: true },
   ],
   list: [
-    { columns: 1, categoryColumns: 1, picture: 28, lines: 1 },
-    { columns: 1, categoryColumns: 1, picture: 40, lines: 1 },
-    { columns: 1, categoryColumns: 1, picture: 52, lines: 2 },
-    { columns: 1, categoryColumns: 1, picture: 80, lines: 4, sharp: true },
-    { columns: 1, categoryColumns: 1, picture: 120, lines: 6, sharp: true },
+    { columns: 1, categoryColumns: 1, picture: 28, lines: 0 },
+    { columns: 1, categoryColumns: 1, picture: 40, lines: 0 },
+    { columns: 1, categoryColumns: 1, picture: 52, lines: 1 },
+    { columns: 1, categoryColumns: 1, picture: 80, lines: 1, tagRows: 2, sharp: true },
+    { columns: 1, categoryColumns: 1, picture: 120, lines: 2, tagRows: 3, sharp: true },
   ],
 };
 const USUAL_SIZE = 2;
@@ -634,15 +635,6 @@ export function sortStamps(stamps: Stamp[], sort: LibrarySort): Stamp[] {
       return a.index - b.index;
     })
     .map((entry) => entry.stamp);
-}
-
-/** Second line of a list row: the stamp's summary, else its size, block count and main materials. */
-export function rowDetail(stamp: Stamp): string {
-  const size = stamp.fit ? stamp.fit.join("×") : stamp.size;
-  const facts = [size, stamp.blocks ? `${stamp.blocks} blocks` : ""].filter(Boolean).join(" · ");
-  if (stamp.summary) return stamp.steps ? `${stamp.steps} steps · ${stamp.summary}` : stamp.summary;
-  const main = stamp.main?.length ? stamp.main.join(", ") : "";
-  return [facts, main].filter(Boolean).join(" · ");
 }
 
 /** Next index in the library grid (or a one-column list), or null if the key does not move. */
@@ -1001,17 +993,22 @@ export function mountStampHud(
       }
       if (state.layout === "list") {
         const palettes = many ? shapes.palettesOf(stamp).length : 1;
-        const detail = `${palettes > 1 ? `${palettes} palettes · ` : ""}${rowDetail(stamp)}`;
         const tail = where ? `<span class="hud-row-cat">${esc(label(stamp.category))}</span>` : "";
-        html += `<button type="button" class="hud-thumb hud-row${selected}" data-id="${esc(stamp.id)}"${backdropAttrs(stamp)} title="${esc(cardName(stamp, palettes) + where)}"><img class="${outlineOf(stamp)}" ${imgSrc(src)} alt="" decoding="async"><span class="hud-row-text"><span class="hud-row-name">${esc(cardName(stamp, palettes))}${tail}</span><span class="hud-row-detail">${esc(detail)}</span></span></button>`;
+        html += `<button type="button" class="hud-thumb hud-row${selected}" data-id="${esc(stamp.id)}"${backdropAttrs(stamp)} title="${esc(cardName(stamp, palettes) + where)}"><img class="${outlineOf(stamp)}" ${imgSrc(src)} alt="" decoding="async"><span class="hud-row-text"><span class="hud-row-name">${esc(cardName(stamp, palettes))}${tail}</span>${rowFactsHtml(stamp, palettes)}</span></button>`;
         continue;
       }
       const palettes = many ? shapes.palettesOf(stamp).length : 1;
       const card = cardTile(stamp, palettes);
       const also = palettes > 1 ? `, ${palettes} palettes` : "";
-      html += `<button type="button" class="hud-thumb ${card.cls}${selected}" style="${card.style}" data-id="${esc(stamp.id)}"${backdropAttrs(stamp)} title="${esc(cardName(stamp, palettes) + also + where)}" aria-label="${esc(cardName(stamp, palettes) + also)}"><span class="card"><img ${imgSrc(src)} alt="" decoding="async"></span></button>`;
+      html += `<button type="button" class="hud-thumb ${card.cls}${selected}" style="${card.style}" data-id="${esc(stamp.id)}"${backdropAttrs(stamp)} title="${esc(cardName(stamp, palettes) + also + where)}" aria-label="${esc(cardName(stamp, palettes) + also)}"><span class="card"><img ${imgSrc(src)} alt="" decoding="async">${countHtml(palettes)}</span></button>`;
     }
     return html;
+  }
+
+  /** What a row says under the name: what it is, in the larger rows, then its pills. */
+  function rowFactsHtml(stamp: Stamp, palettes: number): string {
+    const text = stamp.summary || (stamp.main ?? []).join(", ");
+    return (sizeNow().lines && text ? `<span class="hud-row-detail">${esc(text)}</span>` : "") + rowTagsHtml(stamp, palettes);
   }
 
   const libraryColumns = () => sizeNow().columns;
@@ -1041,13 +1038,14 @@ export function mountStampHud(
   }
 
   function applyLayout(): void {
-    const { columns, categoryColumns, picture, lines } = sizeNow();
+    const { columns, categoryColumns, picture, lines, tagRows = 1 } = sizeNow();
     const panel = root.querySelector(".hud-library") as HTMLElement;
     panel.style.setProperty("--lib-columns", String(columns));
     panel.style.setProperty("--cat-columns", String(categoryColumns));
     panel.style.setProperty("--cat-font", categoryColumns > 3 ? "0.6rem" : "0.72rem");
     panel.style.setProperty("--row-pic", `${picture}px`);
     panel.style.setProperty("--row-lines", String(lines));
+    panel.style.setProperty("--tag-rows", String(tagRows));
     const size = state.sizes[state.layout];
     (root.querySelector("#hud-size") as HTMLInputElement).value = String(size);
     for (const btn of root.querySelectorAll<HTMLButtonElement>("[data-size-step]")) {
@@ -1055,6 +1053,7 @@ export function mountStampHud(
     }
     const grid = root.querySelector("#hud-library-grid") as HTMLElement;
     grid.classList.toggle("as-list", state.layout === "list");
+    grid.dataset.size = String(size);
     (root.querySelector("#hud-categories") as HTMLElement).classList.toggle("as-grid", state.layout === "grid");
     for (const btn of root.querySelectorAll<HTMLButtonElement>(".hud-layout [data-layout]")) {
       btn.setAttribute("aria-pressed", String(btn.dataset.layout === state.layout));
@@ -1678,7 +1677,7 @@ export function mountStampHud(
     const pickBox = `<span class="pick-box" aria-hidden="true"></span>`;
     if (state.layout === "list") {
       const name = `<span class="hud-row-name">${esc(stamp.name)}</span>`;
-      const front = `<span class="face front">${pic}<span class="hud-row-text">${name}<span class="hud-row-detail">${esc(rowDetail(stamp))}</span></span></span>`;
+      const front = `<span class="face front">${pic}<span class="hud-row-text">${name}${rowFactsHtml(stamp, 1)}</span></span>`;
       const back = `<span class="face back"><span class="share-pic">${pic}${pickBox}</span><span class="hud-row-text">${name}<span class="hud-row-detail">${badge(lic.short)}</span></span></span>`;
       return `<button type="button" class="hud-thumb hud-row share-row flip${on}" data-id="${esc(stamp.id)}"${backdropAttrs(stamp)} title="${tip}" aria-pressed="${!!on}">${front}${back}</button>`;
     }
@@ -2366,6 +2365,8 @@ export function mountStampHud(
       tile?.scrollIntoView({ block: "nearest" });
       pointOut(tile?.querySelector<HTMLElement>(".card") ?? tile, 300);
     },
+    layout: () => (state.layout === "list" ? "list" : "pictures"),
+    setLayout: (layout) => setLayout(layout === "list" ? "list" : "grid"),
     isStarred: (id) => state.favorites.includes(id),
     toggleStar: (id) => setKept("favorites", id, !state.favorites.includes(id)),
     collectionsOf: (id) => collectionsHolding(collections, id).map((item) => item.name),

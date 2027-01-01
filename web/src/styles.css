@@ -180,17 +180,19 @@ input, textarea, .stamp-about {
   border-color: var(--gold);
 }
 /* A picture as a card in its tile. A build in several palettes lies on another card in the same colour (cardTile in shapes.ts says where). */
-.cards { --card-edge: #c6cddb; --low-edge: #98a2b8; position: relative; isolation: isolate; container-type: inline-size; }
+.cards { --card-edge: #c6cddb; --low-edge: #98a2b8; --line-width: 1px; --round: 5px; position: relative; isolation: isolate; container-type: inline-size; }
 .cards > .card, .cards.stacked::before, .cards.stacked::after {
   position: absolute;
   box-sizing: border-box;
   width: var(--card);
   height: var(--card);
-  border: 1px solid var(--card-edge);
-  border-radius: 5px;
+  border: var(--line-width) solid var(--card-edge);
+  border-radius: var(--round);
   box-shadow: 0 0 0 0.5px rgba(20, 35, 80, 0.45), 0 1px 3px rgba(20, 35, 80, 0.45);
 }
-.cards > .card { left: var(--front-x); top: var(--front-y); overflow: hidden; background: var(--thumb-bg) center / cover no-repeat; }
+/* What is in its corners lies over the card's edge, so the card cannot cut it off; the picture keeps to the round corners by itself. */
+.cards > .card { left: var(--front-x); top: var(--front-y); background: var(--thumb-bg) center / cover no-repeat padding-box; }
+.cards > .card > img { clip-path: inset(0 round calc(var(--round) - var(--line-width))); }
 /* A soft gray, darker further down, so that the white line around each build and the gold of the open one stand out. */
 .cards.stacked::before, .cards.stacked::after { border-color: var(--low-edge); transition: left 0.3s ease-out, top 0.3s ease-out, transform 0.3s ease-out; }
 /* One card while its build is still on the way (viewer/flight.ts); then the others come out from under it. */
@@ -1307,6 +1309,7 @@ kbd {
 .list-tabs button:last-child { border-radius: 0 6px 6px 0; }
 .list-tabs button:hover { background: rgba(var(--fg-rgb), 0.12); }
 .list-tabs button.active {
+  z-index: 1; /* over the next tab, where their borders meet */
   background: rgba(var(--accent-rgb), 0.18);
   border-color: var(--gold);
   color: var(--gold);
@@ -2064,8 +2067,9 @@ kbd {
 .book-layout { display: inline-flex; }
 .book-layout button { display: inline-flex; align-items: center; gap: 0.35rem; border-radius: 0; }
 .book-layout button:first-child { border-radius: 7px 0 0 7px; }
-.book-layout button:last-child { border-radius: 0 7px 7px 0; border-left: 0; }
-.book-layout button[aria-pressed="true"] { background: rgba(var(--accent-rgb), 0.18); border-color: var(--gold); color: var(--gold); }
+.book-layout button:last-child { margin-left: -1px; border-radius: 0 7px 7px 0; }
+/* Over the other one, where their borders meet. */
+.book-layout button[aria-pressed="true"] { position: relative; background: rgba(var(--accent-rgb), 0.18); border-color: var(--gold); color: var(--gold); }
 .book-count { margin-right: auto; color: var(--muted); font-size: 0.75rem; font-variant-numeric: tabular-nums; }
 /* What to do with the stamps shown; without room for the words, the icons do. */
 .book-acts { container-type: inline-size; flex: 1 1 0; display: flex; align-items: center; justify-content: flex-end; gap: 0.4rem; min-width: 0; height: 2rem; }
@@ -2134,7 +2138,7 @@ kbd {
   transition: border-color 0.12s ease, transform 0.12s ease, box-shadow 0.12s ease;
 }
 .book-tile { flex-direction: column; overflow: hidden; }
-.book-tile .cards > .card, .book-tile .cards.stacked::before, .book-tile .cards.stacked::after { border-width: 2px; border-radius: 8px; }
+.book-tile .cards { --line-width: 2px; --round: 8px; }
 .book-tile:hover, .book-row:hover { border-color: rgba(var(--fg-rgb), 0.35); }
 .book-tile.focus, .book-row.focus {
   border-color: var(--gold);
@@ -2177,22 +2181,19 @@ kbd {
 .book-star { position: absolute; top: 6px; right: 6px; display: block; line-height: 0; color: var(--gold); }
 .book-star svg { fill: currentColor; }
 .card > .book-star { filter: drop-shadow(0 0 1px rgba(20, 30, 60, 0.9)) drop-shadow(0 1px 1.5px rgba(20, 30, 60, 0.55)); }
-/* The corner lies over the card's edge, so the card cannot cut off what is on it; the picture keeps to its round corners by itself. */
-.book-tile .cards > .card { overflow: visible; background-clip: padding-box; }
-.book-tile .card > img { clip-path: inset(0 round 6px); }
 /* How many palettes a build comes in: a rounded corner of the card's own edge, lifted a little, so it turns gold along with it. */
 .card-count {
   --ear: clamp(1.6rem, 17cqi, 2.1rem);
   position: absolute;
-  right: -2px;
-  bottom: -2px;
+  right: calc(-1 * var(--line-width));
+  bottom: calc(-1 * var(--line-width));
   display: grid;
   place-items: center;
   box-sizing: border-box;
   width: var(--ear);
   height: var(--ear);
   padding: calc(var(--ear) * 0.2) 0 0 calc(var(--ear) * 0.2);
-  border-radius: 100% 0 8px;
+  border-radius: 100% 0 var(--round);
   background: radial-gradient(circle at 100% 100%, transparent 62%, rgba(20, 35, 80, 0.13)) var(--card-edge);
   box-shadow: -1px -1px 3px rgba(20, 35, 80, 0.4);
   color: #3d4a66;
@@ -2202,7 +2203,11 @@ kbd {
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.02em;
 }
-.book-tile.focus .card-count { right: -4px; bottom: -4px; border-bottom-right-radius: 10px; color: rgb(var(--panel-rgb)); }
+/* On the small cards of the Stamps panel, and gone where it would hide the build. */
+.hud-thumb .card-count { --ear: clamp(1.15rem, 24cqi, 1.75rem); font-size: max(9.5px, var(--ear) * 0.39); letter-spacing: -0.04em; }
+@container (max-width: 48px) { .hud-thumb .card-count { display: none; } }
+/* As far out as the gold around an open card. */
+:is(.book-tile.focus, .hud-thumb.selected) .card-count { right: calc(-2px - var(--line-width)); bottom: calc(-2px - var(--line-width)); border-bottom-right-radius: calc(var(--round) + 2px); color: rgb(var(--panel-rgb)); }
 @container (max-width: 105px) { .card > .book-star { top: 3px; right: 3px; } .card > .book-star svg { width: 14px; height: 14px; } }
 .book-grid.as-list .book-row { height: var(--row); align-items: center; gap: 0.7rem; padding-right: 1.6rem; }
 .book-grid.as-list .book-pic { flex: 0 0 calc(var(--row) - 2px); height: calc(var(--row) - 2px); }
@@ -2222,6 +2227,13 @@ kbd {
 /* One row of them: what does not fit is left out whole. */
 .row-tags { display: flex; flex-wrap: wrap; gap: 0.3rem; height: 1.2rem; margin-top: 0.15rem; overflow: hidden; }
 .row-tags small { box-sizing: border-box; height: 1.2rem; padding: 0 0.45rem; border: 1px solid transparent; border-radius: 6px; background: rgba(var(--fg-rgb), 0.09); color: var(--muted); font-size: 11px; line-height: calc(1.2rem - 2px); white-space: nowrap; }
+/* Narrower in the Stamps panel, where three should fit beside the picture, and in more rows beside the larger ones. */
+.hud-row .row-tags { --tag: 1.1rem; margin-top: 0; gap: 0.2rem; height: auto; max-height: calc(var(--tag-rows, 1) * (var(--tag) + 0.2rem) - 0.2rem); }
+.hud-row .row-tags small { height: var(--tag); padding: 0 0.25rem; border-radius: 5px; font-size: 10.5px; line-height: calc(var(--tag) - 2px); }
+.hud-library-grid.as-list .hud-row { gap: 0.35rem; padding-right: 0.15rem; }
+.as-list[data-size="0"] .hud-row-text { gap: 0; }
+.as-list[data-size="0"] .hud-row-name { line-height: 14px; }
+.as-list[data-size="0"] .row-tags { --tag: 14px; }
 .row-tags .own { border-color: rgba(var(--fg-rgb), 0.16); background: none; }
 .book-empty { color: var(--muted); }
 .book-facing {
@@ -2711,6 +2723,7 @@ button.page-over:hover { background: rgba(12, 20, 38, 0.85); }
 .start-row { margin-bottom: 1.4rem; }
 .start-row h2 { display: flex; align-items: baseline; justify-content: space-between; margin: 0 0 0.55rem; font-size: 1rem; }
 .start-row h2 .link { font-size: 0.85rem; }
+:root[data-phone] .start-row h2 .link { margin-block: -0.4rem; padding-block: 0.4rem; }
 /* One line of cards: those that do not fit fall on a second line, which has no height. */
 .start-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); grid-template-rows: auto; grid-auto-rows: 0; column-gap: 0.8rem; overflow: hidden; margin: -4px; padding: 4px; }
 .start-card { display: flex; flex-direction: column; min-width: 0; padding: 0; border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; overflow: hidden; }
