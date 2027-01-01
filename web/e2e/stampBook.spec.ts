@@ -2804,6 +2804,18 @@ test("pictures or a list carry over between the Stamps panel and the gallery, an
   }
   await inGallery(true);
   await expect(page.locator(".book-row.focus .row-tags small").first()).toHaveText(`${palettes} palettes`);
+  // The one chosen has its border on all four sides, over the other's where they meet.
+  for (const as of ["pictures", "list"]) {
+    const button = page.locator(`[data-book-layout="${as}"]`);
+    await button.click();
+    const edges = await button.evaluate((el) => {
+      const style = getComputedStyle(el);
+      const box = el.getBoundingClientRect();
+      const top = [box.left + 0.5, box.right - 0.5].map((x) => document.elementFromPoint(x, box.top + box.height / 2)?.closest("button") === el);
+      return { colors: new Set([style.borderTopColor, style.borderRightColor, style.borderBottomColor, style.borderLeftColor]).size, widths: new Set([style.borderTopWidth, style.borderRightWidth, style.borderBottomWidth, style.borderLeftWidth]).size, top };
+    });
+    expect(edges, as).toEqual({ colors: 1, widths: 1, top: [true, true] });
+  }
   await page.locator('[data-book-layout="pictures"]').click();
   await page.locator(".book-close").click();
   await expect(page.locator(".book-view")).toHaveCount(0);
@@ -3712,6 +3724,8 @@ const unfit = (page: Page) =>
 for (const [device, width, height] of [["a very small phone", 320, 568], ["a phone", 390, 760], ["a phone on its side", 740, 360], ["a small tablet", 768, 1024]] as const) {
   test(`everything fits on ${device}`, async ({ browser, baseURL }) => {
     const context = await browser.newContext({ baseURL, viewport: { width, height }, hasTouch: true, isMobile: true });
+    // A window of its own, which the answers above do not reach. With a favorite, as the start page has more on it then.
+    await context.route("**/import/kept", (route) => route.fulfill({ json: { favorites: [andGate.id], collections: [] } }));
     const page = await context.newPage();
     const errors = watchErrors(page);
     const pane = (name: string) => page.locator(`[data-pane-tab="${name}"]`).click();
@@ -3720,7 +3734,7 @@ for (const [device, width, height] of [["a very small phone", 320, 568], ["a pho
     await expect(page.locator(".book-tile").first()).toBeVisible();
     await fits("every stamp");
     await pane("home");
-    await expect(page.locator("#start-page .start-card").first()).toBeVisible();
+    await expect(page.locator("#start-page [data-favorites]")).toBeVisible();
     await fits("start page");
     await pane("stamps");
     await page.locator("[data-to-categories]").click();

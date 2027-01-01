@@ -1309,6 +1309,7 @@ kbd {
 .list-tabs button:last-child { border-radius: 0 6px 6px 0; }
 .list-tabs button:hover { background: rgba(var(--fg-rgb), 0.12); }
 .list-tabs button.active {
+  z-index: 1; /* over the next tab, where their borders meet */
   background: rgba(var(--accent-rgb), 0.18);
   border-color: var(--gold);
   color: var(--gold);
@@ -2066,8 +2067,9 @@ kbd {
 .book-layout { display: inline-flex; }
 .book-layout button { display: inline-flex; align-items: center; gap: 0.35rem; border-radius: 0; }
 .book-layout button:first-child { border-radius: 7px 0 0 7px; }
-.book-layout button:last-child { border-radius: 0 7px 7px 0; border-left: 0; }
-.book-layout button[aria-pressed="true"] { background: rgba(var(--accent-rgb), 0.18); border-color: var(--gold); color: var(--gold); }
+.book-layout button:last-child { margin-left: -1px; border-radius: 0 7px 7px 0; }
+/* Over the other one, where their borders meet. */
+.book-layout button[aria-pressed="true"] { position: relative; background: rgba(var(--accent-rgb), 0.18); border-color: var(--gold); color: var(--gold); }
 .book-count { margin-right: auto; color: var(--muted); font-size: 0.75rem; font-variant-numeric: tabular-nums; }
 /* What to do with the stamps shown; without room for the words, the icons do. */
 .book-acts { container-type: inline-size; flex: 1 1 0; display: flex; align-items: center; justify-content: flex-end; gap: 0.4rem; min-width: 0; height: 2rem; }
@@ -2721,6 +2723,7 @@ button.page-over:hover { background: rgba(12, 20, 38, 0.85); }
 .start-row { margin-bottom: 1.4rem; }
 .start-row h2 { display: flex; align-items: baseline; justify-content: space-between; margin: 0 0 0.55rem; font-size: 1rem; }
 .start-row h2 .link { font-size: 0.85rem; }
+:root[data-phone] .start-row h2 .link { margin-block: -0.4rem; padding-block: 0.4rem; }
 /* One line of cards: those that do not fit fall on a second line, which has no height. */
 .start-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); grid-template-rows: auto; grid-auto-rows: 0; column-gap: 0.8rem; overflow: hidden; margin: -4px; padding: 4px; }
 .start-card { display: flex; flex-direction: column; min-width: 0; padding: 0; border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; overflow: hidden; }
