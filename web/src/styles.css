@@ -12,6 +12,7 @@
   --input-bg: rgba(var(--shadow-rgb), 0.35);
   --thumb-bg: #111;
   --icon-bg: #46536f;
+  --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23b4b8c4' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
 }
 :root[data-theme="bright"] {
   color-scheme: light;
@@ -26,6 +27,7 @@
   --input-bg: #fff;
   --thumb-bg: #e8eef8;
   --icon-bg: #8494b3;
+  --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%235d6685' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
 }
 :root {
   --panel: rgba(var(--panel-rgb), 0.92);
@@ -35,6 +37,8 @@
   --right-width: 360px;
 }
 * { box-sizing: border-box; }
+/* The browser puts its own arrow hard against the edge; this one is as far in as the text is on the left. */
+select:not(#_) { appearance: none; padding-right: var(--arrow-room, 1.75rem); background-image: var(--select-arrow); background-repeat: no-repeat; background-position: right 0.55rem center; background-size: 0.95rem; text-overflow: ellipsis; }
 html, body { height: 100%; }
 body {
   margin: 0;
@@ -935,6 +939,7 @@ h2.collapsible-head { display: flex; align-items: center; min-height: var(--hud-
 .hud-layout button:hover { color: var(--text); background: rgba(var(--fg-rgb), 0.08); }
 .hud-layout button[aria-pressed="true"] { color: var(--gold); border-color: var(--gold); background: rgba(var(--accent-rgb), 0.14); }
 .hud-sort {
+  --arrow-room: 0;
   flex: 0 1 0%;
   min-width: 0;
   width: 0;
@@ -967,6 +972,7 @@ h2.collapsible-head { display: flex; align-items: center; min-height: var(--hud-
 :root:not([data-names="on"]) .hud-layout button b { display: none; }
 :root:not([data-names="on"]) .has-sort .hud-sort { flex: 1 1 0%; }
 .has-sort .hud-sort {
+  --arrow-room: 1.75rem;
   flex-basis: 46%;
   margin-left: 0.4rem;
   padding: 0 0.4rem;
@@ -2089,10 +2095,38 @@ kbd {
 .book-head .book-home:disabled { opacity: 1; border-color: transparent; background: none; color: var(--gold); }
 .book-head .book-home:hover:not(:disabled) { border-color: var(--gold); color: var(--gold); }
 /* The name of the place, where the panel has it too. */
-:root:not([data-phone]) .book-head .book-place { margin-left: -4px; padding: 0.15rem 0.2rem 0.15rem 0; border-color: transparent; background: none; color: var(--gold); font-size: 1.05rem; font-weight: 700; cursor: pointer; field-sizing: content; }
-:root:not([data-phone]) .book-head .book-place:hover { border-color: rgba(var(--fg-rgb), 0.35); }
-.book-place option { background: rgb(var(--panel-rgb)); color: var(--text); font-size: 0.9rem; font-weight: 400; }
-.book-place { max-width: 20rem; }
+.book-head .book-place { display: inline-flex; align-items: center; gap: 0.3rem; min-width: 0; max-width: 20rem; min-height: 2rem; margin-left: -0.35rem; padding: 0.15rem 0.35rem; border-color: transparent; border-radius: 8px; background: none; color: var(--gold); font-size: 1.05rem; font-weight: 700; }
+.book-head .book-place:hover { border-color: var(--gold); background: rgba(var(--fg-rgb), 0.06); }
+.place-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.book-place svg, .place-menu .pop-head svg { position: static; flex: none; opacity: 0.8; }
+/* The categories with their pictures, and the tags, see placeMenu.ts. Its top is the button, name and all. */
+.place-menu { z-index: 300; border-color: var(--gold); font-size: 0.85rem; }
+.place-menu:not([hidden]) { display: flex; flex-direction: column; }
+.place-menu > * { flex: none; }
+.place-menu [hidden] { display: none; }
+.place-menu .pop-head { gap: 0.3rem; font-size: 1.05rem; font-weight: 700; cursor: pointer; }
+.place-menu .pop-head svg { transition: transform 0.18s ease; }
+.place-menu.open .pop-head svg { transform: rotate(180deg); }
+.place-find { box-sizing: border-box; min-width: 0; margin: 0.6rem 0.6rem 0.2rem; padding: 0.4rem 0.6rem; border: 1px solid var(--line); border-radius: 8px; background: var(--input-bg); color: var(--text); font: inherit; }
+.place-menu > .place-body { flex: 0 1 auto; min-height: 0; overflow-y: auto; padding: 0.35rem 0.6rem 0.7rem; }
+.place-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); gap: 0.15rem; }
+.place-list button { --row-pic: 52px; display: flex; align-items: center; gap: 0.6rem; min-width: 0; padding: 0.3rem; border: 1px solid transparent; border-radius: 9px; background: none; color: var(--text); font: inherit; font-weight: 600; line-height: 1.25; text-align: left; cursor: pointer; }
+.place-list button > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+.place-list button[data-backdrop] img, .place-list img { background: var(--backdrop, var(--thumb-bg)); }
+.place-list small { display: block; color: var(--muted); font-size: 0.75rem; font-weight: 400; }
+.place-list button:hover { background: rgba(var(--fg-rgb), 0.07); }
+.place-list [aria-current] { border-color: var(--gold); color: var(--gold); }
+.place-tags { margin-top: 0.6rem; padding-top: 0.55rem; border-top: 1px solid var(--line); }
+.place-list[hidden] + .place-tags { margin-top: 0; padding-top: 0.2rem; border-top: 0; }
+.place-tags h3 { margin: 0 0 0.4rem; color: var(--muted); font-size: 0.8rem; font-weight: 400; }
+.place-tags div { display: flex; flex-wrap: wrap; gap: 0.3rem; }
+.place-tags button { display: inline-flex; align-items: baseline; gap: 0.35rem; padding: 0.25rem 0.55rem; border: 1px solid var(--line); border-radius: 8px; background: rgba(var(--fg-rgb), 0.05); color: var(--text); font: inherit; font-size: 0.8rem; cursor: pointer; }
+.place-tags button:hover { border-color: rgba(var(--fg-rgb), 0.4); }
+.place-tags button[aria-pressed="true"] { border-color: var(--gold); color: var(--gold); }
+.place-tags small { color: var(--muted); font-size: 0.72rem; }
+.place-menu :is(.place-list, .place-tags) button:focus-visible { outline: 2px solid var(--gold); outline-offset: -2px; }
+.place-none { margin: 0; padding: 0.3rem 0.2rem; color: var(--muted); }
+:root[data-phone] .place-tags button { min-height: 2.25rem; align-items: center; }
 .book-search { flex: 1 1 12rem; min-width: 8rem; }
 .book-layout { display: inline-flex; }
 .book-layout button { display: inline-flex; align-items: center; gap: 0.35rem; border-radius: 0; }

@@ -13,6 +13,7 @@ import { pullDrawer, type Sides } from "../viewer/drawerMotion";
 import { mountBuildPage, type PageSource } from "./buildPage";
 import { setupDragToToggle } from "../viewer/dragToToggle";
 import { icon } from "../icons/icons";
+import { placeNameHtml, type PlaceMenu } from "./placeMenu";
 import { mountPhotoButton, type PhotoButton } from "./photos";
 import { rowTagsHtml } from "./rowTags";
 import { cardName, cardTile, countHtml, shapeIndex } from "./shapes";
@@ -21,16 +22,14 @@ import { createVirtualGrid, type VirtualGrid } from "./virtualGrid";
 
 export type BookLayout = "pictures" | "list";
 
-export type BookPlace = { tab: string; label: string; count: number };
-
 /** What the book reads from, and asks of, the stamp book. */
 export type BookSource = PageSource & {
   /** The stamps to show, in the panel's order. */
   stamps: () => Stamp[];
   /** Where the panel is ("Redstone", "Castle build", "All stamps"), for the head. */
   place: () => string;
-  /** Places to jump to: everything, Favorites, each collection, each category. */
-  places: () => BookPlace[];
+  /** Categories and tags to go to; its button here is .book-place. */
+  placeMenu: PlaceMenu;
   tab: () => string;
   goTo: (tab: string) => void;
   setSearch: (text: string) => void;
@@ -90,6 +89,8 @@ export type BookView = {
   refreshShare: () => void;
   /** The panel's stamps or filters changed: redraw if open. */
   refresh: () => void;
+  /** As refresh, after going somewhere else: from its first stamp. */
+  toStart: () => void;
 };
 
 const SIZE_KEY = "stamp-book:book-size";
@@ -211,7 +212,7 @@ export function mountBookView(source: BookSource): BookView {
               <button type="button" class="hud-home book-home" data-home title="All stamps" aria-label="All stamps">${icon("bookOpen", 18)}</button>
               <span class="hud-crumb-sep" aria-hidden="true">/</span>
               <button type="button" class="book-only-phone" data-to-categories title="All categories" aria-label="All categories">${icon("bookOpen", 18)}</button>
-              <select class="book-place" aria-label="Browse"></select>
+              <button type="button" class="book-place" aria-haspopup="dialog" aria-expanded="false"></button>
               <span class="book-count book-aside" aria-live="polite"></span>
             </div>
             <div class="book-tools">
@@ -256,12 +257,7 @@ export function mountBookView(source: BookSource): BookView {
       const tile = (event.target as HTMLElement).closest<HTMLElement>("[data-index]");
       if (tile && !sharing()) openStamp(Number(tile.dataset.index));
     });
-    node.querySelector(".book-place")!.addEventListener("change", (event) => {
-      source.goTo((event.target as HTMLSelectElement).value);
-      focus = 0;
-      other = null;
-      refresh();
-    });
+    node.querySelector(".book-place")!.addEventListener("click", () => source.placeMenu.press());
     const search = node.querySelector<HTMLInputElement>(".book-search")!;
     search.addEventListener("input", () => {
       source.setSearch(search.value);
@@ -525,16 +521,14 @@ export function mountBookView(source: BookSource): BookView {
   }
 
   function renderHead(): void {
-    const select = el!.querySelector<HTMLSelectElement>(".book-place")!;
+    const name = el!.querySelector<HTMLButtonElement>(".book-place")!;
     const tab = source.tab();
     el!.querySelector<HTMLButtonElement>(".book-home")!.disabled = !tab && !source.search();
     el!.querySelector<HTMLElement>(".hud-crumb-sep")!.hidden = !tab;
     // Beside it stands how many are shown, which a phone has no room for.
-    const phone = document.documentElement.hasAttribute("data-phone");
-    select.innerHTML = source
-      .places()
-      .map((place) => `<option value="${esc(place.tab)}"${place.tab === tab ? " selected" : ""}>${esc(place.label)}${place.tab === tab && !phone ? "" : ` (${place.count})`}</option>`)
-      .join("");
+    name.innerHTML = placeNameHtml(source.place(), document.documentElement.hasAttribute("data-phone") ? stamps.length : null);
+    name.title = "Categories and tags";
+    name.setAttribute("aria-label", `${source.place()}: categories and tags`);
     const search = el!.querySelector<HTMLInputElement>(".book-search")!;
     if (document.activeElement !== search) search.value = source.search();
     for (const btn of el!.querySelectorAll<HTMLElement>("[data-book-layout]")) btn.setAttribute("aria-pressed", String(btn.dataset.bookLayout === layout));
@@ -658,6 +652,13 @@ export function mountBookView(source: BookSource): BookView {
     if (el && facing !== null) setFacing(facing);
   };
 
+  /** Somewhere else was chosen: from its first stamp. */
+  function toStart(): void {
+    focus = 0;
+    other = null;
+    refresh();
+  }
+
   function refresh(): void {
     if (!el) return;
     const shown = current();
@@ -746,10 +747,11 @@ export function mountBookView(source: BookSource): BookView {
     window.removeEventListener("resize", onResize);
     source.closeKeep();
     source.backdrop.close();
+    source.placeMenu.close();
     source.onClose();
     returnCorner?.();
     pullDrawer(node, source.sides(), false, () => node.remove());
   }
 
-  return { open, close: () => close(), leave: () => close(false), isOpen: () => !!el, refresh, refreshShare: renderShare, refreshPage: () => void (el && renderFacing()), photos: () => photos };
+  return { open, close: () => close(), leave: () => close(false), isOpen: () => !!el, refresh, toStart, refreshShare: renderShare, refreshPage: () => void (el && renderFacing()), photos: () => photos };
 }
