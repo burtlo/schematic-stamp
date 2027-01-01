@@ -1,5 +1,5 @@
 /**
- * Collections: your own named groups of stamps ("Castle build", "Clocks to try"), kept in this browser.
+ * Collections: your own named groups of stamps ("Castle build", "Clocks to try"), shown from this browser's copy; kept.ts keeps it the same as the server's.
  * A stamp can sit in any number of them. Favorites is kept apart, as it is always there; one list ticks them all (keepIn.ts).
  */
 
