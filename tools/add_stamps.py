@@ -68,7 +68,7 @@ def new_category(title: str) -> str:
     The catalog gets the category straight away, so the viewer can show it before anything is imported.
     """
     name = re.sub(r"[^a-z0-9]+", "_", title.strip().lower()).strip("_")
-    if not re.fullmatch(r"[a-z0-9]+(?:_[a-z0-9]+)*", name) or len(name) > 40 or name in ("favorites", "category", "info", "swap", "send", "rename", "describe", "game"):
+    if not re.fullmatch(r"[a-z0-9]+(?:_[a-z0-9]+)*", name) or len(name) > 40 or name in ("favorites", "category", "info", "swap", "send", "rename", "describe", "game", "kept"):
         raise ValueError("Use letters and numbers for the category name.")
     if name in categories():
         raise ValueError(f"There is already a category called {title.strip()}.")

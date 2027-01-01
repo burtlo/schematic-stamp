@@ -38,7 +38,7 @@ Our own stamps, made from code, in dependency order (`--list` shows it):
 3. `circuit_ports.py`: ports, signals and bench tests written into each circuit's `stamp.json`, and the voice pack.
 4. `silver_call*.py`, `silver_row_tubes.py`, `sculk_bays.py`: brewer variants built on an imported brewer (skipped when the base brewer is not in the library).
 5. `brewer_setup.py`: setup steps and block notes for every brewer.
-6. `gradient_rows.py`: one row of blocks for each color gradient in the Design tab, in the Color Gradients category.
+6. `gradient_rows.py`: one row of blocks for each color gradient and color combination in the Design tab, in the Color Gradients category.
 7. `trees.py`: seventeen kinds of tree in three sizes, in the Trees category. The yellow, orange and red poplar leaves need a 26.4 `minecraftJar`.
 8. `wild_trees.py`: the same kinds with uneven outlines, drawn block for block in `tree_outlines.txt`. The file shows each tree from the south; change a letter there and generate again.
 

@@ -6,6 +6,7 @@ import { gzipSync } from "node:zlib";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { filterStamps, type Stamp } from "../src/book/stampBook";
 import { onePerShape } from "../src/book/shapes";
+import { applyChange, type Kept, type KeptChange } from "../src/book/kept";
 
 const web = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const built = ["public/catalog.json", "public/mc-assets/states.json", "public/mc-assets/atlas.png"].every((f) =>
@@ -35,6 +36,8 @@ test.beforeEach(async ({ page, context }) => {
   // The server starts Python to answer these, for every page: slow with many tests at once, and different on each computer.
   // A test that needs another answer gives its own with page.route, which goes first.
   await context.route("**/import/game", (route) => route.fulfill({ json: { ready: true } }));
+  // Never the real list of favorites and collections, which the games get too.
+  await context.route("**/import/kept", (route) => route.fulfill({ json: {} }));
   await context.route("**/photos", (route) => route.fulfill({ json: { state: "idle", ready: true } }));
   await page.addInitScript(() => {
     if (!sessionStorage.getItem("e2e-cleared")) {
@@ -1360,6 +1363,23 @@ test("design: a color gradient, and deleting a ready-made palette and bringing i
   expect(errors.filter((text) => !text.startsWith("Failed to load resource"))).toEqual([]);
 });
 
+test("design: a color combination from the builds, mostly its first block", async ({ page }) => {
+  const errors = watchErrors(page);
+  await openLoaded(page, `/#/redstone/${andGate.id}`);
+  await page.locator('[data-list="design"]').click();
+  const combinations = page.locator('[aria-label="Color combinations"] [data-palette]');
+  await expect(combinations).toHaveCount(4);
+  await expect(combinations.first().locator(".design-strip > span")).toHaveCount(5);
+  await page.locator('[data-group="combinations"]').click();
+  expect(await combinations.count()).toBeGreaterThan(25);
+  const mermaid = page.locator('[data-palette="combo-mermaid-cottage"]');
+  await mermaid.click();
+  await expect(mermaid).toHaveAttribute("aria-pressed", "true");
+  const amounts = (await page.locator(".design-row b").allInnerTexts()).map((text) => parseInt(text)).filter(Boolean);
+  expect(amounts).toEqual([33, 25, 17, 17, 8]);
+  expect(errors.filter((text) => !text.startsWith("Failed to load resource"))).toEqual([]);
+});
+
 test("save as: tells what it will do, how it goes and what came of it, until another stamp is opened", async ({ page }) => {
   const errors = watchErrors(page);
   await openLoaded(page, `/#/redstone/${andGate.id}`);
@@ -2492,6 +2512,8 @@ test("block lists: icons turn into the view's pictures on every tab, and follow 
   await expect.poll(() => shown("#hud-materials-list"), { timeout: 20_000 }).toBe(plain);
   await page.locator('[data-list="design"]').click();
   await expect(page.locator("#hud-design-blocks .list-picture").first()).toBeVisible();
+  // Below the gradients and combinations, and drawn once in view.
+  await page.locator('[aria-label="Materials"]').scrollIntoViewIfNeeded();
   await expect(page.locator("#hud-palettes .design-icons .list-picture").first()).toBeVisible();
   expect(errors).toEqual([]);
 });
@@ -3043,6 +3065,35 @@ test("book page: without a game set up there is no Minecraft button", async ({ p
   await page.keyboard.press("o");
   await expect(page.locator(".book-facing [data-keep-open]")).toBeVisible();
   await expect(page.locator(".book-facing [data-game]")).toBeHidden();
+});
+
+test("favorites and collections: the server's list shows, this browser's joins it, and every change is sent", async ({ page }) => {
+  const other = redstone.find((s) => s.id !== andGate.id)!;
+  let kept: Kept = { favorites: [other.id], collections: [{ id: "benches", name: "Benches", ids: [other.id] }] };
+  const sent: string[] = [];
+  await page.route("**/import/kept", (route) => {
+    if (route.request().method() === "POST") {
+      const { changes } = route.request().postDataJSON() as { changes: KeptChange[] };
+      sent.push(...changes.map((change) => change.do));
+      kept = changes.reduce(applyChange, kept);
+    }
+    return route.fulfill({ json: kept });
+  });
+  await page.addInitScript((id) => {
+    if (!localStorage.getItem("stamp-book:collections")) localStorage.setItem("stamp-book:collections", JSON.stringify([{ id: "gates", name: "Gates", ids: [id] }]));
+  }, andGate.id);
+  await openLoaded(page, `/#/redstone/${andGate.id}`);
+  await expect.poll(() => kept.collections.map(({ name }) => name)).toEqual(["Benches", "Gates"]);
+  await page.locator("#hud-keep").click();
+  const row = page.locator('#hud-keep-in [data-keep="c:benches"]');
+  await expect(row).not.toBeChecked();
+  await page.locator("#hud-keep-in .keep-list label", { hasText: "Benches" }).click();
+  await expect.poll(() => kept.collections[0].ids).toEqual([other.id, andGate.id]);
+  await page.keyboard.press("Escape");
+  await page.locator("#hud-home").click();
+  await expect(page.locator('.hud-cat[data-tab="c:benches"]')).toContainText("2");
+  expect(sent[0]).toBe("merge");
+  expect(sent.slice(1)).not.toContain("merge");
 });
 
 test("two tabs keep each other's favorites and ticks", async ({ page, context }) => {
@@ -3612,7 +3663,7 @@ test("a book that cannot open says so", async ({ page }) => {
 
 test("start page: a missing picture gives way to another of the build, and on a phone nothing lies over what is scrolled", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 760 });
-  await page.route(/\/cover_\d\.webp/, (route) => route.fulfill({ status: 404, body: "" }));
+  await page.route(/\/cover_\d\.webp/, (route) => route.fulfill({ json: {} }));
   await page.goto("/");
   await page.locator('[data-pane-tab="home"]').click();
   const drawn = page.locator("#start-page .traced").first();

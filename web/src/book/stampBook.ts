@@ -38,6 +38,7 @@ import {
   writeCollections,
   type Collection,
 } from "./collections";
+import { syncKept, type Kept, type KeptSync } from "./kept";
 import { loadBlockIndex, stampsUsingAll, suggestBlocks, type BlockIndex } from "./blockSearch";
 import { mountBookView, type BookView } from "./bookView";
 import { keepSaved, mountSaveAs, type SaveAsOptions } from "./saveAs";
@@ -1907,6 +1908,7 @@ export function mountStampHud(
           return;
         }
         saveCollections(renameCollection(collections, mine.id, input.value));
+        kept?.send({ do: "rename", id: mine.id, name: input.value });
         reset();
         render();
       });
@@ -1918,6 +1920,7 @@ export function mountStampHud(
     }
     if (target.closest("[data-col-delete-yes]")) {
       saveCollections(removeCollection(collections, mine.id));
+      kept?.send({ do: "delete", id: mine.id });
       reset();
       goBack();
       return;
@@ -1932,6 +1935,18 @@ export function mountStampHud(
       state.favorites = on ? [...others, stampId] : others;
       save(state.favorites);
     } else saveCollections(setMember(readCollections(), collectionIdOf(tab)!, stampId, on));
+    kept?.send({ do: "put", tab, stamp: stampId, on });
+    render();
+  }
+
+  /** Show favorites and collections as the book's server has them. */
+  function adoptKept(next: Kept): void {
+    if (JSON.stringify(next) === JSON.stringify({ favorites: keptFavorites(), collections: readCollections() })) return;
+    const away = collectionIdOf(state.tab) !== null && !next.collections.some((item) => collectionTab(item.id) === state.tab);
+    saveCollections(next.collections);
+    state.favorites = next.favorites;
+    if (away) state.tab = "";
+    save(state.favorites);
     render();
   }
 
@@ -1950,6 +1965,7 @@ export function mountStampHud(
     render();
   });
 
+  let kept: KeptSync | null = null;
   /** Names of Favorites and the collections a stamp is in. */
   const keptIn = (id: string) => [...(state.favorites.includes(id) ? ["Favorites"] : []), ...collectionsHolding(collections, id).map((item) => item.name)];
 
@@ -2224,7 +2240,9 @@ export function mountStampHud(
     make: (name, id) => {
       const problem = checkCollectionName(name, collections);
       if (problem) return problem;
-      saveCollections(addCollection(collections, name, [id]).list);
+      const { list, made } = addCollection(collections, name, [id]);
+      saveCollections(list);
+      kept?.send({ do: "make", id: made.id, name: made.name, stamps: [id] });
       render();
       return null;
     },
@@ -2706,6 +2724,12 @@ export function mountStampHud(
 
   const initial = selectedStamp();
   if (initial) show(initial);
+
+  // Only the book's own server keeps favorites and collections; anywhere else they stay in this browser.
+  if (import.meta.hot) {
+    kept = syncKept({ mine: () => ({ favorites: keptFavorites(), collections: readCollections() }), adopt: adoptKept });
+    import.meta.hot.on("stamp:kept", kept.refresh);
+  }
 
   return {
     select(stampId) {

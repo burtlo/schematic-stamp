@@ -167,9 +167,10 @@ export function mountDesignPanel(places: DesignPlaces, { iconHtml, sliceHtml, on
   function renderPalettes(own: DesignItem): void {
     const offers = offersFor(own);
     const on = offerOn(own, offers);
-    const face = ({ name, blocks, gradient }: PaletteOffer) => {
-      const icons = gradient ? blocks.map(sliceHtml) : blocks.length <= 4 ? blocks.map(iconHtml) : [...blocks.slice(0, 3).map(iconHtml), `<small>+${blocks.length - 3}</small>`];
-      const picture = gradient ? `<span class="design-strip">${icons.map((icon) => `<span>${icon}</span>`).join("")}</span>` : `<span class="design-icons">${icons.join("")}</span>`;
+    const face = ({ name, blocks, gradient, combination }: PaletteOffer) => {
+      const strip = gradient || combination;
+      const icons = strip ? blocks.map(sliceHtml) : blocks.length <= 4 ? blocks.map(iconHtml) : [...blocks.slice(0, 3).map(iconHtml), `<small>+${blocks.length - 3}</small>`];
+      const picture = strip ? `<span class="design-strip">${icons.map((icon) => `<span>${icon}</span>`).join("")}</span>` : `<span class="design-icons">${icons.join("")}</span>`;
       return `${picture}<span>${esc(name)}</span>`;
     };
     const tile = (offer: PaletteOffer) => {
@@ -193,7 +194,8 @@ export function mountDesignPanel(places: DesignPlaces, { iconHtml, sliceHtml, on
     $(".design-groups").innerHTML =
       group("own", "Yours", offers.filter((offer) => offer.saved)) +
       group("colors", "Color gradients", offers.filter((offer) => offer.gradient)) +
-      group("materials", "Materials", offers.filter((offer) => !offer.saved && !offer.gradient));
+      group("combinations", "Color combinations", offers.filter((offer) => offer.combination)) +
+      group("materials", "Materials", offers.filter((offer) => !offer.saved && !offer.gradient && !offer.combination));
     const back = $(".design-back");
     back.hidden = !deleted.length;
     back.textContent = `Bring back ${deleted.length} deleted ${deleted.length === 1 ? "palette" : "palettes"}`;
@@ -368,9 +370,9 @@ export function mountDesignPanel(places: DesignPlaces, { iconHtml, sliceHtml, on
     else if (designBlock) choose(designBlock);
     else if (palette) {
       const offer = offersFor(own).find((other) => other.id === palette)!;
-      // A gradient shows best from top to bottom, or along a flat build in clean steps, until another pattern is chosen.
-      const start: Partial<Texture> = own.flat ? { pattern: "along", grit: 0 } : { pattern: "rise" };
-      apply(own, withPalette(own.texture || !offer.gradient ? texture : { ...texture, ...start }, offer));
+      // A gradient shows best from top to bottom, and it or a combination along a flat build in clean steps, until another pattern is chosen.
+      const start: Partial<Texture> = own.flat ? { pattern: "along", grit: 0 } : offer.gradient ? { pattern: "rise" } : {};
+      apply(own, withPalette(own.texture || !(offer.gradient || offer.combination) ? texture : { ...texture, ...start }, offer));
     }
     else if (pattern) set({ pattern: pattern as Pattern });
     else if (drop) {
