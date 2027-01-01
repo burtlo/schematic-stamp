@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -633,6 +634,39 @@ test("layers: numbered squares per axis; click, drag a range, walk it back, All"
   await page.mouse.move(...(await centre(1)), { steps: 4 });
   await page.mouse.up();
   expect((await snapshot(page)).slices.hidden).toEqual([0, 1]);
+  expect(errors).toEqual([]);
+});
+
+test("layers: pointing at a square shows its layer in the view, and on the rulers, until the pointer leaves", async ({ page }) => {
+  const errors = watchErrors(page);
+  await openLoaded(page, `/#/redstone/${andGate.id}`);
+  const pointed = () => page.evaluate(() => (window as unknown as { __stampDebug: { snapshot(): { pointedLayer: unknown } } }).__stampDebug.snapshot().pointedLayer);
+  // Only the middle, clear of the panels.
+  const view = async () => createHash("sha1").update(await page.screenshot({ clip: { x: 400, y: 150, width: 550, height: 600 } })).digest("hex");
+  const square = page.locator('#hud-slice-list .hud-slice[data-index="0"]');
+  const away = () => page.locator("#hud-block-count").hover();
+  await away();
+  await page.waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== "running" || animation.effect?.getTiming().iterations === Infinity));
+  const plain = await view();
+
+  await square.hover();
+  expect(await pointed()).toEqual({ axis: "y", index: 0 });
+  await expect.poll(view).not.toBe(plain);
+  const without = await view();
+  // The rulers stay off, and mark the layer as well once they are on.
+  await expect(page.locator("button[data-rulers]")).toHaveAttribute("aria-pressed", "false");
+  await page.keyboard.press("g");
+  await expect.poll(view).not.toBe(without);
+  await page.keyboard.press("g");
+
+  // Another axis: the square under the pointer is another layer.
+  await page.keyboard.press("v");
+  await expect.poll(pointed).toMatchObject({ axis: "x" });
+  await page.keyboard.press("v");
+  await page.keyboard.press("v");
+  await away();
+  expect(await pointed()).toBeNull();
+  await expect.poll(view).toBe(plain);
   expect(errors).toEqual([]);
 });
 
@@ -2583,12 +2617,12 @@ test("a house in many palettes is one stamp, and Design switches between them", 
 });
 
 test("book: a card has its star in the top right corner and its number of palettes in the bottom right, at any size", async ({ page }) => {
-  await openLoaded(page, `/#/redstone/${andGate.id}`);
+  const all = catalog.stamps as Stamp[];
+  const build = all.find(({ id, shape }) => shape && all.some((other) => other.shape === shape && other.id !== id));
+  test.skip(!build, "No build with palettes in the library");
+  await openLoaded(page, `/#/${build!.category}/${build!.id}`);
   await page.locator("#hud-book-open").click();
   const count = page.locator(".card-count").first();
-  await page.locator(".book-place").selectOption("");
-  // The redstone it opens at has no palettes; the top of the library does.
-  await page.locator(".book-pages").evaluate((pages) => (pages.scrollTop = 0));
   const stacked = page.locator(".book-tile:has(.stacked)").first();
   await stacked.click();
   await page.keyboard.press("f");
@@ -2711,6 +2745,8 @@ test("book page: palettes keep the picture's angle and mark new blocks; similar 
   await expect(about.locator(".page-effort")).toHaveText(/stacks? .*to bring/);
   await expect(about.locator(".page-block").first()).toBeVisible();
   await expect(about.locator(".page-block.new")).toHaveCount(0);
+  // The same pictures as the lists of the view.
+  await expect(about.locator(".page-block .list-picture").first()).toBeVisible({ timeout: 20_000 });
 
   // The pager only shows with the pointer on the picture.
   await page.mouse.move(5, 5);

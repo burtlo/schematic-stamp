@@ -2363,7 +2363,7 @@ export function mountStampHud(
     licence: (stamp) => licenceOf(stamp.src, catalog.sources),
     details: loadMaterials,
     paintIcons: (el) => paintMaterialIcons(el),
-    iconHtml: itemIconHtml,
+    iconHtml: listIconHtml,
     label,
   });
   shadeEdges(root.querySelector<HTMLElement>(".hud-library-scroll")!);
