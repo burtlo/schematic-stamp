@@ -3308,7 +3308,7 @@ test("lists the rooms on a plan, by name, and picks one there or in the list", a
   await page.keyboard.type("Study");
   await page.keyboard.press("Enter");
   await expect(rows.first()).toContainText("Study");
-  await expect(page.getByRole("button", { name: "Plan" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: "Plan", exact: true })).toHaveAttribute("aria-pressed", "true");
 
   if ((await rows.count()) > 1) {
     await rows.nth(1).click();
