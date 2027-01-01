@@ -6,7 +6,7 @@ import { swapCatalog, swapSources } from "./blockSwap";
 import { COMBINATIONS } from "./texture";
 
 const solids = [...new Set([...COMBINATIONS.flatMap(({ blocks }) => blocks), "stone", "white_wool", "birch_wood", "white_concrete", "iron_block", "dirt", "nether_bricks"])];
-const shaped = ["stone_stairs", "prismarine_stairs", "nether_brick_stairs", "cherry_stairs", "oak_stairs", "sandstone_stairs", "oak_door", "cherry_door", "spruce_door"];
+const shaped = ["stone_stairs", "prismarine_stairs", "nether_brick_stairs", "cherry_stairs", "oak_stairs", "sandstone_stairs", "quartz_stairs", "oak_door", "cherry_door", "spruce_door"];
 const catalog = swapCatalog({
   solids: solids.map((id) => [`minecraft:${id}`, id, 1]),
   blocks: [
@@ -73,6 +73,17 @@ describe("a palette for a whole build", () => {
     const on = (id: string) => palettes.find((palette) => palette.id === id)!.swaps["minecraft:nether_brick_stairs"]?.to;
     assert.equal(on("combo-mermaid-cottage"), "minecraft:cherry_stairs");
     assert.equal(on("combo-strawberry-shortcake"), "minecraft:sandstone_stairs");
+  });
+
+  it("gives a wall's stairs the nearest color where the wall's own block has none", () => {
+    const palettes = buildPalettes(catalog, [{ id: "minecraft:stone_stairs", part: "wall", turn: 0 }]);
+    const on = (id: string) => palettes.find((palette) => palette.id === id)!.swaps["minecraft:stone_stairs"]?.to;
+    assert.equal(on("combo-amethyst-manor"), "minecraft:quartz_stairs", "bone block has no stairs");
+    const beam = { id: "minecraft:oak_stairs", part: "wall" as const, turn: 0 };
+    const among = (others: string[]) => buildPalettes(catalog, [beam, ...others.map((other) => ({ id: other, part: "wall" as const, turn: 0 }))]).find((palette) => palette.id === "combo-amethyst-manor")!.swaps[beam.id]?.to;
+    assert.notEqual(among([]), "minecraft:quartz_stairs", "a beam stays wood or trim");
+    assert.notEqual(among(["minecraft:white_wool"]), "minecraft:quartz_stairs", "also in a white wall");
+    assert.equal(on("combo-mermaid-cottage"), "minecraft:cherry_stairs", "cherry has its own");
   });
 
   it("makes doors the trim's, and leaves a shape none of the blocks come in as built", () => {
