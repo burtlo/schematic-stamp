@@ -63,6 +63,9 @@ class BuildDueTests(unittest.TestCase):
             patch = mock.patch.object(stamp, name, self.root / folder)
             patch.start()
             self.addCleanup(patch.stop)
+        patch = mock.patch.object(stamp, "REPO", self.root)
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def write(self, path: str, when: int) -> None:
         file = self.root / path
@@ -82,6 +85,7 @@ class BuildDueTests(unittest.TestCase):
             self.write(f"built/redstone/a/{name}", 20)
         self.write("public/catalog.json", 20)
         self.write("public/mc-assets/states.json", 20)
+        self.write("guides/catalog.js", 20)
         self.assertEqual(stamp.build_due(), [])
 
         self.write("tools/mc_block_models.py", 30)
@@ -90,9 +94,10 @@ class BuildDueTests(unittest.TestCase):
 
         self.write("library/redstone/b/schematic.schem", 30)
         due = stamp.build_due()
-        self.assertEqual(len(due), 3)
+        self.assertEqual(len(due), 4)
         self.assertIn("1 of 2 stamps", due[0])
         self.assertIn("catalog", due[1])
+        self.assertIn("guides", due[2])
 
 
 class SourceTests(unittest.TestCase):

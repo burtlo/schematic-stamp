@@ -63,7 +63,7 @@ The Vite dev server at http://localhost:5174 serves `/library/...` from `build/l
 
 ## 7. Check: `npm run stamp -- check`
 
-`redstone_lint.py` checks every redstone stamp's layout, then the Python and web tests run. `--browser` adds the Playwright tests in `web/e2e/` (also `npm run e2e`): they open the stamp book in headless Chromium and check navigation, scoped search, lists, builds and ticks, the settings list, hotkeys and that the 3D view draws the selected stamp. They need a built library and skip without one. First time: `npx --prefix web playwright install chromium`. The in-game check is the redstone bench in `buildprint-voice/` (`gradlew runBench`): a headless game server places each circuit and runs the tests in its `stamp.json`.
+`redstone_lint.py` checks every redstone stamp's layout, then the Python and web tests run. `--browser` adds the Playwright tests in `web/e2e/` (also `npm run e2e`): they open the stamp book in headless Chromium and check navigation, scoped search, lists, builds and ticks, the settings list, hotkeys and that the 3D view draws the selected stamp. They need a built library and skip without one. Six run at once and draw with the graphics card, which takes about a minute; run the whole suite with this one command, not in parts side by side. `STAMP_WORKERS=2` leaves more of the computer free, and `STAMP_GL=software` draws without a graphics card. First time: `npx --prefix web playwright install chromium`. The in-game check is the redstone bench in `buildprint-voice/` (`gradlew runBench`): a headless game server places each circuit and runs the tests in its `stamp.json`.
 
 ## In game
 
