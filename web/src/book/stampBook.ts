@@ -55,6 +55,8 @@ import { addRecent, readRecent, writeRecent } from "./recent";
 import { mountStartPage } from "./startPage";
 import { mountBackdropPicker, type BackdropPicker } from "./backdropPicker";
 import { bindPull } from "../viewer/drawerMotion";
+import { mountPlaceMenu } from "./placeMenu";
+import { commonTags, searchText } from "./tags";
 import { backdropAttrs, EVERYWHERE, mountBackdrops, placeBackdrop, placeBackdropAttrs, readBackdrops, repaintBackdrops, setBackdrop, stampBackdrop, tagPlace, writeBackdrops, type Backdrops } from "./backdrops";
 import { rowTagsHtml } from "./rowTags";
 import { cardName, cardTile, countHtml, indexShapes, onePerShape, shapeIndex } from "./shapes";
@@ -581,9 +583,7 @@ export function filterStamps(stamps: Stamp[], tab: string, search: string, favor
     }
     if (options.withBlocks && !options.withBlocks.has(stamp.id)) return false;
     if (!q) return true;
-    const facts = (stamp.facts || []).map((row) => row[1]).join(" ");
-    const hay = `${stamp.name} ${stamp.id} ${stamp.category.replaceAll("_", " ")} ${(stamp.tags || []).join(" ")} ${stamp.paletteBlocks ?? ""} ${facts}`.toLowerCase();
-    return hay.includes(q);
+    return searchText(stamp).includes(q);
   });
 }
 
@@ -914,6 +914,18 @@ export function mountStampHud(
   const searchBox = () => root.querySelector("#hud-search") as HTMLInputElement;
   const scroller = () => root.querySelector(".hud-library-scroll") as HTMLElement;
 
+  /** The stamps put in Favorites or a collection; null for a category. */
+  const membersOf = (tab: string) => (tab === "favorites" ? state.favorites : collectionOf(tab)?.ids ?? null);
+  const placeCount = (tab: string) => membersOf(tab)?.length ?? buildCount(tab);
+
+  /** A place's first stamp, or a sign for one that is empty. */
+  function placePicture(tab: string): string {
+    const first = membersOf(tab)?.map((id) => byId.get(id)).find(Boolean) ?? (membersOf(tab) ? undefined : stampsIn(tab)[0]);
+    return first?.thumb
+      ? `<img class="hud-cat-thumb ${outlineOf(first)}" src="${esc(pictureOf(first))}" alt="" loading="lazy" decoding="async">`
+      : `<span class="hud-cat-thumb hud-cat-thumb-empty">${tab === "favorites" ? "★" : collectionOf(tab) ? icon("folderPlus", 14) : ""}</span>`;
+  }
+
   /** Head (back button, place, count, search hint) and, at the top level, the category list. */
   function renderNav(): void {
     (root.querySelector("#hud-home") as HTMLButtonElement).disabled = !state.tab;
@@ -931,7 +943,6 @@ export function mountStampHud(
       nav.hidden = true;
       return;
     }
-    const membersOf = (tab: string) => (tab === "favorites" ? state.favorites : collectionOf(tab)?.ids ?? null);
     const tabs = ["favorites", ...collections.map((item) => collectionTab(item.id)), ...catalog.categories].filter(
       (tab) => !q || placeLabel(tab).toLowerCase().includes(q),
     );
@@ -939,12 +950,9 @@ export function mountStampHud(
     nav.innerHTML = tabs
       .map((tab) => {
         const members = membersOf(tab);
-        const count = members ? members.length : buildCount(tab);
-        const first = members ? members.map((id) => byId.get(id)).find(Boolean) : stampsIn(tab)[0];
+        const count = placeCount(tab);
         const mine = !!collectionOf(tab);
-        const thumb = first?.thumb
-          ? `<img class="hud-cat-thumb ${outlineOf(first)}" src="${esc(pictureOf(first))}" alt="" loading="lazy" decoding="async">`
-          : `<span class="hud-cat-thumb hud-cat-thumb-empty">${tab === "favorites" ? "★" : mine ? icon("folderPlus", 14) : ""}</span>`;
+        const thumb = placePicture(tab);
         const holds = selectedStamp() && (members ? members.includes(state.selectedId) : selectedStamp()!.category === tab);
         const check = sharing ? categoryCheckHtml(tab) : "";
         const name = placeLabel(tab);
@@ -2309,21 +2317,55 @@ export function mountStampHud(
     show: (on) => changeBackdrops({ ...backdrops, on }),
   });
   root.querySelector("#hud-backdrop")!.addEventListener("click", () => backdropPicker!.press());
+  /** Search for a tag, or leave it. */
+  function toggleTag(tag: string): void {
+    const on = state.search.trim().toLowerCase() !== tag.toLowerCase();
+    const count = (tab: string) => shapes.count(filterStamps(catalog.stamps, tab, tag, state.favorites, { members: collectionOf(tab)?.ids }));
+    state.search = searchBox().value = on ? tag : "";
+    if (on) {
+      state.blocks = [];
+      // Alone here: look everywhere.
+      if (state.tab && count(state.tab) < 2) state.tab = "";
+    }
+    render();
+  }
+  function goTo(tab: string): void {
+    if (tab) openCategory(tab);
+    else if (!goBack() && state.search) {
+      state.search = searchBox().value = "";
+      render();
+    }
+    book?.toStart();
+  }
+  const placeMenu = mountPlaceMenu({
+    button: () => document.querySelector<HTMLButtonElement>(".book-view .book-place") ?? root.querySelector<HTMLButtonElement>("#hud-home")!,
+    places: () => [
+      { tab: "", label: "All stamps", count: shapes.count(catalog.stamps), unit: "build", picture: `<span class="hud-cat-thumb hud-cat-thumb-empty">${icon("bookOpen", 18)}</span>`, attrs: "" },
+      ...["favorites", ...collections.map((item) => collectionTab(item.id)), ...catalog.categories].map((tab) => ({
+        tab,
+        label: placeLabel(tab),
+        count: placeCount(tab),
+        unit: membersOf(tab) ? "stamp" : "build",
+        picture: placePicture(tab),
+        attrs: placeBackdropAttrs(tab),
+      })),
+    ],
+    tab: () => state.tab,
+    tags: (query) => commonTags(state.tab ? stampsIn(state.tab) : catalog.stamps, catalog.stamps, query, 24, grouped() ? undefined : (stamp) => stamp.id),
+    tagOn: () => state.search.trim().toLowerCase(),
+    goTo,
+    toggleTag(tag) {
+      toggleTag(tag);
+      book?.toStart();
+    },
+  });
   const corner = root.querySelector<HTMLElement>(".hud-corner")!;
   book = mountBookView({
     stamps: () => (showingCategories() ? onePerShape(sortStamps(catalog.stamps, state.sort), state.selectedId, shapes.covers) : gridStamps),
     place: () => placeLabel(state.tab),
-    places: () => [
-      { tab: "", label: "All stamps", count: shapes.count(catalog.stamps) },
-      { tab: "favorites", label: "Favorites", count: state.favorites.length },
-      ...collections.map((item) => ({ tab: collectionTab(item.id), label: item.name, count: item.ids.length })),
-      ...catalog.categories.map((tab) => ({ tab, label: label(tab), count: buildCount(tab) })),
-    ],
+    placeMenu,
     tab: () => state.tab,
-    goTo: (tab) => {
-      if (tab) openCategory(tab);
-      else goBack();
-    },
+    goTo,
     search: () => state.search,
     setSearch: (text) => {
       state.search = text;
@@ -2348,17 +2390,7 @@ export function mountStampHud(
     blocks: (stamp) => blockList(stamp.materials),
     effort: effortText,
     filtering: (id) => state.blocks.includes(id),
-    toggleTag(tag) {
-      const on = state.search.trim().toLowerCase() !== tag.toLowerCase();
-      const count = (tab: string) => shapes.count(filterStamps(catalog.stamps, tab, tag, state.favorites, { members: collectionOf(tab)?.ids }));
-      state.search = searchBox().value = on ? tag : "";
-      if (on) {
-        state.blocks = [];
-        // Alone here: look everywhere.
-        if (state.tab && count(state.tab) < 2) state.tab = "";
-      }
-      render();
-    },
+    toggleTag,
     rename,
     describeAs: (id, text) => describe(id, "description", text),
     game: gameMenu,

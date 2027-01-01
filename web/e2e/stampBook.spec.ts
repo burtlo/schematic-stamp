@@ -1777,6 +1777,61 @@ test("scroll bars are the same slim ones on the left, on the right and in the ga
   for (const list of [".book-pages", ".book-facing", ".book-filters .block-ideas"]) expect(await bar(list), list).toEqual(right);
 });
 
+test("book: the name of the place opens the categories with their pictures, and the tags", async ({ page }) => {
+  const errors = watchErrors(page);
+  await openLoaded(page, `/#/redstone/${andGate.id}`);
+  await page.locator("#hud-book-open").click();
+  const name = page.locator(".book-place");
+  const menu = page.locator(".place-menu");
+  await name.click();
+  await expect(menu).toHaveClass(/open/);
+  await menu.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((move) => move.finished)));
+  // It grows out of the button, whose name stays where it was.
+  const [over, under] = await Promise.all([menu.locator(".place-name").boundingBox(), name.locator(".place-name").boundingBox()]);
+  expect(Math.abs(over!.x - under!.x)).toBeLessThan(1.5);
+  expect(Math.abs(over!.y - under!.y)).toBeLessThan(1.5);
+  await expect(menu.locator('[data-place="redstone"]')).toHaveAttribute("aria-current", "true");
+  await expect(menu.locator('[data-place="redstone"] img')).toBeVisible();
+  await expect(menu.locator(".place-tags h3")).toHaveText("Tags in Redstone");
+
+  // A tag says how many it will show.
+  const tag = menu.locator("[data-place-tag]").first();
+  const count = (await tag.locator("small").textContent())!;
+  const word = (await tag.getAttribute("data-place-tag"))!;
+  await tag.click();
+  await expect(menu).toBeHidden();
+  await expect(page.locator(".book-count")).toHaveText(`${count} stamps`);
+  await expect(page.locator(".book-search")).toHaveValue(word);
+  await name.click();
+  await expect(menu.locator(`[data-place-tag="${word}"]`)).toHaveAttribute("aria-pressed", "true");
+
+  // Typing finds a category or a tag; Enter takes the first, and Esc only closes the menu.
+  await page.keyboard.type("banner");
+  await expect(menu.locator("[data-place]")).toHaveCount(1);
+  await expect(menu.locator("[data-place-tag]").first()).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(name).toHaveText("Banners");
+  await expect(page.locator(".book-search")).toHaveValue("");
+  await name.click();
+  await page.keyboard.press("ArrowDown");
+  await expect(menu.locator('[data-place=""]')).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+  await expect(name).toBeFocused();
+  await expect(page.locator(".book-view")).toHaveCount(1);
+  expect(errors).toEqual([]);
+});
+
+test("dropdowns: the arrow has as much room as the text, and the hidden one takes none", async ({ page }) => {
+  await openLoaded(page, `/#/redstone/${withSettings.id}`);
+  const room = (list: string) => page.locator(list).evaluate((el) => [getComputedStyle(el).appearance, parseFloat(getComputedStyle(el).paddingRight)]);
+  await expect.poll(() => room("#hud-sort")).toEqual(["none", 28]);
+  await page.locator("#hud-home").click();
+  await expect.poll(async () => (await page.locator("#hud-sort").boundingBox())!.width).toBeLessThan(1);
+  await page.locator("#hud-book-open").click();
+  expect((await room(".book-sort"))[0]).toBe("none");
+});
+
 test("block search: suggestions under the search box filter by block; chips come off", async ({ page }) => {
   test.skip(!fs.existsSync(path.join(web, "public/blocks.json")), "No blocks.json: run npm run generate-guides");
   const errors = watchErrors(page);
@@ -2266,7 +2321,7 @@ test("book: O opens full screen on the open stamp; arrows, pages, Enter opens it
   await page.keyboard.press("o");
   const book = page.locator(".book-view");
   await expect(book).toBeVisible();
-  await expect(book.locator(".book-place")).toHaveValue("redstone");
+  await expect(book.locator(".book-place")).toHaveText("Redstone");
   await expect(book.locator(".book-tile.focus")).toHaveAttribute("title", andGate.name);
   await expect(book.locator(".book-facing h2")).toHaveText(andGate.name);
   await expect(book.locator(".book-count")).toHaveText(`${redstone.length} stamps`);
@@ -2973,7 +3028,7 @@ test("the gallery is the Stamps panel pulled out: what both have stays in its pl
 
   // The book leads to all stamps, as it does in the viewer.
   await page.locator(".book-home").click();
-  await expect(page.locator(".book-place")).toHaveValue("");
+  await expect(page.locator(".book-place")).toHaveText("All stamps");
   await expect(page.locator(".book-home")).toBeDisabled();
   await page.locator(".book-close").click();
   await expect(book).toHaveCount(0);
