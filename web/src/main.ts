@@ -100,7 +100,8 @@ const view = createPrettyView(ctx.renderer, ctx.scene, ctx.camera, ctx.controls.
 /** Side of the picture in the Block panel. */
 const BLOCK_PICTURE = 60;
 const blockPictures = createBlockPictures(ctx.renderer, () => assetsReady);
-const listPictures = createListPictures(hudRoot, blockPictures, () => assetsReady?.assets ?? null);
+// The whole page: the full-screen book lies outside the panels.
+const listPictures = createListPictures(document.body, blockPictures, () => assetsReady?.assets ?? null);
 let listView: ListView = "visibility";
 const camera = mountCameraToolbar(cameraRoot, ctx.camera, ctx.controls, {
   prettyOn: localStorage.getItem(PRETTY_KEY) === "on",
