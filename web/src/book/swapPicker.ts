@@ -152,10 +152,12 @@ export function mountSwapPicker(screen: HTMLElement, panel: HTMLElement, options
     ids = rows.map((item) => item.id);
     source = ids.includes(own) ? own : ids[0];
     every = false;
+    if (!isOpen) {
+      opener = document.activeElement as HTMLElement | null;
+      scrolled = onPhone() ? scroller()?.scrollTop ?? 0 : 0;
+    }
     isOpen = true;
-    opener = document.activeElement as HTMLElement | null;
     $(".swap-back span").textContent = options.from();
-    scrolled = onPhone() ? scroller()?.scrollTop ?? 0 : 0;
     panel.classList.add("picking");
     search.value = "";
     render();

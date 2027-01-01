@@ -2951,6 +2951,51 @@ test("on a phone choosing a block has the panel to itself, from wherever it was 
   expect(errors).toEqual([]);
 });
 
+test("on a phone a block tapped in the build is the next one to swap, or shows its row", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.setViewportSize({ width: 402, height: 760 });
+  await page.goto("/#/redstone/redstone-brewing-tower");
+  await expect.poll(async () => (await snapshot(page).catch(() => null))?.viewingId, { timeout: 20_000 }).toBe("redstone-brewing-tower");
+  await page.locator('[data-pane-tab="build"]').click();
+  await page.locator('[data-list="design"]').click();
+  const panel = page.locator("#hud-root");
+  const picked = page.locator("#hud-design-blocks li.picked");
+  const own = () => picked.getAttribute("data-design-block");
+  /** Taps down the middle of the build until `done`. */
+  const tapUntil = async (done: () => Promise<boolean>) => {
+    for (let y = 110; y <= 290; y += 12) {
+      await page.mouse.click(201, y);
+      if (await done()) return;
+    }
+    throw new Error("No such block under the taps");
+  };
+  const first = await own();
+  await tapUntil(async () => (await own()) !== first);
+
+  // The same block again, with its row scrolled away: it comes back, clear of the tabs above it.
+  const clear = async () => {
+    const [row, tabs, all] = [(await picked.boundingBox())!, (await page.locator(".list-tabs").boundingBox())!, (await panel.boundingBox())!];
+    return row.y >= tabs.y + tabs.height - 1 && row.y + row.height <= all.y + all.height;
+  };
+  await expect.poll(clear).toBe(true);
+  await panel.evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  expect(await clear()).toBe(false);
+  await tapUntil(async () => clear());
+
+  // While swapping, another block takes over, and Back still leads to the list.
+  await picked.locator("[data-design-swap]").click();
+  await expect(page.locator(".swap-search")).toBeVisible();
+  const before = await page.locator(".swap-head h3").textContent();
+  await tapUntil(async () => (await page.locator(".swap-head h3").textContent()) !== before);
+  await expect(page.locator(".swap-search")).toBeVisible();
+  const [tile, screen] = [(await page.locator(".swap-tile").last().boundingBox())!, (await panel.boundingBox())!];
+  expect(tile.x + tile.width).toBeLessThanOrEqual(screen.x + screen.width - 8);
+  await page.locator(".swap-back").click();
+  await expect(page.locator(".swap-search")).toBeHidden();
+  await expect(picked).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
 test("a wide screen starts with the start page and has none of the phone's buttons", async ({ page }) => {
   await page.goto("/");
   await expect(page.locator("#start-page .start-card").first()).toBeVisible();
