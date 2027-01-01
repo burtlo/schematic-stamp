@@ -75,6 +75,7 @@ import { mountSlicesPanel } from "./viewer/slicesPanel";
 import { icon, type IconName } from "./icons/icons";
 import { installHotkeys, type Hotkey } from "./viewer/hotkeys";
 import { closeOpenDialog, mountAbout, mountHotkeyHelp } from "./viewer/overlays";
+import { createKeptEdits } from "./viewer/keptEdits";
 import { namesShown, restoreNames, showNames } from "./viewer/buttonNames";
 import { createBlockPictures } from "./viewer/blockPicture";
 import { createListPictures } from "./viewer/listPictures";
@@ -193,9 +194,9 @@ let swapBlocks: SwapCatalog = swapCatalog({});
 /** The open stamp's swappable blocks as built, and what each is shown as. */
 let sources: SwapSource[] = [];
 let swaps: SwapChoice = {};
-/** Swaps picked in one stamp, kept while the page is open. */
+/** Swaps picked in one stamp. These and the other changes to it below are kept in the browser too, by keptEdits. */
 const ownSwaps = new Map<string, SwapChoice>();
-/** What single floors of a house have instead, kept while the page is open; the one changed last is last. */
+/** What single floors of a house have instead; the one changed last is last. */
 const ownFloors = new Map<string, FloorEdit[]>();
 /** The open stamp's blocks by whose choice they follow. */
 let parts: SwapPart[] = [];
@@ -216,11 +217,12 @@ const housePlans = createHousePlans({
   panel: (info) => hud?.setPlans(info),
   named: () => hud?.setChanges(stampChanges()),
 });
-/** Textures made in one stamp, kept while the page is open. */
+/** Textures made in one stamp. */
 const ownTextures = new Map<string, TextureChoice>();
 let textures: TextureChoice = {};
-/** Blocks set differently in one stamp, like a gate closed, once an edit was kept; there while the page is open. */
+/** Blocks set differently in one stamp, like a gate closed, once an edit was kept. */
 const ownSettings = new Map<string, SettingChanges>();
+const keptEdits = createKeptEdits(localStorage);
 /** The open stamp with its swaps made but every block set as it was. */
 let built: SchematicVolume | null = null;
 /** The open stamp as shown but for furniture put in. */
@@ -377,7 +379,32 @@ function savedCells(): SwappedCells[] {
 async function saveShown(name: string, cut: boolean): Promise<void> {
   const state = slices?.state();
   if (!state || !hud || hud.selected()?.id !== viewingId) throw new Error("Wait for the stamp to open, then save again.");
+  const from = hud.selected()!;
   await hud.saveAsNew(viewingId, name, (cut && layersToSave(state)) || undefined);
+  // The new stamp has the changes now, and this one is as built again.
+  forgetEdits(from.id);
+  keepEdits(from);
+}
+
+/** Have a stamp's changes from an earlier visit, the first time it is opened. */
+function recallEdits(stamp: Stamp): void {
+  const edits = keptEdits.read(stamp);
+  if (!edits) return;
+  ownSwaps.set(stamp.id, edits.swaps);
+  ownTextures.set(stamp.id, edits.textures);
+  ownFloors.set(stamp.id, edits.floors);
+  ownSettings.set(stamp.id, edits.settings);
+}
+
+function keepEdits(stamp: Stamp): void {
+  keptEdits.write(stamp, { swaps: ownSwaps.get(stamp.id) ?? {}, textures: ownTextures.get(stamp.id) ?? {}, floors: ownFloors.get(stamp.id) ?? [], settings: keptSettings(stamp.id) });
+}
+
+function forgetEdits(id: string): void {
+  ownSwaps.delete(id);
+  ownTextures.delete(id);
+  ownFloors.delete(id);
+  ownSettings.delete(id);
 }
 
 /** Show the open stamp as built, with every layer. */
@@ -521,6 +548,7 @@ async function applySwaps(): Promise<void> {
   const stamp = hud?.selected();
   const target = loaded;
   if (!target || !stamp || stamp.id !== viewingId || !assetsReady) return;
+  keepEdits(stamp);
   const run = ++swapRun;
   const next = await withSwaps(stamp, target.original, assetsReady.assets);
   if (run !== swapRun || loaded !== target) return;
@@ -711,10 +739,7 @@ function setTexture(from: string, texture: Texture | null): void {
 function resetSwaps(): void {
   const stamp = hud?.selected();
   if (!stamp) return;
-  ownSwaps.delete(stamp.id);
-  ownTextures.delete(stamp.id);
-  ownFloors.delete(stamp.id);
-  ownSettings.delete(stamp.id);
+  forgetEdits(stamp.id);
   furnishing?.clear(houseKey(stamp));
   edit = null;
   clearHover();
@@ -1339,6 +1364,7 @@ async function viewStamp(stamp: Stamp): Promise<void> {
     if (gen !== loadGen) return;
     // The current build and its layers stay up while the next one loads, then swap in one frame.
     if (!swapBlocks.blocks.size) swapBlocks = swapCatalog(initial.assets);
+    recallEdits(stamp);
     let drawn: Awaited<ReturnType<typeof withSwaps>>;
     const next = await loadSchematicMesh(stamp.schem, initial.assets, initial.texture, async (original) => (drawn = await withSwaps(stamp, original, initial.assets)).volume);
     if (gen !== loadGen) {

@@ -821,6 +821,43 @@ test("swap mode: swap a block from either list, carry it to the next stamp, save
   expect(errors).toEqual([]);
 });
 
+test("edits are still there when the page is loaded again, until undone or saved", async ({ page }) => {
+  const errors = watchErrors(page);
+  await openLoaded(page, `/#/redstone/${andGate.id}`);
+  const probe = () => page.evaluate(() => (window as unknown as { __stampDebug: { snapshot(): { changed: number; textures: object } } }).__stampDebug.snapshot());
+  const kept = () => page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith("stamp-book:edits:")));
+  const changes = page.locator(".save-changes");
+  const design = async () => {
+    await page.locator('[data-list="design"]').click();
+    await page.locator('[aria-label="Materials"] [data-palette]').first().click();
+    await expect(changes).toContainText("textured");
+  };
+  await design();
+  await expect.poll(async () => (await probe()).changed).toBeGreaterThan(0);
+  const before = await probe();
+  await reload(page);
+  await expect(changes).toContainText("textured", { timeout: 20_000 });
+  expect(await probe()).toMatchObject({ changed: before.changed, textures: before.textures });
+
+  await page.locator("#hud-save-undo").click();
+  await expect(changes).toHaveText("As built");
+  expect(await kept()).toEqual([]);
+  await reload(page);
+  await expect.poll(async () => (await snapshot(page).catch(() => null))?.viewingId, { timeout: 20_000 }).toBe(andGate.id);
+  await expect(changes).toHaveText("As built");
+
+  // Once saved as a stamp of its own, the one it came from is as built. Answered here, so the library is left alone.
+  const other = redstone.find((s) => s.id !== andGate.id)!;
+  await page.route("**/import/swap", (route) => route.fulfill({ json: { added: 1, skipped: 0, category: "redstone", id: other.id } }));
+  await design();
+  expect(await kept()).toHaveLength(1);
+  await page.locator("#hud-save-new").click();
+  await page.locator(".save-form button[type=submit]").click();
+  await expect.poll(async () => (await snapshot(page).catch(() => null))?.viewingId, { timeout: 20_000 }).toBe(other.id);
+  expect(await kept()).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
 test("block filter: narrows both block lists as you type, says when nothing matches, and starts over with the next stamp", async ({ page }) => {
   const errors = watchErrors(page);
   const tall = redstone.find((s) => s.id === "redstone-brewing-tower")!;
