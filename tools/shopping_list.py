@@ -80,12 +80,13 @@ def stamp_name_parts(stamp_dir: Path) -> dict[str, str]:
     return {key: str(data[key]) for key in NAME_PARTS if data.get(key)}
 
 
-def stamp_tags(stamp_dir: Path) -> list[str]:
+def stamp_tags(stamp_dir: Path, key: str = "tags") -> list[str]:
+    """What a stamp is and where it belongs; or with "words", what else finds it, such as "couch" for a sofa."""
     stamp_json = stamp_dir / "stamp.json"
     if not stamp_json.is_file():
         return []
     data = json.loads(stamp_json.read_text(encoding="utf-8"))
-    tags = data.get("tags")
+    tags = data.get(key)
     if isinstance(tags, list):
         return [str(tag) for tag in tags if str(tag).strip()]
     return []
@@ -335,6 +336,8 @@ def slim_record(record: dict, details: bool = False) -> dict:
     tags = [t for t in record.get("tags") or [] if t != record["category"]]
     if tags:
         slim["tags"] = tags
+    if details and record.get("words"):
+        slim["words"] = record["words"]
     materials = record.get("materials") or []
     if details and materials:
         slim["blocks"] = sum(int(m["count"]) for m in materials)
@@ -533,6 +536,7 @@ def stamp_record(guides_dir: Path, category: str, stamp_dir: Path, jar: Path) ->
         "name": stamp_name(stamp_dir),
         "parts": stamp_name_parts(stamp_dir),
         "tags": stamp_tags(stamp_dir),
+        "words": stamp_tags(stamp_dir, "words"),
         "summary": stamp_summary(stamp_dir),
         "facts": stamp_facts(stamp_dir),
         "madeFrom": made_from(stamp_dir),

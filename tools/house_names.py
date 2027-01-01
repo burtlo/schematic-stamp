@@ -230,7 +230,7 @@ def main() -> None:
                     "nickname": nickname,
                     "variant": variant,
                     "family_size": len(family),
-                    "tags": [category, nickname],
+                    "tags": stamp.get("tags") or [category],
                 }
             )
             (stamp_dir / "stamp.json").write_text(json.dumps(stamp, indent=2) + "\n", encoding="utf-8")

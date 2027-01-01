@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { commonTags } from "./tags";
+import { commonTags, searchText } from "./tags";
 
 const stamp = (id: string, category: string, tags: string[], shape?: string) => ({ id, name: id, category, tags, shape });
 const barrels = [stamp("a1", "barrels", ["barrel", "round"], "a"), stamp("a2", "barrels", ["barrel", "round"], "a"), stamp("b", "barrels", ["barrel", "round", "tap"]), stamp("c", "barrels", ["barrel"])];
@@ -19,4 +19,10 @@ test("common tags: a tag counts what searching for it finds, names too", () => {
   const named = [...all, stamp("round table", "others", [])];
   assert.deepEqual(commonTags(named, named, "round", 9), [{ tag: "round", count: 3 }]);
   assert.equal(commonTags(all, all, "", 1).length, 1);
+});
+
+test("search text: a stamp's other words find it, and are no tags of its own", () => {
+  const sofa = { ...stamp("sofa", "details", ["sofa"]), words: ["couch", "interior piece"] };
+  assert.ok(searchText(sofa).includes("couch"));
+  assert.deepEqual(commonTags([...all, sofa], [...all, sofa], "couch", 9), []);
 });

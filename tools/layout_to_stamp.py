@@ -452,7 +452,7 @@ def make_stamp(path: Path, dest: Path = DEFAULT_DEST, jar: Path = DEFAULT_JAR) -
     if nickname:
         stamp["nickname"] = nickname
     extra = [t.strip() for t in header.get("tags", "").split(",") if t.strip()]
-    stamp["tags"] = list(dict.fromkeys([category, *([nickname] if nickname else []), *extra]))
+    stamp["tags"] = list(dict.fromkeys([category, *extra]))
     stamp_path.write_text(json.dumps(stamp, indent=2) + "\n", encoding="utf-8")
 
 

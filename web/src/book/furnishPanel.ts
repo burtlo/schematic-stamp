@@ -112,7 +112,7 @@ export function mountFurnishPanel(root: HTMLElement, actions: FurnishActions): (
     const others = info.tiles.filter(({ fits }) => !fits);
     none.hidden = offered && rooms.length > 0 && ready && fitting.length > 0;
     none.textContent = !offered
-      ? 'No furniture in your library yet. Stamps tagged "interior piece" or "interior set" show up here.'
+      ? 'No furniture in your library yet. Stamps with "interior piece" or "interior set" among their tags or words show up here.'
       : !rooms.length ? "No rooms found on this floor to furnish." : !ready ? "Measuring the furniture…" : "Nothing here fits in this room.";
     count.hidden = !ready || !rooms.length || !fitting.length;
     count.textContent = `${fitting.length} ${fitting.length === 1 ? "piece" : "pieces"}${kind ? ` for ${/^[aeiou]/.test(kind) ? "an" : "a"} ${kind}` : ""} ${fitting.length === 1 ? "fits" : "fit"} in ${rooms[selected] ?? "this room"}`;

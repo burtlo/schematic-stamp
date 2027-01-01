@@ -3,7 +3,7 @@ name: Push a Block into a Wall
 category: details
 sourceId: ours
 id: steps-piston-push
-tags: steps, piston
+tags: decor
 description: A piston slides a block into a gap in a wall, then comes away again. Eight steps; the finished build has no redstone left in it.
 legend:
   W minecraft:stone_bricks

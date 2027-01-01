@@ -300,7 +300,7 @@ description = (
 )
 stamp = {
     "id": OUT.name, "category": "redstone", "name": f"Silver Brewer Row of {COUNT} with a Sculk Call Bank",
-    "description": description, "tags": sorted(set(src.get("tags", [])) | {"sculk", "wireless", "brewer"}),
+    "description": description, "tags": sorted(set(src.get("tags", [])) | {"wireless", "brewer", "potion"}),
     "author": src.get("author", ""), "source": src.get("source", ""),
     "nickname": "silver call bank" + (f" {COUNT}" if COUNT != 3 else ""),
     "circuit": {"library": "buildprint", "ports": ports, "signals": signals, "tests": tests},

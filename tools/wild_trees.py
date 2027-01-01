@@ -240,7 +240,7 @@ def main() -> None:
         save_stamp(build_states(states, title), out, stamp_id, CATEGORY, args.jar, name=title,
                    description="An uneven tree with an outline of its own. Its front faces south.")
         stamp = json.loads((out / "stamp.json").read_text(encoding="utf-8"))
-        stamp.update(sourceId=OURS, tags=[CATEGORY, "tree", "wild", word])
+        stamp.update(sourceId=OURS, tags=[CATEGORY, "tree", "wild", f"{word} tree"])
         (out / "stamp.json").write_text(json.dumps(stamp, indent=2) + "\n", encoding="utf-8")
 
 

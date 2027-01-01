@@ -148,7 +148,7 @@ save_stamp(schem, out, STAMP, "redstone", DEFAULT_JAR, name="Sculk Call Bays", a
            source="https://minecraft.wiki/w/Calibrated_Sculk_Sensor", description=description)
 stamp_path = out / "stamp.json"
 stamp = json.loads(stamp_path.read_text(encoding="utf-8"))
-stamp.update({"tags": ["redstone", "sculk", "wireless", "test", "lamp", "brewer"], "nickname": "sculk bays",
+stamp.update({"tags": ["redstone", "wireless", "test", "lamp", "brewer", "potion"], "nickname": "sculk bays",
               "circuit": {"library": "buildprint", "ports": ports, "signals": signals, "tests": tests}})
 stamp["setup"] = SETUP[out.name][1]
 stamp["blockNotes"] = block_notes(out / "schematic.schem")

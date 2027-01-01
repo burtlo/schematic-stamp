@@ -600,7 +600,7 @@ def main() -> None:
         stamp["variant"] = args.variant
     if args.family_size is not None:
         stamp["family_size"] = args.family_size
-    stamp["tags"] = list(dict.fromkeys([category, *([args.nickname] if args.nickname else []), *args.tag]))
+    stamp["tags"] = list(dict.fromkeys([category, *args.tag]))
     stamp_path.write_text(json.dumps(stamp, indent=2) + "\n", encoding="utf-8")
 
 

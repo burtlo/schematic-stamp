@@ -61,7 +61,7 @@ for meta_path in sorted(SRC.glob("*.json")):
     stamp_path = out / "stamp.json"
     stamp = json.loads(stamp_path.read_text(encoding="utf-8"))
     stamp.update({
-        "tags": ["redstone", "circuit", CATEGORY[meta["category"]], DIFFICULTY[meta["difficulty"]]],
+        "tags": ["redstone", "circuit", CATEGORY[meta["category"]]],
         "nickname": NICKNAMES[cid],
         "circuit": {"library": "cubiq", "id": cid, "category": meta["category"],
                     "difficulty": DIFFICULTY[meta["difficulty"]], "ports": ports(meta, shift)},

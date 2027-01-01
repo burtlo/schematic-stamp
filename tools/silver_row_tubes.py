@@ -289,7 +289,7 @@ description = (
 src = json.loads((SRC / "stamp.json").read_text(encoding="utf-8"))
 stamp = {
     "id": OUT.name, "category": "redstone", "name": "Silver Row of 3 with Sculk Call Tubes",
-    "description": description, "tags": sorted(set(src.get("tags", [])) | {"sculk", "wireless", "brewer", "button"}),
+    "description": description, "tags": sorted(set(src.get("tags", [])) | {"wireless", "brewer", "potion"}),
     "author": src.get("author", ""), "source": src.get("source", ""), "nickname": "silver row tubes",
     "circuit": {"library": "buildprint", "ports": ports, "signals": signals, "tests": tests},
 }

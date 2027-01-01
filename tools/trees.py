@@ -446,7 +446,7 @@ def main() -> None:
             title = f"{word.capitalize()} {name}"
             save_stamp(build_states(states, title), out, stamp_id, CATEGORY, args.jar, name=title, description=about)
             stamp = json.loads((out / "stamp.json").read_text(encoding="utf-8"))
-            stamp.update(sourceId=OURS, tags=[CATEGORY, "tree", word])
+            stamp.update(sourceId=OURS, tags=[CATEGORY, "tree", f"{word} tree"])
             (out / "stamp.json").write_text(json.dumps(stamp, indent=2) + "\n", encoding="utf-8")
 
 

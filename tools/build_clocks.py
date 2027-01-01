@@ -17,7 +17,7 @@ CHECKED = " Checked in game on the redstone bench."
 CLOCKS = [
     dict(
         id="redstone-torch-clock", name="Torch clock (adjustable, with an off switch)", nickname="torch clock",
-        tags=["clock", "adjustable", "silent", "easy"], source=WIKI + "/Clock_circuit",
+        tags=["clock"], source=WIKI + "/Clock_circuit",
         # Bottom layer, rows north to south, west to east: lamp; lever, block, torch, dust; the loop back.
         layers=[["..M..", "aSt-.", ".r.-.", ".-R-."]],
         palette={
@@ -47,7 +47,7 @@ CLOCKS = [
     ),
     dict(
         id="redstone-copper-bulb-clock", name="Copper bulb clock (the light is the clock)", nickname="bulb clock",
-        tags=["clock", "copper", "adjustable", "noisy", "easy"], source=WIKI + "/Copper_Bulb",
+        tags=["clock"], source=WIKI + "/Copper_Bulb",
         # Bulb, observer watching it, dust from the observer's back; the loop round to a repeater under the bulb.
         layers=[["LO-", "r.-", "---"]],
         palette={
