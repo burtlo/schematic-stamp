@@ -1999,17 +1999,29 @@ kbd {
   inset: 0;
   z-index: 100;
   display: flex;
-  flex-direction: column;
-  gap: 0.6rem;
-  padding: 0.9rem 1.1rem 1.1rem;
-  background: var(--bg);
+  padding: 0.75rem;
   color: var(--text);
 }
+.book-scrim { position: absolute; inset: 0; background: var(--bg); }
+/* The Stamps panel pulled out (viewer/drawerMotion.ts): what both have is in the same place in both. */
+.book-drawer { position: relative; isolation: isolate; display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 0.5rem 0.3rem 0.5rem 0.75rem; border: 1px solid transparent; }
+.book-frame { position: absolute; z-index: -1; inset: -1px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+.book-nav, .book-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
+.book-nav { min-height: var(--hud-btn); }
+.book-nav .hud-crumb-sep[hidden] { display: none; }
+.book-foot { display: flex; align-items: center; min-height: 2rem; margin: 0.45rem 0.45rem 0 0; padding-left: 7.1rem; }
+.book-foot .hud-corner { left: 0.75rem; bottom: 0.5rem; }
+/* On the panel's edge where the gallery has its own: pull it, or click. */
+.hud-pull { position: absolute; z-index: 1; top: 50%; left: 100%; width: 1.1rem; height: 6rem; margin-top: -3rem; padding: 0; border: 0; background: none; cursor: col-resize; touch-action: none; }
+.hud-pull::before { content: ""; position: absolute; top: 50%; left: 50%; width: 4px; height: 3.5rem; border-radius: 2px; background: rgba(var(--fg-rgb), 0.4); transform: translate(-50%, -50%); transition: height 0.15s ease, background 0.15s ease; }
+.hud-pull:is(:hover, :active)::before { height: 5rem; background: var(--gold); }
+.hud-library:is(.collapsed, .folding, .sharing) .hud-pull, :root[data-phone] .hud-pull { display: none; }
 .book-head {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.6rem;
+  flex-direction: column;
+  gap: 0.4rem;
+  margin-bottom: 0.5rem;
+  padding-right: 0.45rem;
 }
 .book-head select,
 .book-head input,
@@ -2024,30 +2036,42 @@ kbd {
 .book-head button { cursor: pointer; background: rgba(var(--fg-rgb), 0.05); }
 .book-head button:hover:not(:disabled) { border-color: rgba(var(--fg-rgb), 0.35); }
 .book-head button:disabled { opacity: 0.4; cursor: default; }
-.book-close { display: inline-flex; align-items: center; gap: 0.4rem; }
-.book-place { max-width: 16rem; }
+.book-head .book-home { padding: 0; background: rgba(var(--fg-rgb), 0.06); border-color: rgba(var(--fg-rgb), 0.2); border-radius: 8px; color: var(--muted); }
+.book-head .book-home:disabled { opacity: 1; border-color: transparent; background: none; color: var(--gold); }
+.book-head .book-home:hover:not(:disabled) { border-color: var(--gold); color: var(--gold); }
+.book-head .book-close { position: static; flex: none; padding: 0; border-color: rgba(var(--fg-rgb), 0.15); border-radius: 8px; background: none; color: var(--muted); }
+.book-head .book-close:hover { color: var(--text); }
+/* The name of the place, where the panel has it too. */
+:root:not([data-phone]) .book-head .book-place { margin-left: -4px; padding: 0.15rem 0.2rem 0.15rem 0; border-color: transparent; background: none; color: var(--gold); font-size: 1.05rem; font-weight: 700; cursor: pointer; field-sizing: content; }
+:root:not([data-phone]) .book-head .book-place:hover { border-color: rgba(var(--fg-rgb), 0.35); }
+.book-place option { background: rgb(var(--panel-rgb)); color: var(--text); font-size: 0.9rem; font-weight: 400; }
+.book-place { max-width: 20rem; }
 .book-search { flex: 1 1 12rem; min-width: 8rem; }
 .book-layout { display: inline-flex; }
 .book-layout button { display: inline-flex; align-items: center; gap: 0.35rem; border-radius: 0; }
 .book-layout button:first-child { border-radius: 7px 0 0 7px; }
 .book-layout button:last-child { border-radius: 0 7px 7px 0; border-left: 0; }
 .book-layout button[aria-pressed="true"] { background: rgba(var(--accent-rgb), 0.18); border-color: var(--gold); color: var(--gold); }
-.book-count { min-width: 6rem; margin-left: auto; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
-.book-photos { display: inline-flex; align-items: center; gap: 0.4rem; font-variant-numeric: tabular-nums; }
+.book-count { margin-right: auto; color: var(--muted); font-size: 0.75rem; font-variant-numeric: tabular-nums; }
+.book-photos { order: 1; flex: none; display: inline-flex; margin-left: auto; height: 2rem; padding: 0 0.6rem; border: 1px solid rgba(var(--fg-rgb), 0.15); border-radius: 7px; background: none; color: var(--text); font: inherit; cursor: pointer; align-items: center; gap: 0.4rem; font-variant-numeric: tabular-nums; }
+.book-photos:hover:not(:disabled) { border-color: rgba(var(--fg-rgb), 0.35); }
+.book-photos:disabled { opacity: 0.4; cursor: default; }
 .book-photos[hidden] { display: none; }
 .book-photos.working { border-color: var(--gold); color: var(--gold); }
-.book-head .hud-size { flex: 0 1 12rem; min-width: 9rem; margin-right: 0; }
+.book-head .hud-size { min-width: 9rem; margin-right: 0; }
 .book-head .hud-size button { height: auto; padding: 0.2rem 0; border: 0; background: transparent; }
 .book-head .hud-size input { padding: 0; border: 0; background: transparent; }
-.book-filters { display: flex; flex-wrap: wrap; gap: 0.3rem; align-items: center; }
+.book-filters { display: flex; flex-wrap: wrap; gap: 0.3rem; align-items: center; margin-bottom: 0.5rem; }
 .book-body {
+  position: relative;
   flex: 1;
+  min-width: 0;
   min-height: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr) 1.1rem var(--facing, clamp(300px, 32vw, 460px));
 }
 /* Room at the edges for the ring around the stamp in focus. */
-.book-pages { min-width: 0; min-height: 0; margin: -4px 0 0 -4px; padding: 4px; overflow: hidden auto; scrollbar-gutter: stable; overflow-anchor: none; }
+.book-pages { flex: 1; min-width: 0; min-height: 0; margin: -4px 0 0 -4px; padding: 4px; overflow: hidden auto; scrollbar-gutter: stable; overflow-anchor: none; }
 .book-divider { position: relative; cursor: col-resize; touch-action: none; outline: none; }
 .book-divider::before {
   content: "";
@@ -2124,20 +2148,24 @@ kbd {
 .book-star { position: absolute; top: 6px; right: 6px; display: block; line-height: 0; color: var(--gold); }
 .book-star svg { fill: currentColor; }
 .card > .book-star { filter: drop-shadow(0 0 1px rgba(20, 30, 60, 0.9)) drop-shadow(0 1px 1.5px rgba(20, 30, 60, 0.55)); }
-/* How many palettes a build comes in: a rounded corner cut from the card's own edge, so it turns gold along with it. */
+/* The corner lies over the card's edge, so the card cannot cut off what is on it; the picture keeps to its round corners by itself. */
+.book-tile .cards > .card { overflow: visible; background-clip: padding-box; }
+.book-tile .card > img { clip-path: inset(0 round 6px); }
+/* How many palettes a build comes in: a rounded corner of the card's own edge, lifted a little, so it turns gold along with it. */
 .card-count {
   --ear: clamp(1.6rem, 17cqi, 2.1rem);
   position: absolute;
-  right: 0;
-  bottom: 0;
+  right: -2px;
+  bottom: -2px;
   display: grid;
   place-items: center;
   box-sizing: border-box;
   width: var(--ear);
   height: var(--ear);
   padding: calc(var(--ear) * 0.2) 0 0 calc(var(--ear) * 0.2);
-  border-top-left-radius: 100%;
-  background: var(--card-edge);
+  border-radius: 100% 0 8px;
+  background: radial-gradient(circle at 100% 100%, transparent 62%, rgba(20, 35, 80, 0.13)) var(--card-edge);
+  box-shadow: -1px -1px 3px rgba(20, 35, 80, 0.4);
   color: #3d4a66;
   font-size: max(10.5px, var(--ear) * 0.39);
   font-weight: 500;
@@ -2145,6 +2173,7 @@ kbd {
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.02em;
 }
+.book-tile.focus .card-count { right: -4px; bottom: -4px; border-bottom-right-radius: 10px; color: rgb(var(--panel-rgb)); }
 @container (max-width: 105px) { .card > .book-star { top: 3px; right: 3px; } .card > .book-star svg { width: 14px; height: 14px; } }
 .book-grid.as-list .book-row { height: var(--row); align-items: center; gap: 0.7rem; padding-right: 1.6rem; }
 .book-grid.as-list .book-pic { flex: 0 0 calc(var(--row) - 2px); height: calc(var(--row) - 2px); }
@@ -2157,7 +2186,14 @@ kbd {
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
-.book-row-text small { color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.of-blocks { color: var(--muted); -webkit-line-clamp: 1; }
+/* With a description there is room for the blocks too only in the larger rows; the smallest have just their tags. */
+.book-grid:is([data-size="0"], [data-size="1"], [data-size="2"]) .book-row-line + .of-blocks, .book-grid[data-size="0"] .book-row-line { display: none; }
+.book-grid[data-size="1"] .book-row-line { -webkit-line-clamp: 1; }
+/* One row of them: what does not fit is left out whole. */
+.row-tags { display: flex; flex-wrap: wrap; gap: 0.3rem; height: 1.2rem; margin-top: 0.15rem; overflow: hidden; }
+.row-tags small { box-sizing: border-box; height: 1.2rem; padding: 0 0.45rem; border: 1px solid transparent; border-radius: 6px; background: rgba(var(--fg-rgb), 0.09); color: var(--muted); font-size: 11px; line-height: calc(1.2rem - 2px); white-space: nowrap; }
+.row-tags .own { border-color: rgba(var(--fg-rgb), 0.16); background: none; }
 .book-empty { color: var(--muted); }
 .book-facing {
   min-height: 0;
@@ -2764,6 +2800,7 @@ button.page-over:hover { background: rgba(12, 20, 38, 0.85); }
 
 /* The picture of a build on its way between its tile and the 3D view (viewer/flight.ts). */
 .flight { position: fixed; z-index: 200; top: 0; left: 0; transform-origin: 0 0; pointer-events: none; will-change: transform, opacity; }
+.flight.under { z-index: 2; }
 .flight img { display: block; width: 100%; height: 100%; object-fit: cover; filter: url(#picture-cutout); clip-path: inset(3px); }
 .flight.photo img { filter: none; clip-path: none; border-radius: 12px; }
 .in-flight { visibility: hidden; }
@@ -2868,7 +2905,7 @@ button.page-over:hover { background: rgba(12, 20, 38, 0.85); }
 
 /* The full-screen book on a phone: the stamps get the room, and the build in focus a card with a small picture. */
 @media (max-width: 600px) and (min-height: 481px) {
-  .book-view { gap: 0.5rem; padding: 0.6rem 0.75rem 0.75rem; }
+  .book-view { padding: 0.6rem 0.75rem 0.75rem; }
   .book-head { gap: 0.45rem; }
   .book-place { flex: 1 1 calc(100% - 8rem); min-width: 0; max-width: none; }
   .book-search { flex: 1 1 calc(100% - 7rem); }
@@ -2910,8 +2947,17 @@ button.page-over:hover { background: rgba(12, 20, 38, 0.85); }
   .book-view { bottom: var(--tabs); padding-bottom: 0.6rem; padding-top: max(0.6rem, env(safe-area-inset-top, 0px)); }
   .book-only-phone { display: inline-flex; align-items: center; justify-content: center; min-height: 2.35rem; }
   button.book-only-phone { flex: none; width: 2.6rem; padding: 0; }
-  .book-sort { flex: 1 1 7rem; min-width: 0; }
-  .book-close { display: none; }
+  .book-sort { flex: 1 1 7rem; min-width: 0; min-height: 2.35rem; }
+  /* All in one row that wraps, and no panel around it. */
+  .book-drawer { padding: 0; border: 0; }
+  .book-head { flex-flow: row wrap; align-items: center; padding-right: 0; }
+  .book-nav, .book-tools { display: contents; }
+  .book-backdrop { order: 1; }
+  .book-search { order: 2; }
+  .book-layout { order: 3; }
+  .book-count, .book-sort { order: 4; }
+  .book-size { order: 5; }
+  .book-nav .hud-crumb-sep, .book-frame, .book-foot, .book-home, .book-head .book-close { display: none; }
   /* What to do with the build in focus, said in full. */
   .page-open { display: none; }
   .page-go { display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; width: 100%; max-width: 20rem; min-height: 2.6rem; margin: 0.6rem 0 0.35rem; padding: 0 1rem; border: 0; border-radius: 9px; background: var(--gold); color: rgb(var(--panel-rgb)); font: inherit; font-size: 1rem; font-weight: 700; cursor: pointer; transition: transform 0.12s ease; }
@@ -2930,7 +2976,15 @@ button.page-over:hover { background: rgba(12, 20, 38, 0.85); }
 /* On its side the card is as low as the screen: the small picture there too. */
 @media (max-height: 480px) {
   :root[data-phone] {
-    .book-view { gap: 0.4rem; padding-top: 0.5rem; }
+    .book-view { padding-top: 0.5rem; }
+    /* The row goes over both sides. */
+    .book-body { grid-template-rows: auto auto minmax(0, 1fr); }
+    .book-drawer { display: contents; }
+    .book-head { grid-area: 1 / 1 / 2 / -1; gap: 0.6rem; margin-bottom: 0.4rem; }
+    .book-filters { grid-area: 2 / 1 / 3 / -1; }
+    .book-pages { grid-area: 3 / 1; }
+    .book-divider { grid-area: 3 / 2; }
+    .book-facing { grid-area: 3 / 3; }
     .book-facing { padding: 0.7rem; }
     .page-picture { float: left; width: 5.5rem; margin-right: 0.75rem; }
     .page-shot { height: 5.5rem; }

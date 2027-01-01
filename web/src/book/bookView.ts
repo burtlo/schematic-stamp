@@ -9,7 +9,7 @@ import type { BackdropPicker } from "./backdropPicker";
 import { backdropAttrs } from "./backdrops";
 import { returnTo, takeOff } from "../viewer/flight";
 import { shadeEdges } from "../viewer/edgeShade";
-import { fadePage } from "../viewer/panelMotion";
+import { pullDrawer, type Sides } from "../viewer/drawerMotion";
 import { mountBuildPage, type PageSource } from "./buildPage";
 import { icon } from "../icons/icons";
 import { mountPhotoButton, type PhotoButton } from "./photos";
@@ -51,10 +51,11 @@ export type BookSource = PageSource & {
   sorts: () => { value: string; label: string }[];
   sort: () => string;
   setSort: (value: string) => void;
+  /** The viewer's panels this one is pulled out of, and the app's own buttons, which stay where they are. */
+  sides: () => Sides;
+  corner: () => HTMLElement;
   /** The book is on its way out. */
   onClose: () => void;
-  /** One line under the name in the list layout. */
-  describe: (stamp: Stamp) => string;
 };
 
 export type BookView = {
@@ -177,30 +178,44 @@ export function mountBookView(source: BookSource): BookView {
     node.setAttribute("aria-modal", "true");
     node.setAttribute("aria-label", "Stamp book, full screen");
     node.innerHTML = `
-      <header class="book-head">
-        <button type="button" class="book-close" data-close title="Back to the 3D view (Esc)" aria-label="Back to the 3D view">${icon("bookOpen", 18)}<span>3D view</span></button>
-        <button type="button" class="book-only-phone" data-to-categories title="All categories" aria-label="All categories">${icon("bookOpen", 18)}</button>
-        <select class="book-place" aria-label="Browse"></select>
-        <button type="button" class="backdrop-button book-backdrop"><i class="backdrop-chip"></i></button>
-        <input class="book-search" type="search" placeholder="Search names or blocks" autocomplete="off" aria-label="Search">
-        <span class="book-layout" role="group" aria-label="Show as">
-          <button type="button" data-book-layout="pictures" title="Big pictures (B switches)">${icon("grid", 15)}<span>Pictures</span></button>
-          <button type="button" data-book-layout="list" title="Two columns with descriptions (B switches)">${icon("rows", 15)}<span>List</span></button>
-        </span>
-        <span class="book-count" aria-live="polite"></span>
-        <button type="button" class="book-photos" hidden></button>
-        <select class="book-sort book-only-phone" aria-label="Sort stamps">${source.sorts().map(({ value, label }) => `<option value="${value}">${esc(label)}</option>`).join("")}</select>
-        <span class="hud-size book-size" role="group" aria-label="Size of the stamps">
-          <button type="button" data-book-size="-1" title="Smaller" aria-label="Smaller">${icon("grid", 12)}</button>
-          <input type="range" min="0" max="${BOOK_SIZES.pictures.length - 1}" step="1" title="Size of the stamps" aria-label="Size">
-          <button type="button" data-book-size="1" title="Larger" aria-label="Larger">${icon("grid", 19)}</button>
-        </span>
-      </header>
-      <div class="book-filters"></div>
+      <div class="book-scrim"></div>
       <div class="book-body">
-        <div class="book-pages"><div class="book-grid"></div></div>
+        <div class="book-drawer">
+          <div class="book-frame"></div>
+          <header class="book-head">
+            <div class="book-nav">
+              <button type="button" class="hud-home book-home" data-home title="All stamps" aria-label="All stamps">${icon("bookOpen", 18)}</button>
+              <span class="hud-crumb-sep" aria-hidden="true">/</span>
+              <button type="button" class="book-only-phone" data-to-categories title="All categories" aria-label="All categories">${icon("bookOpen", 18)}</button>
+              <select class="book-place" aria-label="Browse"></select>
+              <span class="book-count book-aside" aria-live="polite"></span>
+              <button type="button" class="panel-corner book-close" data-close title="Back to the viewer (Esc)" aria-label="Back to the viewer">${icon("minimize", 15)}</button>
+            </div>
+            <div class="book-tools">
+              <input class="book-search" type="search" placeholder="Search names or blocks" autocomplete="off" aria-label="Search">
+              <span class="book-layout" role="group" aria-label="Show as">
+                <button type="button" data-book-layout="pictures" title="Big pictures (B switches)">${icon("grid", 15)}<span>Pictures</span></button>
+                <button type="button" data-book-layout="list" title="Two columns with descriptions (B switches)">${icon("rows", 15)}<span>List</span></button>
+              </span>
+              <select class="book-sort" aria-label="Sort stamps">${source.sorts().map(({ value, label }) => `<option value="${value}">${esc(label)}</option>`).join("")}</select>
+              <button type="button" class="backdrop-button book-backdrop"><i class="backdrop-chip"></i></button>
+            </div>
+          </header>
+          <div class="book-filters"></div>
+          <div class="book-pages"><div class="book-grid"></div></div>
+          <footer class="book-foot">
+            <button type="button" class="book-photos book-aside" hidden></button>
+            <span class="hud-size book-size" role="group" aria-label="Size of the stamps">
+              <button type="button" data-book-size="-1" title="Smaller" aria-label="Smaller">${icon("grid", 12)}</button>
+              <input type="range" min="0" max="${BOOK_SIZES.pictures.length - 1}" step="1" title="Size of the stamps" aria-label="Size">
+              <button type="button" data-book-size="1" title="Larger" aria-label="Larger">${icon("grid", 19)}</button>
+            </span>
+          </footer>
+        </div>
         <div class="book-divider" role="separator" aria-orientation="vertical" aria-label="Width of the details" tabindex="0" title="Drag to resize; double-click for the usual size"></div>
       </div>`;
+    // A phone has no room for a row of its own under the stamps.
+    if (document.documentElement.hasAttribute("data-phone")) node.querySelector(".book-tools")!.append(node.querySelector(".book-size")!);
     node.querySelector(".book-body")!.append(page.el);
     node.addEventListener("click", onClick);
     node.addEventListener("dblclick", (event) => {
@@ -244,6 +259,11 @@ export function mountBookView(source: BookSource): BookView {
     // Its own clicks may have redrawn what was clicked, so ask where the click went, not what holds it now.
     if (event.composedPath().includes(page.el)) return;
     if (target.closest("[data-close]")) return close();
+    if (target.closest("[data-home]")) {
+      source.goTo("");
+      if (source.search()) source.setSearch("");
+      return refresh();
+    }
     if (target.closest(".book-backdrop")) return source.backdrop.press();
     if (target.closest("[data-to-categories]")) return source.toCategories();
     const layoutBtn = target.closest<HTMLElement>("[data-book-layout]");
@@ -344,6 +364,7 @@ export function mountBookView(source: BookSource): BookView {
         grid.style.gridAutoRows = `${rowHeight}px`;
         grid.style.setProperty("--row", `${rowHeight}px`);
         grid.classList.toggle("as-list", layout === "list");
+        grid.dataset.size = String(sizes[layout]);
         for (const img of grid.querySelectorAll("img")) if (img.complete && img.naturalWidth) img.classList.add("loaded");
         markFocus();
       },
@@ -366,12 +387,19 @@ export function mountBookView(source: BookSource): BookView {
     // On the card itself, which lies somewhere else in its tile for each build.
     const marks = layout === "list" ? "" : star + (palettes > 1 ? `<span class="card-count" title="${palettes} palettes">${palettes}</span>` : "");
     const pic = `<span class="book-pic ${card.cls}" style="${card.style}"${colour}><span class="card"${back}><img src="${esc(big)}" alt="" decoding="async" draggable="false">${marks}</span></span>`;
-    const facts = [stamp.fit ? stamp.fit.join("×") : stamp.size, stamp.blocks ? `${stamp.blocks} blocks` : "", layout === "list" && palettes > 1 ? `${palettes} palettes` : ""].filter(Boolean).join(" · ");
+    const facts = [stamp.fit ? stamp.fit.join("×") : stamp.size, stamp.blocks ? `${stamp.blocks} blocks` : ""].filter(Boolean);
     const on = index === focus ? " focus" : "";
     if (layout === "list") {
-      return `<button type="button" class="book-row${on}" data-index="${index}" title="${title}">${pic}<span class="book-row-text"><b>${esc(stamp.name)}</b><span class="book-row-line">${esc(source.describe(stamp))}</span><small>${esc(source.label(stamp.category))}${facts ? ` · ${esc(facts)}` : ""}</small></span>${star}</button>`;
+      const more = [stamp.kinds ? `${stamp.kinds} ${stamp.kinds === 1 ? "kind" : "kinds"}` : "", palettes > 1 ? `${palettes} palettes` : "", stamp.steps ? `${stamp.steps} steps` : ""];
+      // Its category only where others are around it.
+      if (source.tab() !== stamp.category) more.push(source.label(stamp.category));
+      const chip = (text: string, cls = "") => `<small${cls}>${esc(text)}</small>`;
+      const chips = [...facts, ...more].filter(Boolean).map((text) => chip(text!)).join("") + (stamp.tags ?? []).filter((tag) => tag !== stamp.category).slice(0, 6).map((tag) => chip(tag, ' class="own"')).join("");
+      const main = (stamp.main ?? []).join(", ");
+      const lines = (stamp.summary ? `<span class="book-row-line">${esc(stamp.summary)}</span>` : "") + (main ? `<span class="book-row-line of-blocks">${esc(main)}</span>` : "");
+      return `<button type="button" class="book-row${on}" data-index="${index}" title="${title}">${pic}<span class="book-row-text"><b>${esc(stamp.name)}</b>${lines}<span class="row-tags">${chips}</span></span>${star}</button>`;
     }
-    return `<button type="button" class="book-tile${on}" data-index="${index}" title="${title}">${pic}<span class="book-name">${esc(stamp.name)}</span><small class="book-facts">${esc(facts)}</small></button>`;
+    return `<button type="button" class="book-tile${on}" data-index="${index}" title="${title}">${pic}<span class="book-name">${esc(stamp.name)}</span><small class="book-facts">${esc(facts.join(" · "))}</small></button>`;
   }
 
   /** Mark the stamp in focus among the tiles on screen. */
@@ -414,9 +442,13 @@ export function mountBookView(source: BookSource): BookView {
   function renderHead(): void {
     const select = el!.querySelector<HTMLSelectElement>(".book-place")!;
     const tab = source.tab();
+    el!.querySelector<HTMLButtonElement>(".book-home")!.disabled = !tab && !source.search();
+    el!.querySelector<HTMLElement>(".hud-crumb-sep")!.hidden = !tab;
+    // Beside it stands how many are shown, which a phone has no room for.
+    const phone = document.documentElement.hasAttribute("data-phone");
     select.innerHTML = source
       .places()
-      .map((place) => `<option value="${esc(place.tab)}"${place.tab === tab ? " selected" : ""}>${esc(place.label)} (${place.count})</option>`)
+      .map((place) => `<option value="${esc(place.tab)}"${place.tab === tab ? " selected" : ""}>${esc(place.label)}${place.tab === tab && !phone ? "" : ` (${place.count})`}</option>`)
       .join("");
     const search = el!.querySelector<HTMLInputElement>(".book-search")!;
     if (document.activeElement !== search) search.value = source.search();
@@ -478,7 +510,7 @@ export function mountBookView(source: BookSource): BookView {
 
   function onKey(event: KeyboardEvent): void {
     if (!el || event.ctrlKey || event.altKey || event.metaKey) return;
-    if (document.querySelector(".pop-out.open")) return;
+    if (document.querySelector(".pop-out.open, .dialog-overlay:not([hidden])")) return;
     const target = event.target as HTMLElement;
     // Text being typed over has its own keys, and so do the page's buttons.
     if (target.isContentEditable || target.closest?.(".type-choice")) return;
@@ -515,6 +547,7 @@ export function mountBookView(source: BookSource): BookView {
       event.preventDefault();
       return source.pressKeep(current()!.id);
     }
+    if (key === "o") return close();
     if (key === "b") return setLayout(layout === "list" ? "pictures" : "list");
     if (key === "/") {
       event.preventDefault();
@@ -554,6 +587,20 @@ export function mountBookView(source: BookSource): BookView {
     if (!same) showFocus();
   }
 
+  /** The theme, shortcuts and credits keep their place under the stamps, and go back to the viewer with it. */
+  let returnCorner: (() => void) | null = null;
+  function lendCorner(node: HTMLElement): void {
+    if (document.documentElement.hasAttribute("data-phone")) return;
+    const corner = source.corner();
+    const home = corner.parentElement!;
+    node.querySelector(".book-foot")!.append(corner);
+    returnCorner = () => {
+      returnCorner = null;
+      corner.replaceWith(corner.cloneNode(true));
+      home.append(corner);
+    };
+  }
+
   function open(): void {
     if (el) return;
     el = build();
@@ -576,7 +623,8 @@ export function mountBookView(source: BookSource): BookView {
     if (stamps.length) showFocus();
     window.addEventListener("keydown", onKey, true);
     window.addEventListener("resize", onResize);
-    fadePage(el, true);
+    lendCorner(el);
+    pullDrawer(el, source.sides(), true);
     if (at >= 0) returnTo(source.selectedId(), pictureOf(stamps[at]));
     el.querySelector<HTMLElement>(`[data-index="${focus}"]`)?.focus({ preventScroll: true });
   }
@@ -597,7 +645,8 @@ export function mountBookView(source: BookSource): BookView {
     source.closeKeep();
     source.backdrop.close();
     source.onClose();
-    fadePage(node, false, () => node.remove());
+    returnCorner?.();
+    pullDrawer(node, source.sides(), false, () => node.remove());
   }
 
   return { open, close: () => close(), leave: () => close(false), isOpen: () => !!el, refresh, refreshPage: () => void (el && renderFacing()), photos: () => photos };

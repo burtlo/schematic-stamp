@@ -1458,7 +1458,7 @@ function mountShortcutsAndExtras(): void {
     { group: "Stamps", keys: ["F"], match: ["f"], label: "Put the open stamp in Favorites, or take it out", run: () => hud?.toggleStar() },
     { group: "Stamps", keys: ["C"], match: ["c"], label: "Choose what the open stamp is in: Favorites and your collections", run: () => hud?.toggleCollections() },
     { group: "Stamps", keys: ["F2"], match: ["F2"], label: "Rename the open stamp, or click its name", run: () => hud?.renameOpen() },
-    { group: "Stamps", keys: ["O"], match: ["o"], label: "Browse full screen, a page at a time", run: () => hud?.openBook() },
+    { group: "Stamps", keys: ["O"], match: ["o"], label: "The gallery: all stamps, large", run: () => hud?.openBook() },
     { group: "Furnish", keys: ["R"], match: ["r"], label: "Turn the piece of furniture in hand, or the one chosen", run: () => furnishing?.turn() || camera.act("recenter") },
     { group: "Furnish", keys: ["Delete"], match: ["Delete"], label: "Take the chosen piece out", run: () => furnishing?.remove() },
     { group: "Blocks", keys: ["Click"], match: [], label: "Select a block in the view, so pointing at others changes nothing; zooming in centers it", run: () => {} },

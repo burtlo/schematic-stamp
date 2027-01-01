@@ -53,6 +53,7 @@ import { mountPictureOutlines, outlineOf } from "./pictureOutline";
 import { addRecent, readRecent, writeRecent } from "./recent";
 import { mountStartPage } from "./startPage";
 import { mountBackdropPicker, type BackdropPicker } from "./backdropPicker";
+import { bindPull } from "../viewer/drawerMotion";
 import { backdropAttrs, EVERYWHERE, mountBackdrops, placeBackdrop, placeBackdropAttrs, readBackdrops, repaintBackdrops, setBackdrop, stampBackdrop, tagPlace, writeBackdrops, type Backdrops } from "./backdrops";
 import { cardTile, indexShapes, onePerShape, shapeIndex } from "./shapes";
 import { isDialogOpen } from "../viewer/overlays";
@@ -1909,7 +1910,7 @@ export function mountStampHud(
           <h2 id="hud-library-title">Stamps</h2>
           <span class="hud-nav-count" id="hud-library-count"></span>
         </div>
-        <button type="button" class="panel-corner hud-book-open" id="hud-book-open" title="Browse full screen (O)" aria-label="Browse full screen">${icon("maximize", 15)}</button>
+        <button type="button" class="panel-corner hud-book-open" id="hud-book-open" title="Open the gallery (O)" aria-label="Open the gallery">${icon("maximize", 15)}</button>
         <input id="hud-search" type="search" placeholder="Search stamps or blocks" autocomplete="off">
         <div class="hud-block-filter" id="hud-block-filter" hidden></div>
         <div class="hud-library-tools">
@@ -1928,6 +1929,7 @@ export function mountStampHud(
         <nav id="hud-categories" class="hud-cat-list" aria-label="Categories"></nav>
         <div id="hud-library-grid" class="hud-library-grid"></div>
       </div>
+      <button type="button" class="hud-pull" id="hud-pull" title="Pull out into the gallery (O)" aria-label="Open the gallery" tabindex="-1"></button>
       <div class="hud-library-foot" id="hud-library-foot">
         <span class="hud-size" role="group" aria-label="Size of the stamps">
           <button type="button" data-size-step="-1" title="Smaller" aria-label="Smaller">${icon("grid", 12)}</button>
@@ -2202,6 +2204,7 @@ export function mountStampHud(
     show: (on) => changeBackdrops({ ...backdrops, on }),
   });
   root.querySelector("#hud-backdrop")!.addEventListener("click", () => backdropPicker!.press());
+  const corner = root.querySelector<HTMLElement>(".hud-corner")!;
   book = mountBookView({
     stamps: () => (showingCategories() ? onePerShape(sortStamps(catalog.stamps, state.sort), state.selectedId, shapes.covers) : gridStamps),
     place: () => placeLabel(state.tab),
@@ -2262,6 +2265,8 @@ export function mountStampHud(
       state.sort = sortMenu.value = value as LibrarySort;
       render();
     },
+    sides: () => ({ left: root.querySelector<HTMLElement>(".hud-library")!, right: root.querySelector<HTMLElement>("#hud-materials") }),
+    corner: () => corner,
     onClose: () => panelPhotos?.check(),
     isStarred: (id) => state.favorites.includes(id),
     toggleStar: (id) => setKept("favorites", id, !state.favorites.includes(id)),
@@ -2274,7 +2279,6 @@ export function mountStampHud(
       refresh: () => backdropPicker!.refresh(),
       close: () => backdropPicker!.close(),
     },
-    describe: rowDetail,
     facts: factsHtml,
     licence: (stamp) => licenceOf(stamp.src, catalog.sources),
     details: loadMaterials,
@@ -2284,6 +2288,7 @@ export function mountStampHud(
   });
   shadeEdges(root.querySelector<HTMLElement>(".hud-library-scroll")!);
   root.querySelector("#hud-book-open")!.addEventListener("click", () => book?.open());
+  bindPull(root.querySelector<HTMLElement>("#hud-pull")!, () => book?.open());
   root.querySelector("#hud-block-filter")!.addEventListener("click", (event) => onBlockFilterClick(event.target as HTMLElement));
   root.querySelector("#hud-place-tools")!.addEventListener("click", onPlaceToolsClick);
 
