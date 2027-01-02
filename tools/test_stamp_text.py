@@ -113,6 +113,46 @@ class RenameTests(unittest.TestCase):
             save_stamp(mock.MagicMock(), self.stamp, "paper-1", "houses", Path("none.jar"), name="Paper Rocket 1", description="Tall")
         self.assertEqual((self.read()["description"], self.read()["setup"], self.read()["name"]), ("A bakery", ["Flip it"], "Paper Rocket 1"))
 
+    def retag(self, add: list[str] = [], remove: list[str] = [], stamps: tuple[str, ...] = ("paper-1",)) -> dict:
+        return add_stamps.retag({"stamps": [{"category": "houses", "id": stamp} for stamp in stamps], "add": add, "remove": remove})["tags"]
+
+    def test_tags_go_on_and_off_every_palette_and_each_keeps_its_own(self) -> None:
+        other = self.stamp.parent / "paper-2"
+        other.mkdir()
+        (other / "schematic.schem").write_bytes(b"as built")
+        (other / "stamp.json").write_text(json.dumps({"tags": ["houses", "tower", "overgrown"]}), encoding="utf-8")
+        both = ("paper-1", "paper-2")
+        self.assertEqual(self.retag(["  Market_Stall! "], stamps=both), {"paper-1": ["market stall"], "paper-2": ["tower", "overgrown", "market stall"]})
+        self.assertEqual(self.read(), {**self.info, "tags": ["market stall"], "edited": ["tags"]})
+        rows = json.loads(self.catalog.read_text(encoding="utf-8"))["stamps"]
+        self.assertEqual([row.get("tags") for row in rows], [["market stall"], None])
+        self.assertEqual(self.retag(["tower"], ["market stall", "nothing"], stamps=both), {"paper-1": ["tower"], "paper-2": ["tower", "overgrown"]})
+        self.retag(remove=["tower"])
+        self.assertEqual(self.read()["tags"], [])
+        self.assertNotIn("tags", json.loads(self.catalog.read_text(encoding="utf-8"))["stamps"][0])
+
+    def test_a_folder_name_chosen_as_a_tag_stays_in_the_catalog(self) -> None:
+        from shopping_list import slim_record, stamp_tags
+
+        self.assertEqual(self.retag(["houses"]), {"paper-1": ["houses"]})
+        record = {"id": "paper-1", "category": "houses", "name": "P", "size": "1×1×1", "tags": stamp_tags(self.stamp), "tagsEdited": "tags" in self.read()["edited"]}
+        self.assertEqual(slim_record(record)["tags"], ["houses"])
+
+    def test_refuses_bad_tags_and_changes_nothing_when_saving_fails(self) -> None:
+        for add, stamps in (([" - "], ("paper-1",)), (["x" * 41], ("paper-1",)), (["Favorites"], ("paper-1",)), ([f"t{n}" for n in range(31)], ("paper-1",)), (["fine"], ()), (["fine"], ("paper-1", "nope"))):
+            with self.subTest(add=add[0], stamps=stamps), self.assertRaises(ValueError):
+                self.retag(add, stamps=stamps)
+        self.catalog.write_text("{", encoding="utf-8")
+        with self.assertRaises(ValueError):
+            self.retag(["tower"])
+        self.assertEqual(self.read(), self.info)
+
+    def test_importing_again_keeps_the_tags(self) -> None:
+        self.retag(["bakery"])
+        with mock.patch("extract_library.materials_for_schem", return_value=[]), mock.patch("extract_library.generated", return_value=self.stamp / "materials.json"):
+            write_stamp_files(self.stamp, "paper-1", "houses", Path("none.jar"), name="Paper Rocket 1")
+        self.assertEqual(self.read()["tags"], ["bakery"])
+
 
 if __name__ == "__main__":
     unittest.main()

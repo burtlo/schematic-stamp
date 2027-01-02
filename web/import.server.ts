@@ -75,6 +75,7 @@ function whereInbox(repo: string): Promise<string> {
  *   POST /import/swap saves a stamp with other solid blocks, furniture put in, or only some of its layers, as a new stamp;
  *   POST /import/send puts a stamp in the game folders; POST /import/rename gives one another name;
  *   POST /import/describe changes its description or setup notes;
+ *   POST /import/tags puts tags on stamps or takes them off;
  * - GET /import/game tells whether there are game folders to put stamps in;
  * - GET /photos tells how photographing goes; POST /photos starts or stops it (tools/photos.py --web);
  * - tools/watch_stamps.py runs alongside, importing whatever is dropped in the inbox;
@@ -200,7 +201,7 @@ export function importStamps(repo: string): Plugin {
           const reply =
             match[1] === "category"
               ? await runTool(repo, [path.join(repo, "tools", "add_stamps.py"), "--new-category", String(JSON.parse(body.toString("utf8")).title ?? "")])
-              : ["swap", "send", "rename", "describe"].includes(match[1])
+              : ["swap", "send", "rename", "describe", "tags"].includes(match[1])
                 ? await runTool(repo, [path.join(repo, "tools", "add_stamps.py"), `--${match[1]}`], body)
                 : await runTool(repo, [path.join(repo, "tools", "add_stamps.py"), "--batch", match[1]], body);
           send(res, reply.status, reply.json);

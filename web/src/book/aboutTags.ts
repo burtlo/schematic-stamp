@@ -1,6 +1,7 @@
 import { animateResize } from "../viewer/panelMotion";
 import { tellingTags } from "./similar";
 import type { Stamp } from "./stampBook";
+import { editTagsHtml } from "./tagEditor";
 
 const esc = (text: string) => text.replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch]!);
 
@@ -10,12 +11,13 @@ const GAP = 8;
 
 /**
  * A stamp's tags at the end of the line with its description, so that they take no height of their own. What does not
- * fit waits behind "+2"; pressed, that gives them lines of their own.
+ * fit waits behind "+2"; pressed, that gives them lines of their own. Last comes the button to `edit` them.
  */
-export function mountAboutTags(box: HTMLElement, toggle: (tag: string) => void): (stamp: Stamp, chosen: string[]) => void {
+export function mountAboutTags(box: HTMLElement, toggle: (tag: string) => void, edit: () => void): (stamp: Stamp, chosen: string[]) => void {
   const row = box.parentElement!;
   const line = row.querySelector<HTMLElement>(".about-line")!;
   let drawn = "";
+  box.innerHTML = editTagsHtml(false);
   let shownId = "";
 
   /** What the other things on the line need. */
@@ -28,6 +30,7 @@ export function mountAboutTags(box: HTMLElement, toggle: (tag: string) => void):
   function fit(): void {
     const tags = [...box.querySelectorAll<HTMLElement>("[data-about-tag]")];
     const more = box.querySelector<HTMLElement>("[data-more-tags]");
+    const last = box.querySelector<HTMLElement>("[data-edit-tags]")!;
     if (!tags.length || !more || !row.clientWidth) return;
     for (const tag of tags) tag.hidden = false;
     const all = box.classList.contains("all") || row.querySelector(".about-text.open") !== null;
@@ -37,7 +40,7 @@ export function mountAboutTags(box: HTMLElement, toggle: (tag: string) => void):
     if (all) return;
     const room = row.clientWidth - taken();
     // They overflow to the left, which scrollWidth leaves out.
-    const wide = () => [...tags, more].reduce((sum, each) => sum + (each.hidden ? 0 : each.offsetWidth + GAP / 2), 0);
+    const wide = () => [...tags, more, last].reduce((sum, each) => sum + (each.hidden ? 0 : each.offsetWidth + GAP / 2), 0);
     for (let left = tags.length - 1; left >= 0 && wide() > room; left -= 1) {
       tags[left].hidden = true;
       more.hidden = false;
@@ -50,6 +53,7 @@ export function mountAboutTags(box: HTMLElement, toggle: (tag: string) => void):
     const target = event.target as HTMLElement;
     const tag = target.closest<HTMLElement>("[data-about-tag]");
     if (tag) return toggle(tag.dataset.aboutTag!);
+    if (target.closest("[data-edit-tags]")) return edit();
     if (!target.closest("[data-more-tags]")) return;
     const from = row.getBoundingClientRect().height;
     box.classList.toggle("all");
@@ -69,10 +73,10 @@ export function mountAboutTags(box: HTMLElement, toggle: (tag: string) => void):
       .join("");
     if (stamp.id !== shownId) box.classList.remove("all");
     shownId = stamp.id;
-    box.hidden = !tags.length;
+    box.hidden = false;
     if (drawn !== html) {
       drawn = html;
-      box.innerHTML = html && `${html}<button type="button" class="more" data-more-tags aria-label="All tags"></button>`;
+      box.innerHTML = (html && `${html}<button type="button" class="more" data-more-tags aria-label="All tags"></button>`) + editTagsHtml(Boolean(html));
     }
     fit();
   };

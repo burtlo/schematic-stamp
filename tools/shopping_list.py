@@ -92,6 +92,11 @@ def stamp_tags(stamp_dir: Path, key: str = "tags") -> list[str]:
     return []
 
 
+def shown_tags(tags: list[str], folder: str, edited: bool) -> list[str]:
+    """A stamp's tags without the name of its folder, unless that says what it is or someone chose the tags in the viewer."""
+    return [tag for tag in tags if edited or tag != folder or tag in FOLDERS_AS_TAGS]
+
+
 def first_sentence(text: str, limit: int = 110) -> str:
     """The first sentence of a description, cut at a word near the limit."""
     text = " ".join(text.split())
@@ -337,7 +342,7 @@ def slim_record(record: dict, details: bool = False) -> dict:
         "name": record["name"],
         "size": record["size"],
     }
-    tags = [t for t in record.get("tags") or [] if t != record["category"] or t in FOLDERS_AS_TAGS]
+    tags = shown_tags(record.get("tags") or [], record["category"], bool(record.get("tagsEdited")))
     if tags:
         slim["tags"] = tags
     if details and record.get("words"):
@@ -540,6 +545,7 @@ def stamp_record(guides_dir: Path, category: str, stamp_dir: Path, jar: Path) ->
         "name": stamp_name(stamp_dir),
         "parts": stamp_name_parts(stamp_dir),
         "tags": stamp_tags(stamp_dir),
+        "tagsEdited": "tags" in stamp_tags(stamp_dir, "edited"),
         "words": stamp_tags(stamp_dir, "words"),
         "summary": stamp_summary(stamp_dir),
         "facts": stamp_facts(stamp_dir),

@@ -6,6 +6,7 @@
     python tools/add_stamps.py --swap < swap.json            save a stamp with other solid blocks or only some layers; prints JSON
     python tools/add_stamps.py --send < stamp.json            put a stamp in the game folders; prints JSON
     python tools/add_stamps.py --rename < rename.json         give a stamp another name; prints JSON
+    python tools/add_stamps.py --tags < tags.json            put tags on stamps or take them off; prints JSON
     python tools/add_stamps.py --describe < text.json        change its description or setup notes; prints JSON
 """
 from __future__ import annotations
@@ -31,7 +32,7 @@ from game_copy import copy_to_games, put_in_games
 from make_thumbs import write_thumb
 from litematic_to_schem import DEFAULT_JAR, convert, save_stamp
 from schem_io import as_v2, load_schem
-from shopping_list import add_saved_stamp, replace_json, stamp_summary
+from shopping_list import add_saved_stamp, replace_json, shown_tags, stamp_summary
 from stamp_config import voice_profiles
 from stamp_lock import exclusive
 from stamp_variant import Furniture, Layers, save_swapped
@@ -46,6 +47,9 @@ MAX_NAME = 120
 MAX_DESCRIPTION = 5000
 MAX_STEPS = 50
 MAX_STEP = 1000
+MAX_TAG = 40
+MAX_TAGS = 30
+MAX_RETAG = 500
 MAX_BATCH_BYTES = 128 * 1024**2
 MAX_ZIP_BYTES = 256 * 1024**2
 
@@ -68,7 +72,7 @@ def new_category(title: str) -> str:
     The catalog gets the category straight away, so the viewer can show it before anything is imported.
     """
     name = re.sub(r"[^a-z0-9]+", "_", title.strip().lower()).strip("_")
-    if not re.fullmatch(r"[a-z0-9]+(?:_[a-z0-9]+)*", name) or len(name) > 40 or name in ("favorites", "category", "info", "swap", "send", "rename", "describe", "game", "kept"):
+    if not re.fullmatch(r"[a-z0-9]+(?:_[a-z0-9]+)*", name) or len(name) > 40 or name in ("favorites", "category", "info", "swap", "send", "rename", "describe", "tags", "game", "kept"):
         raise ValueError("Use letters and numbers for the category name.")
     if name in categories():
         raise ValueError(f"There is already a category called {title.strip()}.")
@@ -248,29 +252,33 @@ def rename(request: dict) -> dict:
     Its folder, and so its links and what is made from it, stay as they are, and so does the name BuildPrint Voice
     knows it by. "renamed" keeps the tools that name or import whole packs from putting the old name back."""
     stamp, name = asked_stamp(request), asked_name(request)
-    keep_changes(stamp, {"name": name, "renamed": True}, lambda: {"name": name})
+    keep_changes({stamp: {"name": name, "renamed": True}}, lambda _: {"name": name})
     return dict(category=stamp.parent.name, id=stamp.name, name=name)
 
 
-def keep_changes(stamp: Path, changes: dict, row_changes: Callable[[], dict]) -> None:
-    """Change parts of a stamp's stamp.json, and of its row in the viewer's catalog (None takes a part out)."""
-    path = stamp / "stamp.json"
-    before = path.read_bytes()
-    replace_json(path, {**json.loads(before), **changes}, indent=2)
+def keep_changes(changes: dict[Path, dict], row_changes: Callable[[Path], dict]) -> None:
+    """Change parts of some stamps' stamp.json, and of their rows in the viewer's catalog (None takes a part out).
+    All of them change, or none."""
+    before = {stamp / "stamp.json": (stamp / "stamp.json").read_bytes() for stamp in changes}
     try:
-        shown = row_changes()
+        for stamp, changed in changes.items():
+            path = stamp / "stamp.json"
+            replace_json(path, {**json.loads(before[path]), **changed}, indent=2)
+        shown = {(stamp.parent.name, stamp.name): row_changes(stamp) for stamp in changes}
         for catalog in (ROOT / "web/public/catalog.json", DIST / "catalog.json"):
             if catalog.is_file():
                 data = json.loads(catalog.read_text(encoding="utf-8"))
                 for row in data["stamps"]:
-                    if row["id"] == stamp.name and row["category"] == stamp.parent.name:
-                        row.update(shown)
-                        for key in [key for key, value in shown.items() if value is None]:
-                            del row[key]
+                    for key, value in shown.get((row["category"], row["id"]), {}).items():
+                        if value is None:
+                            row.pop(key, None)
+                        else:
+                            row[key] = value
                 replace_json(catalog, data)
     except (OSError, ValueError, KeyError):
-        # Said to have failed, so it has to be as it was.
-        path.write_bytes(before)
+        # Said to have failed, so they have to be as they were.
+        for path, old in before.items():
+            path.write_bytes(old)
         raise
 
 
@@ -305,12 +313,46 @@ def describe(request: dict) -> dict:
         raise ValueError("This was changed somewhere else since you opened it. Copy what you typed, then reload the page.")
     summary: list[str] = []
 
-    def row() -> dict:
+    def row(_: Path) -> dict:
         summary.append(stamp_summary(stamp))
         return {"summary": summary[0] or None}
 
-    keep_changes(stamp, {field: value, "edited": sorted({*info.get("edited", []), field})}, row)
+    keep_changes({stamp: {field: value, "edited": sorted({*info.get("edited", []), field})}}, row)
     return dict(category=stamp.parent.name, id=stamp.name, value=value, summary=summary[0])
+
+
+def tidy_tag(text: object) -> str:
+    """A tag as it is kept: lower case words with one space between them."""
+    tag = " ".join(re.sub(r"[\W_]+", " ", str(text).lower()).split())
+    if not tag or len(tag) > MAX_TAG:
+        raise ValueError(f"Use letters and numbers for a tag, up to {MAX_TAG}.")
+    if tag == "favorites":
+        raise ValueError("The plus beside the name puts a stamp in Favorites.")
+    return tag
+
+
+def retag(request: dict) -> dict:
+    """Put tags on stamps and take some off. The viewer asks it for all the palettes of a build at once, and only says
+    what changes, so each keeps what else it has."""
+    asked = request["stamps"]
+    if not isinstance(asked, list) or not 0 < len(asked) <= MAX_RETAG:
+        raise ValueError(f"Change the tags of up to {MAX_RETAG} stamps at once.")
+    add = [tidy_tag(tag) for tag in request.get("add") or []]
+    remove = {str(tag) for tag in request.get("remove") or []}
+    tags, changes = {}, {}
+    for stamp in map(asked_stamp, asked):
+        info = json.loads((stamp / "stamp.json").read_text(encoding="utf-8"))
+        edited = info.get("edited", [])
+        now = shown_tags(info.get("tags") or [], stamp.parent.name, "tags" in edited)
+        after = list(dict.fromkeys([*(tag for tag in now if tag not in remove), *add]))
+        if len(after) > max(MAX_TAGS, len(now)):
+            raise ValueError(f"A stamp can have up to {MAX_TAGS} tags.")
+        tags[stamp] = after
+        if after != now:
+            changes[stamp] = {"tags": after, "edited": sorted({*edited, "tags"})}
+    if changes:
+        keep_changes(changes, lambda stamp: {"tags": tags[stamp] or None})
+    return {"tags": {stamp.name: after for stamp, after in tags.items()}}
 
 
 def save_swap(request: dict) -> dict:
@@ -385,6 +427,7 @@ def main() -> int:
     parser.add_argument("--rename", action="store_true", help="read a stamp and its new name from stdin")
     parser.add_argument("--game", action="store_true", help="tell whether there are game folders to put stamps in")
     parser.add_argument("--describe", action="store_true", help="read a stamp and its new description or setup notes from stdin")
+    parser.add_argument("--tags", action="store_true", help="read stamps and the tags to put on or take off from stdin")
     parser.add_argument("--new-category", metavar="TITLE", help="make an empty category")
     args = parser.parse_args()
     os.chdir(ROOT)
@@ -400,13 +443,14 @@ def main() -> int:
         profiles = voice_profiles()
         print(json.dumps({"ready": bool(profiles) and all((profile / "schematics").is_dir() for profile in profiles)}))
         return 0
-    if args.rename or args.describe:
+    small = rename if args.rename else describe if args.describe else retag if args.tags else None
+    if small:
         try:
             # Someone is waiting at the title, so it does not wait for a long import to end.
             with exclusive(ROOT / "build/import.lock", wait=False) as mine:
                 if not mine:
                     raise ValueError("Something else is being added to your stamps. Wait a moment, then try again.")
-                print(json.dumps((rename if args.rename else describe)(json.loads(sys.stdin.buffer.read()))), flush=True)
+                print(json.dumps(small(json.loads(sys.stdin.buffer.read()))), flush=True)
             return 0
         except (ValueError, KeyError, TypeError, AttributeError, OSError) as error:
             print(json.dumps({"error": str(error)}), flush=True)

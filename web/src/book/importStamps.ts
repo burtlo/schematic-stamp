@@ -112,6 +112,12 @@ export async function describeStamp<T extends string | string[]>(category: strin
   return { value: kept.value as T, summary: String(kept.summary ?? "") };
 }
 
+/** Put tags on stamps and take some off; returns the tags each has now. */
+export async function changeTags(stamps: { category: string; id: string }[], add: string[], remove: string[]): Promise<Record<string, string[]>> {
+  const kept = await change("/import/tags", { stamps: stamps.map(({ category, id }) => ({ category, id })), add, remove });
+  return kept.tags as Record<string, string[]>;
+}
+
 /** Whether game folders are set to put stamps in. */
 export async function hasGame(): Promise<boolean> {
   try {

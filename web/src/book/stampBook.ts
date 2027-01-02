@@ -5,7 +5,7 @@ import { mountKeepIn, paintKeepButton, type KeepIn } from "./keepIn";
 import { mountRenameTitle } from "./renameTitle";
 import { createStampHistory, mountBackForward } from "./stampHistory";
 import { mountDescription, mountSetupSteps, stepsHtml } from "./stampNotes";
-import { describeStamp, hasGame, mountImport, putInGame, renameStamp, reopenAt, saveSwapped, type KeptLayers } from "./importStamps";
+import { changeTags, describeStamp, hasGame, mountImport, putInGame, renameStamp, reopenAt, saveSwapped, type KeptLayers } from "./importStamps";
 import { ITEM_ICON_DISPLAY, itemSpriteHtml, loadItemAtlas, loadItemSheet, paintItemIcon, reloadItems, type ItemAtlas } from "./itemIcons";
 import { createThumbLoader } from "./thumbLoader";
 import { swapTile } from "./pictureFade";
@@ -57,6 +57,7 @@ import { mountBackdropPicker, type BackdropPicker } from "./backdropPicker";
 import { bindPull } from "../viewer/drawerMotion";
 import { nameRank, readSearch, writeSearch, type Known, type Term, type TypedSearch } from "./searchTerms";
 import { mountAboutTags } from "./aboutTags";
+import { mountTagEditor, type TagEditor } from "./tagEditor";
 import { mountPlaceMenu, placeNameHtml, type MenuTag } from "./placeMenu";
 import { commonTags, searchText, type TagCount } from "./tags";
 import { backdropAttrs, EVERYWHERE, mountBackdrops, placeBackdrop, placeBackdropAttrs, readBackdrops, repaintBackdrops, setBackdrop, stampBackdrop, tagPlace, writeBackdrops, type Backdrops } from "./backdrops";
@@ -547,6 +548,8 @@ const FEW_TAGS = 10;
 /** Tags in the menu before anything is typed, and how many of them have a picture. */
 const MENU_TAGS = 70;
 const MENU_PICTURES = 24;
+/** Tags offered at once while the tags of a stamp are changed. */
+const TAG_IDEAS = 8;
 /** Room under the selected stamp for the cards behind it and its glow. */
 const SELECTED_MARGIN = 12;
 
@@ -754,6 +757,7 @@ export function mountStampHud(
   });
   let book: BookView | null = null;
   let keepIn: KeepIn | null = null;
+  let tagEditor: TagEditor | null = null;
   let blockIndex: BlockIndex | null = null;
   let blockIndexAsked = false;
   /** Fetch the block index the first time it is needed, then draw again with it. */
@@ -790,7 +794,22 @@ export function mountStampHud(
   state.sizes = { grid: librarySize(state.sizes?.grid), list: librarySize(state.sizes?.list) };
   if (!Array.isArray(state.blocks)) state.blocks = [];
   // Tags come and go as the library is tidied.
-  const tagsInUse = new Set(catalog.stamps.flatMap((stamp) => stamp.tags ?? []));
+  const tagsInUse = new Set<string>();
+  /** The same by how they are typed. */
+  const allTags = new Map<string, string>();
+  let byTag: Map<string, Stamp[]> | null = null;
+  function readTags(): void {
+    tagsInUse.clear();
+    allTags.clear();
+    byTag = null;
+    for (const { tags = [] } of catalog.stamps) {
+      for (const tag of tags) {
+        tagsInUse.add(tag);
+        allTags.set(tag.toLowerCase(), tag);
+      }
+    }
+  }
+  readTags();
   state.tags = Array.isArray(state.tags) ? state.tags.filter((tag) => tagsInUse.has(tag) || tag === "favorites" || collectionOf(tag)) : [];
   // From before Favorites and collections were chosen like tags.
   const { tab: oldPlace = "" } = state as { tab?: string };
@@ -962,7 +981,6 @@ export function mountStampHud(
     },
     (place) => placeBackdrop(backdrops, place),
   );
-  const allTags = new Map(catalog.stamps.flatMap((stamp) => (stamp.tags ?? []).map((tag) => [tag.toLowerCase(), tag] as const)));
   /** What the background colour is for: the tag being looked for, else the place open, else every stamp. */
   function backdropPlace(): string {
     const last = state.tags.at(-1) ?? "";
@@ -1036,7 +1054,6 @@ export function mountStampHud(
     return first?.thumb ? thumbHtml(first) : `<span class="hud-cat-thumb hud-cat-thumb-empty">${key === "favorites" ? "★" : icon("folderPlus", 14)}</span>`;
   }
 
-  let byTag: Map<string, Stamp[]> | null = null;
   /** The same tags with a picture each, of different builds where that can be. */
   function withPictures(tags: TagCount[]): MenuTag[] {
     if (!byTag) {
@@ -1890,6 +1907,7 @@ export function mountStampHud(
     save();
     book?.refresh();
     keepIn?.refresh();
+    tagEditor?.refresh();
     repaintBackdrops();
     backdropPicker?.refresh();
   }
@@ -2335,7 +2353,7 @@ export function mountStampHud(
     // What it shows is in the stamps panel, or on a phone in the book.
     if (document.documentElement.hasAttribute("data-phone")) book?.open();
     else if (root.querySelector(".hud-library.collapsed")) root.querySelector<HTMLElement>(".hud-library-head")!.click();
-  });
+  }, () => tagEditor?.press(state.selectedId));
   const showDescription = mountDescription(root.querySelector("#hud-description")!, root.querySelector("#hud-describe")!, (id, text) => describe(id, "description", text));
   const steps = mountSetupSteps(root.querySelector("#hud-settings-list")!, selectedStamp, (id, setup) => describe(id, "setup", setup), () => {
     const stamp = selectedStamp();
@@ -2435,6 +2453,40 @@ export function mountStampHud(
   root.querySelector("#hud-keep")!.addEventListener("click", () => {
     const stamp = selectedStamp();
     if (stamp) keepIn?.press(stamp.id);
+  });
+  tagEditor = mountTagEditor({
+    button: () => document.querySelector<HTMLButtonElement>(".book-view [data-edit-tags]") ?? root.querySelector("#hud-about-tags [data-edit-tags]")!,
+    openStamp: () => state.selectedId,
+    tagsOf: (id) => byId.get(id)?.tags ?? [],
+    palettes: (id) => shapes.palettesOf(byId.get(id)!).length,
+    ideas: (typed, id) => {
+      if (!typed) {
+        const mine = new Set(byId.get(id)?.tags);
+        const like = catalog.stamps.filter(({ tags = [] }) => tags.some((tag) => mine.has(tag)));
+        return commonTags(like.length ? like : catalog.stamps, catalog.stamps, "", TAG_IDEAS + mine.size)
+          .filter(({ tag }) => !mine.has(tag))
+          .slice(0, TAG_IDEAS)
+          .map(({ tag }) => ({ tag, count: shapes.count(catalog.stamps.filter(({ tags }) => tags?.includes(tag))) }));
+      }
+      // One tag for the same thing: "castles" finds "castle".
+      const one = typed.length > 3 ? typed.replace(/s$/, "") : typed;
+      return commonTags(catalog.stamps, catalog.stamps, one, Infinity).sort((a, b) => nameRank(a.tag, typed) - nameRank(b.tag, typed) || nameRank(a.tag, one) - nameRank(b.tag, one)).slice(0, TAG_IDEAS);
+    },
+    async change(id, { add = [], remove = [] }) {
+      const now = await changeTags(shapes.palettesOf(byId.get(id)!), add, remove);
+      for (const [each, tags] of Object.entries(now)) Object.assign(byId.get(each) ?? {}, { tags });
+      readTags();
+      const open = selectedStamp();
+      if (open) showTags(open, state.tags);
+      book?.refreshPage();
+    },
+    // Only now, so that the build stays where it is while its tags change.
+    done: () => {
+      state.tags = state.tags.filter((tag) => isGroup(tag) || tagsInUse.has(tag));
+      if (narrowed()) gridKey = "";
+      render();
+      vgrid?.refresh();
+    },
   });
   const gameButton = root.querySelector<HTMLButtonElement>("#hud-game")!;
   const gameMenu = mountGameMenu({
@@ -2576,7 +2628,11 @@ export function mountStampHud(
     collectionsOf: (id) => collectionsHolding(collections, id).map((item) => item.name),
     keptIn,
     pressKeep: (id) => keepIn?.press(id),
-    closeKeep: () => keepIn?.close(),
+    closeKeep: () => {
+      keepIn?.close();
+      tagEditor?.close();
+    },
+    editTags: (id) => tagEditor?.press(id),
     backdrop: {
       press: () => backdropPicker!.press(),
       refresh: () => backdropPicker!.refresh(),

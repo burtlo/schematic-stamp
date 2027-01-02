@@ -2412,6 +2412,35 @@ button.page-over:hover { background: rgba(12, 20, 38, 0.85); }
 .about-tags:not(#_)[hidden], .about-tags [hidden], .about-row:has(> .about-text.typing) > .about-tags { display: none; }
 .about-row.changed > .about-tags:not(.all) { visibility: hidden; }
 :root[data-phone] .about-tags button { font-size: 12px; line-height: 2; }
+/* The plus after a stamp's tags, and the panel it opens, see tagEditor.ts. */
+.edit-tags { display: inline-flex; align-items: center; justify-content: center; gap: 0.25rem; }
+.page-tags .edit-tags { min-height: 1.45rem; padding: 0 0.45rem; border: 1px dashed rgba(var(--fg-rgb), 0.35); border-radius: 999px; background: none; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; }
+.about-tags .edit-tags { padding-inline: 0.35rem; border-style: dashed; background: none; color: var(--muted); }
+.edit-tags:focus-visible { outline: 2px solid var(--gold); outline-offset: -2px; }
+.edit-tags:hover { border-color: var(--gold) !important; color: var(--gold) !important; }
+.tag-editor { z-index: 300; border-color: var(--gold); font-size: 0.85rem; }
+.tag-editor:not([hidden]) { display: flex; flex-direction: column; }
+.tag-editor > * { flex: none; }
+.tag-editor .pop-head { cursor: pointer; }
+.tag-editor .pop-head svg { right: calc((var(--button) - 16px) / 2 - 1px); }
+.tag-editor :is(.tags-on, .tag-ideas)[hidden], .tag-editor p:empty { display: none; }
+.tags-on { display: flex; flex-wrap: wrap; gap: 0.3rem; padding: 0.65rem 0.75rem 0; }
+.tags-on button { display: inline-flex; align-items: center; gap: 0.35rem; min-height: 1.7rem; padding: 0 0.55rem 0 0.7rem; border: 1px solid rgba(var(--fg-rgb), 0.25); border-radius: 999px; background: rgba(var(--fg-rgb), 0.07); color: var(--text); font: inherit; font-size: 12px; cursor: pointer; }
+.tags-on svg { color: var(--muted); }
+.tags-on button:hover, .tags-on button:hover svg { border-color: var(--gold); color: var(--gold); }
+.tag-editor input { box-sizing: border-box; min-width: 0; margin: 0.65rem 0.75rem; padding: 0.4rem 0.6rem; border: 1px solid var(--line); border-radius: 8px; background: var(--input-bg); color: var(--text); font: inherit; }
+.tags-wrong { margin: 0 0.75rem 0.6rem; color: #f4b3ac; }
+:root[data-theme="bright"] .tags-wrong { color: #a3260c; }
+.tag-editor > .tag-ideas { flex: 0 1 auto; min-height: 2.4rem; overflow-y: auto; padding: 0 0.35rem 0.45rem; }
+.tag-ideas button { display: flex; justify-content: space-between; align-items: center; gap: 0.6rem; width: 100%; min-height: 1.85rem; padding: 0 0.45rem; border: 0; border-radius: 8px; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.tag-ideas span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tag-ideas small { flex: none; color: var(--muted); }
+.tag-ideas button:hover, .tag-ideas .now { background: rgba(var(--fg-rgb), 0.09); }
+.tag-editor :is(button, input):focus-visible { outline: 2px solid var(--gold); outline-offset: -2px; }
+.tags-note { margin: 0; padding: 0.45rem 0.75rem; border-top: 1px solid var(--line); color: var(--muted); font-size: 0.75rem; }
+:root[data-phone] :is(.tags-on button, .tag-ideas button, .page-tags .edit-tags) { min-height: 2.3rem; }
+:root[data-phone] .edit-tags { min-width: 2.1rem; }
+:root[data-phone] .tag-editor input { font-size: 16px; }
 /* What changed takes the place of the first line, so nothing below it moves: who made it, or without that the description. */
 .about-row:has(> .about-line > :not([hidden])) > .about-text, .about-row.changed > .about-text:is(.open, .typing) { grid-row: 2; }
 .about-row:not(.changed) > .save-line, .about-row.changed > .about-line,
