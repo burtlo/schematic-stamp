@@ -183,30 +183,52 @@ export function readHouse(volume: Pick<SchematicVolume, "width" | "height" | "le
   /** Where something `wide` blocks across gets to from beyond the build. */
   function reachOutside(block: Uint8Array, wide: number): Uint8Array {
     const [w, l] = [width + 2 * wide, length + 2 * wide];
-    const free = (x: number, z: number) => {
-      for (let dz = 0; dz < wide; dz++) for (let dx = 0; dx < wide; dx++) {
-        const [cx, cz] = [x + dx - wide, z + dz - wide];
-        if (cx >= 0 && cz >= 0 && cx < width && cz < length && block[cz * width + cx]) return false;
+    // How many columns are blocked before each place, in both directions: whether a square is free is then four numbers away.
+    const across = width + 1;
+    const before = new Int32Array(across * (length + 1));
+    for (let z = 0; z < length; z++) {
+      let row = 0;
+      for (let x = 0; x < width; x++) {
+        row += block[z * width + x];
+        before[(z + 1) * across + x + 1] = before[z * across + x + 1] + row;
       }
-      return true;
+    }
+    const free = (x: number, z: number) => {
+      const x0 = Math.max(0, x - wide);
+      const x1 = Math.min(width, x);
+      const z0 = Math.max(0, z - wide);
+      const z1 = Math.min(length, z);
+      return x1 <= x0 || z1 <= z0 || before[z1 * across + x1] - before[z0 * across + x1] - before[z1 * across + x0] + before[z0 * across + x0] === 0;
     };
     const seen = new Uint8Array(w * l);
-    const outside = new Uint8Array(area);
     const queue = [0];
     seen[0] = 1;
     while (queue.length) {
       const at = queue.pop()!;
-      const [x, z] = [at % w, Math.floor(at / w)];
-      for (let dz = 0; dz < wide; dz++) for (let dx = 0; dx < wide; dx++) {
-        const [cx, cz] = [x + dx - wide, z + dz - wide];
-        if (cx >= 0 && cz >= 0 && cx < width && cz < length) outside[cz * width + cx] = 1;
-      }
-      for (const [dx, dz] of SIDES) {
-        const [nx, nz] = [x + dx, z + dz];
+      const x = at % w;
+      const z = Math.floor(at / w);
+      for (let side = 0; side < SIDES.length; side++) {
+        const nx = x + SIDES[side][0];
+        const nz = z + SIDES[side][1];
         if (nx < 0 || nz < 0 || nx > w - wide || nz > l - wide || seen[nz * w + nx] || !free(nx, nz)) continue;
         seen[nz * w + nx] = 1;
         queue.push(nz * w + nx);
       }
+    }
+    // A column is reached when the square got to any of the places that cover it: counted the same way.
+    const wider = w + 1;
+    const got = new Int32Array(wider * (l + 1));
+    for (let z = 0; z < l; z++) {
+      let row = 0;
+      for (let x = 0; x < w; x++) {
+        row += seen[z * w + x];
+        got[(z + 1) * wider + x + 1] = got[z * wider + x + 1] + row;
+      }
+    }
+    const outside = new Uint8Array(area);
+    for (let z = 0; z < length; z++) for (let x = 0; x < width; x++) {
+      const [x0, x1, z0, z1] = [x + 1, x + wide + 1, z + 1, z + wide + 1];
+      if (got[z1 * wider + x1] - got[z0 * wider + x1] - got[z1 * wider + x0] + got[z0 * wider + x0]) outside[z * width + x] = 1;
     }
     return outside;
   }
@@ -231,7 +253,20 @@ export function readHouse(volume: Pick<SchematicVolume, "width" | "height" | "le
     return sides;
   }
 
-  function look(base: number): { block: Uint8Array; air: Uint8Array; outside: Uint8Array; inside: Uint8Array; stands: number; footing: number } {
+  type Look = { block: Uint8Array; air: Uint8Array; outside: Uint8Array; inside: Uint8Array; stands: number; footing: number };
+
+  /** What `floors` has looked at so far: the layers it keeps are looked at again for their plans. */
+  let looked: Map<number, Look> | null = null;
+
+  function look(base: number): Look {
+    const known = looked?.get(base);
+    if (known) return known;
+    const found = lookAt(base);
+    looked?.set(base, found);
+    return found;
+  }
+
+  function lookAt(base: number): Look {
     const block = blocked(base);
     const air = reachOutside(block, WIDEST_OPENING + 1);
     const entrance = Math.min(WIDEST_ENTRANCE, Math.round(Math.min(width, length) / 4) - 1);
@@ -255,6 +290,15 @@ export function readHouse(volume: Pick<SchematicVolume, "width" | "height" | "le
   }
 
   function floors(): Floor[] {
+    looked = new Map();
+    try {
+      return floorsFound();
+    } finally {
+      looked = null;
+    }
+  }
+
+  function floorsFound(): Floor[] {
     const counts = Array.from({ length: height }, (_, base) => {
       if (!base) return 0;
       // Most layers are not worth a closer look.

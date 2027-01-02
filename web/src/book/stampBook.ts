@@ -457,8 +457,8 @@ export type StampHudHandle = {
   setFurnish: (info: FurnishInfo) => void;
   /** The floor plans of the house open. */
   setPlans: (info: PlansInfo) => void;
-  /** Add blocks only used on the way to a stamp's List. */
-  setExtras: (stampId: string, extras: StepItem[]) => void;
+  /** Add blocks only used on the way to a stamp's List; `later` when the settings follow at once, which draw the list anyway. */
+  setExtras: (stampId: string, extras: StepItem[], later?: boolean) => void;
   /** Say which of the open stamp's blocks can be textured, and how they are. */
   setDesign: (info: DesignInfo | null) => void;
   /** Work on one of the stamp's own blocks in the Design tab. */
@@ -3095,11 +3095,11 @@ export function mountStampHud(
     setFloorList(list) {
       floorList = list;
     },
-    setExtras(stampId, extras) {
+    setExtras(stampId, extras, later = false) {
       const stamp = byId.get(stampId);
       if (!stamp) return;
       stamp.extras = extras;
-      if (state.selectedId === stampId) renderMaterials();
+      if (!later && state.selectedId === stampId) renderMaterials();
     },
     setDesign(info) {
       designInfo = info;

@@ -534,20 +534,27 @@ function dress(id: string): void {
   void applySwaps();
 }
 
-/** Tell the right panel what the open stamp is made of now. */
-function showLists(stamp: Stamp): void {
-  if (!loaded) return;
-  const { volume, original } = loaded;
-  const main = mainSolid(sources);
+/** What the lists are about: the whole build, or the one floor looked at. */
+function listedOf(stamp: Stamp, original: SchematicVolume) {
   const floor = floorScope();
   const edits = ownFloors.get(stamp.id) ?? [];
   // The latest textures, which may be newer than what is drawn: the panel goes on from them.
   const latest = ownTextures.get(stamp.id) ?? {};
   const here = floor ? choicesOn(swaps, latest, edits.find(({ key }) => key === floor.key)) : { swaps, textures: latest };
-  if (!stamp.steps) hud?.setExtras(stamp.id, [...((bare && furnishing?.items(houseKey(stamp), bare)) ?? [])].map(([id, count]) => ({ id, name: titleCaseId(id), count })));
   const listed = floor ? sourcesOn(original, sources, floor.cells) : sources;
   /** Floors with their own of this block, when it is about the whole house. */
   const apart = (id: string) => (floor ? [] : edits.filter((edit) => id in edit.swaps || id in edit.textures));
+  return { floor, here, listed, apart };
+}
+
+/** Tell the right panel what the open stamp is made of now. */
+function showLists(stamp: Stamp): void {
+  if (!loaded) return;
+  const { volume, original } = loaded;
+  const main = mainSolid(sources);
+  const about = listedOf(stamp, original);
+  const { floor, here, listed, apart } = about;
+  if (!stamp.steps) hud?.setExtras(stamp.id, [...((bare && furnishing?.items(houseKey(stamp), bare)) ?? [])].map(([id, count]) => ({ id, name: titleCaseId(id), count })), true);
   hud?.setFloorList(floor && listView === "shopping" ? floorList(floor, volume) : null);
   hud?.setSwaps(
     stamp.id,
@@ -579,7 +586,22 @@ function showLists(stamp: Stamp): void {
     },
     finishedSwaps(stamp),
   );
-  const dresses = dressesFor(stamp);
+  showDesign(stamp, about);
+  hud?.setSettings(stamp.id, settingsSummary(volume.blocks, volume.palette, itemName, volume.contents, itemIdFromState), blockRows(volume.blocks, volume.palette, emptyStates()));
+}
+
+/** Whether the Design tab is the one showing. */
+const designShows = () => (hud?.listView() ?? listView) === "design";
+
+/**
+ * Tell the Design tab what the open stamp is made of. Palettes for the whole build take a while to work out for a
+ * large house, so that waits until the tab is looked at.
+ */
+function showDesign(stamp: Stamp, about?: ReturnType<typeof listedOf>): void {
+  if (!loaded) return;
+  const { original } = loaded;
+  const { here, listed, apart } = about ?? listedOf(stamp, original);
+  const dresses = designShows() ? dressesFor(stamp) : null;
   hud?.setDesign({
     stampId: stamp.id,
     whole: dresses?.palettes.length ? { palettes: dresses.palettes, on: dresses.palettes.find((palette) => wears(swaps, palette, dresses.placed))?.id ?? null } : null,
@@ -604,7 +626,6 @@ function showLists(stamp: Stamp): void {
       };
     }),
   });
-  hud?.setSettings(stamp.id, settingsSummary(volume.blocks, volume.palette, itemName, volume.contents, itemIdFromState), blockRows(volume.blocks, volume.palette, emptyStates()));
 }
 
 /** Draw the open stamp again after its swaps changed. */
@@ -1201,6 +1222,7 @@ function onListView(view: ListView): void {
   listView = view;
   const stamp = hud?.selected();
   if (other && floorHere && stamp && stamp.id === viewingId) showLists(stamp);
+  else if (other && view === "design" && stamp && stamp.id === viewingId) showDesign(stamp);
   if (other && planned) showRooms();
   if (other) furnishing?.open(view === "furnish");
   showSettingsOutline();
