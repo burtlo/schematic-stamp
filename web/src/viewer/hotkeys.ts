@@ -12,11 +12,12 @@ export type Hotkey = {
   run: () => void;
 };
 
-/** True when typing in a field, where plain keys must stay text. */
-export function isTyping(target: EventTarget | null): boolean {
+/** True when typing in a field, where plain keys must stay text. A slider only needs arrows and the like, not letters. */
+export function isTyping(target: EventTarget | null, key = ""): boolean {
   const el = target as HTMLElement | null;
   if (!el || !el.tagName) return false;
   if ((el as HTMLInputElement).type === "checkbox") return false;
+  if ((el as HTMLInputElement).type === "range" && key.length === 1) return false;
   return el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName);
 }
 
@@ -44,7 +45,7 @@ export function hotkeyGroups(bindings: Hotkey[]): { group: string; rows: Hotkey[
 export function installHotkeys(bindings: Hotkey[]): () => void {
   const onKey = (event: KeyboardEvent) => {
     if (event.repeat && !/^Arrow/.test(event.key)) return;
-    if (isTyping(event.target)) return;
+    if (isTyping(event.target, event.key)) return;
     const binding = findHotkey(bindings, event);
     if (!binding) return;
     event.preventDefault();

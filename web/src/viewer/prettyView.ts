@@ -6,24 +6,33 @@ import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { isPretty, setPretty } from "./daylight";
 import { stageFor } from "./stage";
-import { createSky, prettyUniforms, SUN_DIRECTION } from "./prettyLight";
+import { applyPretty, createSky, prettyUniforms, SUN_DIRECTION } from "./prettyLight";
+import type { PrettySettings } from "./prettySettings";
+import { ContactShade, FarBlur } from "./prettyPasses";
+import { SunRays } from "./sunRays";
 
 /** Width of a shadow map pixel, in blocks: fine enough for a fence post, wide enough for a soft edge. */
 const SHADOW_PIXEL = 0.03;
 const SHADOW_SIZES = [1024, 2048, 4096];
-/** Moving water is drawn this often. */
+/** Strength of the glow. */
+const BLOOM = 0.32;
+/** How far clouds move in a second. */
+const WIND = 0.012;
+/** Moving water, plants and clouds are drawn this often. */
 const RIPPLE_MS = 50;
 
 export type PrettyView = {
   toggle(on: boolean): void;
   /** Cast shadows from this build; call again when its blocks change. */
-  castFrom(display: THREE.Mesh, water: boolean): void;
+  castFrom(display: THREE.Mesh, moving: { water: boolean; plants: boolean }): void;
   draw(now: number): void;
-  /** Whether water is due to move. */
+  /** Make each effect as strong as this. */
+  set(settings: PrettySettings): void;
+  /** Whether water, plants or clouds are due to move. */
   due(sinceLastMs: number): boolean;
 };
 
-export function createPrettyView(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, target: THREE.Vector3): PrettyView {
+export function createPrettyView(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, target: THREE.Vector3, first: PrettySettings): PrettyView {
   const sunCamera = new THREE.OrthographicCamera();
   const shadowScene = new THREE.Scene();
   const cutout = new THREE.MeshBasicMaterial({ alphaTest: 0.5, side: THREE.DoubleSide, colorWrite: false });
@@ -37,12 +46,18 @@ export function createPrettyView(renderer: THREE.WebGLRenderer, scene: THREE.Sce
   scene.add(sky);
   const still = window.matchMedia("(prefers-reduced-motion: reduce)");
 
+  let settings = first;
+  applyPretty(first);
+  let lastDrawn = 0;
   let source: THREE.Mesh | null = null;
-  let hasWater = false;
+  let has = { water: false, plants: false };
   let shadowsOld = true;
   let shadowMap: THREE.WebGLRenderTarget | null = null;
   let composer: EffectComposer | null = null;
   let bloom: UnrealBloomPass | null = null;
+  const rays = new SunRays(camera);
+  const contact = new ContactShade(scene, camera);
+  const blur = new FarBlur(camera);
   const size = new THREE.Vector2();
   const drawnSize = new THREE.Vector2();
 
@@ -62,6 +77,7 @@ export function createPrettyView(renderer: THREE.WebGLRenderer, scene: THREE.Sce
       depthTexture.minFilter = depthTexture.magFilter = THREE.LinearFilter;
       shadowMap = new THREE.WebGLRenderTarget(wanted, wanted, { depthTexture });
     }
+    rays.air.set(center.x, center.y, center.z, radius);
     sunCamera.left = sunCamera.bottom = -radius;
     sunCamera.right = sunCamera.top = radius;
     sunCamera.near = 0;
@@ -98,18 +114,28 @@ export function createPrettyView(renderer: THREE.WebGLRenderer, scene: THREE.Sce
       return composer;
     }
     drawnSize.copy(size);
-    composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
+    composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4, depthTexture: new THREE.DepthTexture(1, 1) }));
     // Only what is brighter than white glows, and only lamps and glints are.
-    bloom = new UnrealBloomPass(size.clone(), 0.32, 0.55, 1);
+    bloom = new UnrealBloomPass(size.clone(), BLOOM, 0.55, 1);
     composer.addPass(new RenderPass(scene, camera));
+    composer.addPass(contact);
+    composer.addPass(rays);
     composer.addPass(bloom);
+    composer.addPass(blur);
     composer.addPass(new OutputPass());
     composer.setPixelRatio(renderer.getPixelRatio());
     composer.setSize(size.x, size.y);
     return composer;
   }
 
+  const moving = () => !still.matches && (has.water || (settings.sway && has.plants));
+  const drifting = () => settings.drift && settings.clouds > 0 && !still.matches;
+
   return {
+    set(next) {
+      settings = next;
+      applyPretty(next);
+    },
     toggle(on) {
       setPretty(on);
       sky.visible = on;
@@ -120,9 +146,9 @@ export function createPrettyView(renderer: THREE.WebGLRenderer, scene: THREE.Sce
         for (const each of Array.isArray(material) ? material : material ? [material] : []) if (each.userData.lit) each.needsUpdate = true;
       });
     },
-    castFrom(display, water) {
+    castFrom(display, moving) {
       source = display;
-      hasWater = water;
+      has = moving;
       shadowsOld = true;
     },
     draw(now) {
@@ -133,8 +159,22 @@ export function createPrettyView(renderer: THREE.WebGLRenderer, scene: THREE.Sce
       if (shadowsOld) drawShadows();
       prettyUniforms.time.value = still.matches ? 0 : (now / 1000) % 3600;
       prettyUniforms.hazeFrom.value = camera.position.distanceTo(target);
-      prepare().render();
+      // After a rest the clouds go on from where they were.
+      if (drifting()) prettyUniforms.drift.value += (Math.min(now - lastDrawn, 2 * RIPPLE_MS) / 1000) * WIND;
+      lastDrawn = now;
+      const drawing = prepare();
+      rays.enabled = settings.rays > 0 && source !== null;
+      rays.amount = settings.rays;
+      contact.enabled = settings.contact > 0 && source !== null;
+      contact.amount = settings.contact;
+      blur.enabled = settings.blur > 0;
+      blur.amount = settings.blur;
+      blur.focus = prettyUniforms.hazeFrom.value;
+      blur.depth = rays.air.w;
+      bloom!.enabled = settings.glow > 0;
+      bloom!.strength = BLOOM * settings.glow;
+      drawing.render();
     },
-    due: (sinceLastMs) => isPretty() && hasWater && !still.matches && sinceLastMs >= RIPPLE_MS,
+    due: (sinceLastMs) => isPretty() && (moving() || drifting()) && sinceLastMs >= RIPPLE_MS,
   };
 }

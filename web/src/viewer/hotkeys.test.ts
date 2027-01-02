@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { findHotkey, hotkeyGroups, type Hotkey } from "./hotkeys";
+import { findHotkey, hotkeyGroups, isTyping, type Hotkey } from "./hotkeys";
 
 const noop = () => {};
 const bindings: Hotkey[] = [
@@ -21,6 +21,14 @@ describe("hotkeys", () => {
   it("leaves Ctrl, Alt and Meta combinations to the browser", () => {
     assert.equal(findHotkey(bindings, press("r", { ctrlKey: true })), null);
     assert.equal(findHotkey(bindings, press("a", { metaKey: true })), null);
+  });
+
+  it("works on a slider but for the keys that move it, and not in a text field", () => {
+    const input = (type: string) => ({ tagName: "INPUT", type }) as unknown as EventTarget;
+    assert.equal(isTyping(input("range"), "p"), false);
+    assert.equal(isTyping(input("range"), "ArrowLeft"), true);
+    assert.equal(isTyping(input("search"), "p"), true);
+    assert.equal(isTyping(input("checkbox"), "p"), false);
   });
 
   it("groups bindings for the help panel in order", () => {

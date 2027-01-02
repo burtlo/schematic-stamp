@@ -81,7 +81,10 @@ import { namesShown, restoreNames, showNames } from "./viewer/buttonNames";
 import { createBlockPictures } from "./viewer/blockPicture";
 import { createListPictures } from "./viewer/listPictures";
 import { createPrettyView } from "./viewer/prettyView";
+import { mountPrettyPanel } from "./viewer/prettyPanel";
+import { loadPretty, savePretty } from "./viewer/prettySettings";
 import { isPretty } from "./viewer/daylight";
+import { finishOf } from "./schem/finish";
 import { bindSceneTheme, getTheme, onThemeChange, toggleTheme } from "./viewer/theme";
 
 const world = document.getElementById("world")!;
@@ -97,10 +100,12 @@ onThemeChange((theme) => rulers.setTheme(theme));
 const NUMBERS_KEY = "schematic-stamp-numbers";
 const redstoneLabels = createRedstoneLabels(ctx.scene, localStorage.getItem(NUMBERS_KEY) !== "off");
 const PRETTY_KEY = "schematic-stamp-pretty";
-const view = createPrettyView(ctx.renderer, ctx.scene, ctx.camera, ctx.controls.target);
+let prettySettings = loadPretty();
+const view = createPrettyView(ctx.renderer, ctx.scene, ctx.camera, ctx.controls.target, prettySettings);
+let prettyPanel: ReturnType<typeof mountPrettyPanel> | null = null;
 /** Side of the picture in the Block panel. */
 const BLOCK_PICTURE = 60;
-const blockPictures = createBlockPictures(ctx.renderer, () => assetsReady);
+const blockPictures = createBlockPictures(ctx.renderer, () => assetsReady, () => prettySettings);
 // The whole page: the full-screen book lies outside the panels.
 const listPictures = createListPictures(document.body, blockPictures, () => assetsReady?.assets ?? null);
 let listView: ListView = "visibility";
@@ -108,6 +113,7 @@ const camera = mountCameraToolbar(cameraRoot, ctx.camera, ctx.controls, {
   prettyOn: localStorage.getItem(PRETTY_KEY) === "on",
   onPrettyToggle(on) {
     view.toggle(on);
+    if (!on) prettyPanel?.close();
     paintBlockPicture();
     listPictures.refresh();
     localStorage.setItem(PRETTY_KEY, on ? "on" : "off");
@@ -121,6 +127,16 @@ const camera = mountCameraToolbar(cameraRoot, ctx.camera, ctx.controls, {
   onRulersToggle(on) {
     rulers.setEnabled(on);
     localStorage.setItem(RULERS_KEY, on ? "on" : "off");
+  },
+});
+prettyPanel = mountPrettyPanel({
+  button: cameraRoot.querySelector<HTMLButtonElement>("[data-pretty-more]")!,
+  view: world,
+  settings: prettySettings,
+  onChange(next) {
+    prettySettings = next;
+    view.set(next);
+    savePretty(next);
   },
 });
 /** How much of the 3D view's height a build takes up when it opens, until its own size is known. */
@@ -837,7 +853,8 @@ function resetSwaps(): void {
 }
 
 function castShadows(from: NonNullable<typeof loaded>): void {
-  view.castFrom(from.display, from.volume.palette.includes("minecraft:water") || from.volume.palette.some((state) => state.startsWith("minecraft:water[")));
+  const names = from.volume.palette.map(baseName);
+  view.castFrom(from.display, { water: names.includes("minecraft:water"), plants: names.some((name) => finishOf(name).sways) });
 }
 
 function refreshRedstoneLabels(): void {

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { spreadLight } from "./light";
-import { EMBER, PETAL } from "./finish";
+import { EMBER, PETAL, SWAY } from "./finish";
 import { GLASS, WATER, buildSchematicMesh, liftedVerts, quadLight, type McAssets } from "./meshBuild";
 
 const cube: McAssets = {
@@ -249,8 +249,24 @@ describe("surfaces for the pretty view", () => {
     const states = Object.fromEntries(names.map((name) => [name, { opaque: false, quads }]));
     const mesh = buildSchematicMesh(names.length, 1, 1, Uint16Array.from(names, (_, i) => i), names, { ...cube, states });
     const corners = names.map((_, i) => [mesh.surfaces[i * 12], mesh.surfaces[i * 12 + 1], mesh.tones[i * 24 + 3]]);
-    assert.deepEqual(corners, [[0, 0, 230], [0, 0, 0], [9, EMBER, 179], [8, EMBER, 0], [5, PETAL, 13], [0, 0, 13]]);
+    assert.deepEqual(corners, [[0, 0, 230], [0, SWAY, 0], [9, EMBER, 179], [8, EMBER, 0], [5, PETAL, 13], [0, 0, 13]]);
     assert.ok(mesh.grid.block.every((level) => level === 0));
+  });
+});
+
+describe("what the wind moves", () => {
+  it("is all of the leaves and of the upper half of a plant, but only the top of one that stands on the ground", () => {
+    const quads = cube.states["minecraft:oak_planks"].quads.filter((quad) => quad.verts.some((v) => v[1] > 0.5) && quad.verts.some((v) => v[1] < 0.5)).slice(0, 1);
+    const moving = (state: string) => {
+      const mesh = buildSchematicMesh(1, 1, 1, new Uint16Array([0]), [state], { ...cube, states: { [state]: { opaque: false, quads } } });
+      const sways = (high: boolean) => Array.from({ length: 6 }, (_, i) => i).filter((i) => mesh.positions[i * 3 + 1] > 0.5 === high).every((i) => mesh.surfaces[i * 2 + 1] >= SWAY);
+      return [sways(true), sways(false)];
+    };
+    assert.deepEqual(moving("minecraft:oak_leaves[persistent=true]"), [true, true]);
+    assert.deepEqual(moving("minecraft:tall_grass[half=upper]"), [true, true]);
+    assert.deepEqual(moving("minecraft:tall_grass[half=lower]"), [true, false]);
+    assert.deepEqual(moving("minecraft:poppy"), [true, false]);
+    assert.deepEqual(moving("minecraft:stone"), [false, false]);
   });
 });
 

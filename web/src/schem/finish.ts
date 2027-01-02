@@ -5,6 +5,9 @@ export const EMBER = 3;
 /** The same for flowers, whose leaves and stems stay as they are. */
 export const PETAL = 4;
 
+/** Added to the number of a corner that moves in the wind. */
+export const SWAY = 8;
+
 export type Finish = {
   /** 0 to 255, from matt to mirror. */
   gloss: number;
@@ -12,6 +15,8 @@ export type Finish = {
   glow: number;
   /** `EMBER`, `PETAL`, or 0 for a block without a glow of its own. */
   kind: number;
+  /** What the wind moves: the whole block, only its upper part, or nothing. */
+  sways?: "whole" | "top";
 };
 
 /** First match wins; names of stairs, slabs and walls carry their material's. */
@@ -31,6 +36,9 @@ const GLOSS: [RegExp, number][] = [
 
 const FLOWER = /^(dandelion|poppy|blue_orchid|allium|[a-z]+_tulip|cornflower|torchflower|pink_petals|wildflowers|sunflower|lilac|rose_bush|peony|open_eyeblossom|spore_blossom|cactus_flower)$/;
 
+const LOOSE = /_leaves$|^(vine|hanging_roots|spanish_moss|pale_hanging_moss)$/;
+const ROOTED = /^(short_grass|tall_grass|fern|large_fern|bush|dead_bush|short_dry_grass|tall_dry_grass|[a-z_]+_sapling|wheat|carrots|potatoes|beetroots|sweet_berry_bush)$/;
+
 const GLOW: [RegExp, number, number][] = [
   [/^redstone_block$/, 9, EMBER],
   [/^(lapis_block|emerald_block)$/, 6, EMBER],
@@ -48,7 +56,8 @@ export function finishOf(block: string): Finish {
   const name = block.replace(/^[a-z0-9_.-]+:/, "");
   const gloss = GLOSS.find(([pattern]) => pattern.test(name))?.[1];
   const glow = GLOW.find(([pattern]) => pattern.test(name));
-  finish = gloss === undefined && !glow ? MATT : { gloss: Math.round(255 * (gloss ?? 0.05)), glow: glow?.[1] ?? 0, kind: glow?.[2] ?? 0 };
+  const sways = LOOSE.test(name) ? "whole" : ROOTED.test(name) || (FLOWER.test(name) && !/^(pink_petals|wildflowers|spore_blossom|cactus_flower)$/.test(name)) ? "top" : undefined;
+  finish = gloss === undefined && !glow && !sways ? MATT : { gloss: Math.round(255 * (gloss ?? 0.05)), glow: glow?.[1] ?? 0, kind: glow?.[2] ?? 0, sways };
   known.set(block, finish);
   return finish;
 }

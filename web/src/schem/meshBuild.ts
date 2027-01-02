@@ -1,5 +1,5 @@
 import type { Stand } from "./armorStand";
-import { finishOf } from "./finish";
+import { finishOf, SWAY } from "./finish";
 import { lightNumbers, spreadLight, type LightGrid, type LightNumbers } from "./light";
 
 export type Quad = {
@@ -46,7 +46,7 @@ export type MeshArrays = {
   colors: Float32Array;
   /** Block and sky light at each corner, 0 to 15. */
   lights: Float32Array;
-  /** For the pretty view, two numbers at each corner: light given off, 0 to 15, and what it is made of (see `WATER` and `EMBER`). */
+  /** For the pretty view, two numbers at each corner: light given off, 0 to 15, and what it is made of (see `WATER`, `EMBER` and `SWAY`). */
   surfaces: Uint8Array;
   /** For the pretty view, four numbers at each corner: the color of the block light, and how glossy the block is. */
   tones: Uint8Array;
@@ -349,6 +349,8 @@ type Kind = {
   own: number;
   /** `WATER`, `GLASS`, a glow of its own (see `EMBER`) or 0. */
   made: number;
+  /** The wind moves corners above this height in the block. */
+  swaysFrom: number;
   /** 0 to 255, from matt to mirror. */
   gloss: number;
 };
@@ -367,6 +369,7 @@ function kindOf(state: string, assets: McAssets, empty: Set<string>): Kind {
     clear,
     own: Math.max(lightNumbers(state, assets)[0], finish.glow),
     made: base === "minecraft:water" ? WATER : clear ? GLASS : finish.kind,
+    swaysFrom: finish.sways === "whole" || (finish.sways && state.includes("half=upper")) ? -Infinity : finish.sways ? 0.4 : Infinity,
     gloss: finish.gloss,
   };
 }
@@ -465,7 +468,7 @@ export function buildSchematicMesh(
       lights[at * 2] = lit.block[k];
       lights[at * 2 + 1] = lit.sky[k];
       surfaces[at * 2] = surface;
-      surfaces[at * 2 + 1] = kind.made;
+      surfaces[at * 2 + 1] = vert[1] > kind.swaysFrom ? kind.made + SWAY : kind.made;
       const tone = lit.toned ? lit.tone[k] : toneOfGrid;
       tones[at * 4] = tone[0];
       tones[at * 4 + 1] = tone[1];

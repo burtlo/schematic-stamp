@@ -18,6 +18,8 @@ export type PopOutOptions = {
   place: (button: DOMRect) => void;
   /** False while the panel has to stay, like halfway through saving. */
   mayClose: () => boolean;
+  /** What may be pressed outside the panel without closing it. */
+  staysFor?: (target: Node) => boolean;
   /** Runs as it starts to close. */
   closed?: () => void;
   /** How round its corners are once open; a panel that keeps the name of its button on show has the button's. */
@@ -28,7 +30,7 @@ export type PopOutOptions = {
  * A panel that grows out of its button and shrinks back into it. It is clipped to the button's box, so what the button
  * shows can stay put while the panel opens around it. A press outside or Escape closes it.
  */
-export function popOut({ button: given, pop, place, mayClose, closed, round = "12px" }: PopOutOptions): PopOut {
+export function popOut({ button: given, pop, place, mayClose, staysFor, closed, round = "12px" }: PopOutOptions): PopOut {
   let closing: ReturnType<typeof setTimeout> | undefined;
   let shown = false;
   const current = () => (typeof given === "function" ? given() : given);
@@ -85,7 +87,7 @@ export function popOut({ button: given, pop, place, mayClose, closed, round = "1
   }
 
   document.addEventListener("pointerdown", (event) => {
-    if (shown && !pop.contains(event.target as Node) && !current().contains(event.target as Node)) close(false);
+    if (shown && !pop.contains(event.target as Node) && !current().contains(event.target as Node) && !staysFor?.(event.target as Node)) close(false);
   });
   // Before anyone else hears it: Escape then only closes the panel.
   document.addEventListener("keydown", (event) => {
