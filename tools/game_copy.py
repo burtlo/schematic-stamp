@@ -76,6 +76,12 @@ def game_file(category: str, stamp: str, older: dict[str, str]) -> str:
     return older.get(f"{category}/{stamp}") or f"{category}/{stamp}.schem"
 
 
+def component_file(pack: Path, stamp: str, older: str) -> Path:
+    """The wiring notes beside a circuit in a game folder or redstone pack, which may still have its older name."""
+    path = pack / f"{stamp}.component.json"
+    return path if path.is_file() else pack / f"{older}.component.json"
+
+
 def put_in_games(stamp: Path, picture: Path, name: str, profiles: list[Path]) -> dict:
     """Make sure a stamp is in these game folders under its own file name: {"say": its spoken name, "added": how many
     folders lacked it}. A name it had there before, or has in another folder, is kept. What is there already stays."""
