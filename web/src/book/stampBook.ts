@@ -1312,6 +1312,9 @@ export function mountStampHud(
   let waitedFor = "";
   let pendingTimer = 0;
 
+  /** The stamp whose settings came last: the one in the 3D view. */
+  let arrivedId = "";
+
   function renderMaterials(): void {
     const panel = root.querySelector("#hud-materials") as HTMLElement;
     const stamp = selectedStamp();
@@ -1329,7 +1332,8 @@ export function mountStampHud(
     }
     // Keep the last stamp's lists up until this one has its materials and settings (read from the
     // schematic as the 3D view swaps), so the panel changes once instead of blinking through each step.
-    const ready = (materialsLoaded.has(stamp.id) && stamp.settings !== undefined) || waitedFor === stamp.id;
+    // A stamp opened before still has its settings of then: drawing with those now would only be done again.
+    const ready = (materialsLoaded.has(stamp.id) && stamp.settings !== undefined && arrivedId === stamp.id) || waitedFor === stamp.id;
     if (!ready && shownId && shownId !== stamp.id) {
       panel.classList.add("pending");
       clearTimeout(pendingTimer);
@@ -3059,6 +3063,7 @@ export function mountStampHud(
       if (!stamp) return;
       stamp.settings = rows;
       stamp.blockKinds = blockKinds;
+      arrivedId = stampId;
       if (state.selectedId === stampId) renderMaterials();
     },
     setSwaps(stampId, info, swapped) {

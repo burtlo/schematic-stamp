@@ -1514,12 +1514,18 @@ async function viewStamp(stamp: Stamp): Promise<void> {
     const shownMs = Math.round(performance.now() - started);
     // Another palette of the house open stays on its floor, so that is found before anything is drawn. Any other build
     // is drawn first, and what the panels say of it follows a frame later: reading a large house takes a while.
-    if (house?.key !== houseKey(stamp)) {
+    const sameHouse = house?.key === houseKey(stamp);
+    if (!sameHouse) {
       await frameDrawn();
       if (loaded !== next) return;
     }
     showLists(stamp);
     showSettingsOutline();
+    if (!sameHouse) {
+      // The lists and the floors each take a while for a large house: the page gets a turn in between.
+      await new Promise((turn) => window.setTimeout(turn, 0));
+      if (loaded !== next) return;
+    }
     openHouse(stamp, next.original);
     if (gen !== loadGen) return;
     setStatus("");
