@@ -85,6 +85,9 @@ class Viewer(SimpleHTTPRequestHandler):
     def library_file(self) -> Path | None:
         """The file a /library/ address means: the generated copy, else the source, as the dev viewer has it."""
         relative = unquote(urlsplit(self.path).path).removeprefix("/library/")
+        # No stamp has either in its name, and on Windows they lead to other drives, folders and computers.
+        if "\\" in relative or ":" in relative:
+            return None
         for base in (REPO / "build" / "library", REPO / "library"):
             # Worked out from the names alone: only looking at another computer's share would already sign in to it.
             file = Path(os.path.abspath(base / relative))

@@ -8,8 +8,10 @@ from pathlib import Path
 
 import nbtlib
 
-from schem_io import idx_xyz, load_schem
+from schem_io import DEFAULT_JAR, idx_xyz, load_schem
 from structure_to_schem import convert, full_state
+
+needs_jar = unittest.skipUnless(DEFAULT_JAR.is_file(), "needs the Minecraft client jar")
 
 
 def structure(size: tuple[int, int, int], palette: list[tuple[str, dict]], blocks: list[tuple]) -> nbtlib.File:
@@ -33,18 +35,22 @@ def structure(size: tuple[int, int, int], palette: list[tuple[str, dict]], block
 
 
 class FullStateTests(unittest.TestCase):
+    @needs_jar
     def test_repeater_gets_unlocked_unpowered(self) -> None:
         self.assertEqual(full_state("minecraft:repeater", {"facing": "north"}),
                          "minecraft:repeater[delay=1,facing=north,locked=false,powered=false]")
 
+    @needs_jar
     def test_standing_torch_starts_lit(self) -> None:
         self.assertEqual(full_state("minecraft:redstone_torch", {}), "minecraft:redstone_torch[lit=true]")
 
+    @needs_jar
     def test_lamp_starts_dark(self) -> None:
         self.assertEqual(full_state("minecraft:redstone_lamp", {}), "minecraft:redstone_lamp[lit=false]")
 
 
 class ConvertTests(unittest.TestCase):
+    @needs_jar
     def test_floor_goes_under_dust_and_floor_lever_only(self) -> None:
         nbt = structure(
             (3, 1, 1),
@@ -66,6 +72,7 @@ class ConvertTests(unittest.TestCase):
         self.assertEqual(at(2, 0, 0), "minecraft:air")
         self.assertTrue(at(1, 1, 0).startswith("minecraft:redstone_wire[east=side"))
 
+    @needs_jar
     def test_no_floor_row_when_nothing_needs_one(self) -> None:
         nbt = structure((1, 1, 1), [("minecraft:stone", {})], [((0, 0, 0), 0)])
         with tempfile.TemporaryDirectory() as tmp:

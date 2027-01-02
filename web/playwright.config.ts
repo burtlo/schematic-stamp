@@ -1,7 +1,8 @@
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { defineConfig, devices } from "@playwright/test";
+import fs from "node:fs";
+import { chromium, defineConfig, devices } from "@playwright/test";
 import { bookLabel } from "./bookLabel.server";
 
 /** The port of this folder's own book, so that its tests never run against another one. */
@@ -17,6 +18,9 @@ const software = drawing === "swiftshader";
 /** Tests at once. More than six are no faster. */
 const workers = Number(process.env.STAMP_WORKERS) || (software ? 3 : Math.max(1, Math.min(6, Math.floor(os.cpus().length / 2))));
 
+/** Playwright's own browser where it is installed (npx playwright install chromium), else the Chrome on this computer. */
+const channel = fs.existsSync(chromium.executablePath()) ? undefined : "chrome";
+
 /** Browser tests for the stamp book. They need a built library: npm run stamp -- build. */
 export default defineConfig({
   testDir: "e2e",
@@ -28,6 +32,7 @@ export default defineConfig({
     baseURL: `http://localhost:${port}`,
     ...devices["Desktop Chrome"],
     viewport: { width: 1400, height: 900 },
+    channel,
     // Scroll bars are hidden by default; a test checks where they sit.
     launchOptions: { ignoreDefaultArgs: ["--hide-scrollbars"], args: [`--use-angle=${drawing}`, software ? "--enable-unsafe-swiftshader" : "--ignore-gpu-blocklist"] },
   },
