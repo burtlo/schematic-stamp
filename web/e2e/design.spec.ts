@@ -1,6 +1,6 @@
 /** Changing a build: swapping blocks, Design and its palettes, and saving the result as a new stamp. */
 import { expect, test } from "@playwright/test";
-import { type Stamp } from "../src/book/stampBook";
+import { type Stamp } from "../src/book/catalog";
 import { andGate, answerForEveryTest, built, catalog, NO_LIBRARY, openLoaded, redstone, reload, snapshot, swapSolid, watchErrors } from "./helpers";
 
 test.skip(!built, NO_LIBRARY);

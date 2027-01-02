@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { addRecent, readRecent, RECENT_COUNT } from "./recent";
 import { newest, pickSome } from "./startPage";
-import type { Stamp } from "./stampBook";
+import type { Stamp } from "./catalog";
 
 test("a stamp opened again moves to the front, and stands for the other palettes of its build", () => {
   assert.deepEqual(addRecent(["a", "b", "c"], "b"), ["b", "a", "c"]);

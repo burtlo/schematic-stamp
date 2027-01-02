@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { blockList, effortText, factsHtml, filterStamps, hydrateCatalog, label, LIBRARY_SIZES, librarySize, nextLibraryIndex, shownMaterials, sortRows, stackPillHtml, stackSize, stackText, type Stamp } from "./stampBook";
+import { blockList, effortText, shownMaterials, sortRows, stackPillHtml, stackSize, stackText } from "./blockRows";
+import { hydrateCatalog, type Stamp } from "./catalog";
+import { factsHtml, filterStamps, label, LIBRARY_SIZES, librarySize, nextLibraryIndex } from "./libraryList";
 import { rowWindow } from "./virtualGrid";
 
 describe("stampHud", () => {
@@ -135,7 +137,7 @@ describe("stampHud", () => {
 
 describe("list view rows", () => {
   it("sorts by footprint, age and block types, unknowns last", async () => {
-    const { sortStamps } = await import("./stampBook");
+    const { sortStamps } = await import("./libraryList");
     const base = { category: "barrels", name: "", previews: [], schem: "", materials: [] };
     const stamps = [
       { ...base, id: "wide", fit: [6, 1, 6] as [number, number, number], added: 30, kinds: 2, blocks: 10 },

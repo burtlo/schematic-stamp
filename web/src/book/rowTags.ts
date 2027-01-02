@@ -1,4 +1,4 @@
-import type { Stamp } from "./stampBook";
+import type { Stamp } from "./catalog";
 
 const esc = (value: string) => value.replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]!);
 const counted = (count: number | undefined, one: string, many = `${one}s`) => (count ? `${count} ${count === 1 ? one : many}` : "");

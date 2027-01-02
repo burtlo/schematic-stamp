@@ -1,7 +1,7 @@
 /**
  * Stamps that are one build in other blocks (catalog "shape", tools/shapes.py): shown as one stamp with palettes.
  */
-import type { Stamp } from "./stampBook";
+import type { Stamp } from "./catalog";
 
 export type Shapes = {
   /** Every palette of a stamp's build by version and then in library order, itself included; just the stamp when it has no others. */

@@ -1,4 +1,4 @@
-import type { Stamp } from "./stampBook";
+import type { Stamp } from "./catalog";
 
 type Tagged = Pick<Stamp, "id" | "name" | "category"> & Partial<Pick<Stamp, "tags" | "words" | "facts" | "paletteBlocks" | "shape">>;
 

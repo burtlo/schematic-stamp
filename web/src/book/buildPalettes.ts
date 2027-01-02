@@ -1,7 +1,7 @@
 /** The palettes a build comes in, at the top of the Design tab's palettes: click one to see the build in it. */
 import { backdropAttrs } from "./backdrops";
 import { byVersion, paletteName } from "./shapes";
-import type { Stamp } from "./stampBook";
+import type { Stamp } from "./catalog";
 
 export type BuildPalettesOptions = {
   onPick: (stamp: Stamp) => void;

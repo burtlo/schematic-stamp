@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
-import { type Stamp } from "../src/book/stampBook";
+import { type Stamp } from "../src/book/catalog";
 import { andGate, answerForEveryTest, builds, built, catalog, NO_LIBRARY, onlyCircuits, openLoaded, redstone, reload, snapshot, watchErrors, web } from "./helpers";
 
 test.skip(!built, NO_LIBRARY);
