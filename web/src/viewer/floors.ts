@@ -15,6 +15,9 @@ export type Floor = {
 /** The four sides a wall can be seen from, as steps in x and z. */
 export const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
 
+const SIDE_X = SIDES.map(([x]) => x);
+const SIDE_Z = SIDES.map(([, z]) => z);
+
 /** The corners between them, as the two sides that meet there. */
 export const CORNERS = [[0, 2], [0, 3], [1, 2], [1, 3]] as const;
 
@@ -72,23 +75,39 @@ function roominess(wide: number, long: number): number {
 export function spacesIn(level: Uint16Array, width: number): Space[] {
   const length = level.length / width;
   const left = level.slice();
+  /** How far the floor goes on at the same height from each place, towards higher x and counting the place itself. */
+  const reach = new Uint16Array(left.length);
+  const measure = (z: number) => {
+    for (let x = width - 1; x >= 0; x--) {
+      const at = z * width + x;
+      reach[at] = x + 1 < width && left[at + 1] === left[at] ? reach[at + 1] + 1 : 1;
+    }
+  };
+  for (let z = 0; z < length; z++) measure(z);
   const spaces: Space[] = [];
   for (;;) {
     let best: Space | null = null;
+    let most = 0;
     for (let start = 0; start < left.length; start++) {
-      if (!left[start]) continue;
-      const [x, z] = [start % width, Math.floor(start / width)];
+      const high = left[start];
+      if (!high) continue;
+      const x = start % width;
+      const z = (start - x) / width;
       let wide = width - x;
       for (let long = 1; z + long <= length && wide; long++) {
-        let run = 0;
-        while (run < wide && left[(z + long - 1) * width + x + run] === left[start]) run++;
-        wide = run;
-        if (wide && roominess(wide, long) > (best ? roominess(best.width, best.length) : 0)) best = { x, z, width: wide, length: long };
+        const at = start + (long - 1) * width;
+        wide = left[at] === high ? Math.min(wide, reach[at]) : 0;
+        if (!wide) break;
+        const room = roominess(wide, long);
+        if (room > most) [best, most] = [{ x, z, width: wide, length: long }, room];
       }
     }
     if (!best) break;
     spaces.push(best);
-    for (let z = best.z; z < best.z + best.length; z++) left.fill(0, z * width + best.x, z * width + best.x + best.width);
+    for (let z = best.z; z < best.z + best.length; z++) {
+      left.fill(0, z * width + best.x, z * width + best.x + best.width);
+      measure(z);
+    }
   }
   return spaces;
 }
@@ -122,6 +141,8 @@ const GLASS = /glass|iron_bars|copper_bars/;
 export const DOOR = /(?<!trap)door$/;
 
 const HEADROOM = 2;
+const SOLID = 1;
+const DOORWAY = 2;
 /** The least a floor and a room count for, in blocks. */
 const LEAST_FLOOR = 10;
 const LEAST_ROOM = 6;
@@ -165,17 +186,25 @@ export function readHouse(volume: Pick<SchematicVolume, "width" | "height" | "le
   };
   const kindAt = (kind: Uint8Array, x: number, y: number, z: number) =>
     x >= 0 && z >= 0 && y >= 0 && x < width && z < length && y < height ? kind[blocks[idxXyz(x, y, z, width, length)]] : 0;
-  const solid = (x: number, y: number, z: number) => kindAt(kinds.solid, x, y, z);
+  /** Every block as what stands in the way there, SOLID or DOORWAY or both: layer after layer, each by z * width + x. */
+  const inTheWay = new Uint8Array(area * height);
+  for (let y = 0; y < height; y++) for (let z = 0; z < length; z++) for (let x = 0; x < width; x++) {
+    const kind = blocks[idxXyz(x, y, z, width, length)];
+    inTheWay[y * area + z * width + x] = (kinds.solid[kind] ? SOLID : 0) | (kinds.door[kind] ? DOORWAY : 0);
+  }
+
+  const solid = (x: number, y: number, z: number) => (x >= 0 && z >= 0 && y >= 0 && x < width && z < length && y < height ? inTheWay[y * area + z * width + x] & SOLID : 0);
 
   /** The highest solid layer of each column. */
   const topOf = new Int16Array(area).fill(-1);
-  for (let y = 0; y < height; y++) for (let z = 0; z < length; z++) for (let x = 0; x < width; x++) if (solid(x, y, z)) topOf[z * width + x] = y;
+  for (let y = 0; y < height; y++) for (let cell = 0; cell < area; cell++) if (inTheWay[y * area + cell] & SOLID) topOf[cell] = y;
 
   /** Columns with something in the way of someone standing in this layer. */
   function blocked(base: number): Uint8Array {
     const out = new Uint8Array(area);
-    for (let z = 0; z < length; z++) for (let x = 0; x < width; x++) {
-      for (let y = base; y < base + HEADROOM; y++) if (solid(x, y, z) || kindAt(kinds.door, x, y, z)) out[z * width + x] = 1;
+    for (let y = Math.max(0, base); y < Math.min(height, base + HEADROOM); y++) {
+      const layer = y * area;
+      for (let cell = 0; cell < area; cell++) if (inTheWay[layer + cell]) out[cell] = 1;
     }
     return out;
   }
@@ -201,18 +230,20 @@ export function readHouse(volume: Pick<SchematicVolume, "width" | "height" | "le
       return x1 <= x0 || z1 <= z0 || before[z1 * across + x1] - before[z0 * across + x1] - before[z1 * across + x0] + before[z0 * across + x0] === 0;
     };
     const seen = new Uint8Array(w * l);
-    const queue = [0];
+    // Each place is put on once at most.
+    const queue = new Int32Array(w * l);
+    let waiting = 1;
     seen[0] = 1;
-    while (queue.length) {
-      const at = queue.pop()!;
+    while (waiting) {
+      const at = queue[--waiting];
       const x = at % w;
-      const z = Math.floor(at / w);
-      for (let side = 0; side < SIDES.length; side++) {
-        const nx = x + SIDES[side][0];
-        const nz = z + SIDES[side][1];
+      const z = (at - x) / w;
+      for (let side = 0; side < 4; side++) {
+        const nx = x + SIDE_X[side];
+        const nz = z + SIDE_Z[side];
         if (nx < 0 || nz < 0 || nx > w - wide || nz > l - wide || seen[nz * w + nx] || !free(nx, nz)) continue;
         seen[nz * w + nx] = 1;
-        queue.push(nz * w + nx);
+        queue[waiting++] = nz * w + nx;
       }
     }
     // A column is reached when the square got to any of the places that cover it: counted the same way.
@@ -236,20 +267,21 @@ export function readHouse(volume: Pick<SchematicVolume, "width" | "height" | "le
   /** Of the four sides of each column, how many have one of `marks`, with nothing of `stop` before it. */
   function sidesWith(marks: Uint8Array, stop?: Uint8Array): Uint8Array {
     const sides = new Uint8Array(area);
-    const sweep = (weight: number, count: number, size: number, index: (line: number, at: number) => number) => {
-      for (let line = 0; line < count; line++) for (const back of [false, true]) {
+    /** Along a line of `size` places, `step` apart from `first` on, and back again. */
+    const sweep = (weight: number, first: number, step: number, size: number) => {
+      for (let way = 0; way < 2; way++) {
         let met = 0;
-        for (let i = 0; i < size; i++) {
-          const cell = index(line, back ? size - 1 - i : i);
+        let cell = way ? first + (size - 1) * step : first;
+        for (let i = 0; i < size; i++, cell += way ? -step : step) {
           // Two opposite sides can be told from two next to each other.
           sides[cell] += met * weight;
           if (marks[cell]) met = 1;
-          else if (stop?.[cell]) met = 0;
+          else if (stop !== undefined && stop[cell]) met = 0;
         }
       }
     };
-    sweep(1, length, width, (line, at) => line * width + at);
-    sweep(4, width, length, (line, at) => at * width + line);
+    for (let z = 0; z < length; z++) sweep(1, z * width, 1, width);
+    for (let x = 0; x < width; x++) sweep(4, x, width, length);
     return sides;
   }
 
@@ -271,20 +303,22 @@ export function readHouse(volume: Pick<SchematicVolume, "width" | "height" | "le
     const air = reachOutside(block, WIDEST_OPENING + 1);
     const entrance = Math.min(WIDEST_ENTRANCE, Math.round(Math.min(width, length) / 4) - 1);
     const outside = entrance > WIDEST_OPENING ? reachOutside(block, entrance + 1) : air;
-    const could = outside.map((out, cell) => (!out && topOf[cell] >= base + HEADROOM ? 1 : 0));
-    const inside = sidesWith(block).map((sides, cell) => (sides === 10 && could[cell] ? 1 : 0));
+    const could = new Uint8Array(area);
+    for (let cell = 0; cell < area; cell++) if (!outside[cell] && topOf[cell] >= base + HEADROOM) could[cell] = 1;
+    const inside = sidesWith(block);
+    for (let cell = 0; cell < area; cell++) inside[cell] = inside[cell] === 10 && could[cell] ? 1 : 0;
     // The middle of a hall with ways in on all sides has no walls in line with it, but lies between places that do.
     for (let round = 0; round < 3; round++) {
-      sidesWith(inside, block).forEach((sides, cell) => {
-        if (could[cell] && ((sides & 3) === 2 || sides >> 2 === 2)) inside[cell] = 1;
-      });
+      const sides = sidesWith(inside, block);
+      for (let cell = 0; cell < area; cell++) if (could[cell] && ((sides[cell] & 3) === 2 || sides[cell] >> 2 === 2)) inside[cell] = 1;
     }
     let stands = 0;
     let free = 0;
+    const under = (base - 1) * area;
     for (let cell = 0; cell < area; cell++) {
       if (!inside[cell] || block[cell]) continue;
       free++;
-      if (solid(cell % width, base - 1, Math.floor(cell / width))) stands++;
+      if (base >= 1 && inTheWay[under + cell] & SOLID) stands++;
     }
     return { block, air, outside, inside, stands, footing: free ? stands / free : 0 };
   }
@@ -303,8 +337,9 @@ export function readHouse(volume: Pick<SchematicVolume, "width" | "height" | "le
       if (!base) return 0;
       // Most layers are not worth a closer look.
       let places = 0;
-      for (let z = 0; z < length; z++) for (let x = 0; x < width; x++) {
-        if (topOf[z * width + x] >= base + HEADROOM && solid(x, base - 1, z) && !solid(x, base, z) && !solid(x, base + 1, z)) places++;
+      const [under, here, over] = [(base - 1) * area, base * area, base + 1 < height ? (base + 1) * area : -1];
+      for (let cell = 0; cell < area; cell++) {
+        if (topOf[cell] >= base + HEADROOM && inTheWay[under + cell] & SOLID && !(inTheWay[here + cell] & SOLID) && !(over >= 0 && inTheWay[over + cell] & SOLID)) places++;
       }
       if (places < LEAST_FLOOR) return 0;
       const { stands, footing } = look(base);
@@ -333,18 +368,25 @@ export function readHouse(volume: Pick<SchematicVolume, "width" | "height" | "le
     const under = (x: number, z: number) => !!over(x, z) && !tall(x, z);
     const sill = (x: number, z: number) => !!solid(x, base, z) && !solid(x, base + 1, z) && !over(x, z) && !!(solid(x, base + 3, z) || solid(x, base + 4, z));
     /** A hole in a wall, like `kind`: wall on both sides, and no deeper than two. */
-    const hole = (kind: typeof under, widest: number, x: number, z: number) =>
-      kind(x, z) &&
-      ([[1, 0], [0, 1]] as const).some(([dx, dz]) => {
-        if (kind(x + dz, z + dx) && kind(x - dz, z - dx)) return false;
+    const hole = (kind: typeof under, widest: number, x: number, z: number) => {
+      if (!kind(x, z)) return false;
+      for (let turn = 0; turn < 2; turn++) {
+        const [dx, dz] = [1 - turn, turn];
+        if (kind(x + dz, z + dx) && kind(x - dz, z - dx)) continue;
         let wide = 1;
-        for (const way of [1, -1]) {
+        let walled = true;
+        for (let way = 1; way >= -1 && walled; way -= 2) {
           let step = way;
-          while (wide <= widest && kind(x + dx * step, z + dz * step)) [wide, step] = [wide + 1, step + way];
-          if (!tall(x + dx * step, z + dz * step)) return false;
+          while (wide <= widest && kind(x + dx * step, z + dz * step)) {
+            wide++;
+            step += way;
+          }
+          walled = tall(x + dx * step, z + dz * step);
         }
-        return wide <= widest;
-      });
+        if (walled && wide <= widest) return true;
+      }
+      return false;
+    };
     for (let cell = 0; cell < area; cell++) {
       const [x, z] = [cell % width, Math.floor(cell / width)];
       if (inside[cell] && !tall(x, z) && !kindAt(kinds.door, x, base, z) && !hole(under, WIDEST_OPENING, x, z) && !hole(sill, WIDEST_SILL, x, z)) {
@@ -368,28 +410,32 @@ export function readHouse(volume: Pick<SchematicVolume, "width" | "height" | "le
     const usual = heights[Math.floor(heights.length * 0.6)] ?? base + 3;
     const top = Math.min(next - 1, Math.max(base + 3, Math.min(usual, base + 6)));
     const hides = new Uint8Array(area);
+    const behind = [0, 0, 0, 0];
+    /** How far behind a column a room starts. */
+    const roomBehind = (x: number, z: number, dx: number, dz: number) => {
+      for (let far = 1; far <= HIDES_FOR; far++) {
+        const cx = x - dx * far;
+        const cz = z - dz * far;
+        if (cx < 0 || cz < 0 || cx >= width || cz >= length) return Infinity;
+        if (room[cz * width + cx]) return far;
+      }
+      return Infinity;
+    };
     for (let cell = 0; cell < area; cell++) {
       if (room[cell]) continue;
-      const [x, z] = [cell % width, Math.floor(cell / width)];
-      /** How far behind it a room starts. */
-      const roomBehind = (dx: number, dz: number) => {
-        for (let far = 1; far <= HIDES_FOR; far++) {
-          const [cx, cz] = [x - dx * far, z - dz * far];
-          if (cx < 0 || cz < 0 || cx >= width || cz >= length) return Infinity;
-          if (room[cz * width + cx]) return far;
-        }
-        return Infinity;
-      };
-      const behind = SIDES.map(([dx, dz]) => roomBehind(dx, dz));
+      const x = cell % width;
+      const z = (cell - x) / width;
       // A wall also has a room beyond its end; what counts is the room it stands along.
-      const nearest = Math.min(...behind);
-      behind.forEach((far, side) => {
-        if (far <= HIDES_FOR && far === nearest) hides[cell] |= 1 << side;
-      });
+      let nearest = Infinity;
+      for (let side = 0; side < 4; side++) {
+        behind[side] = roomBehind(x, z, SIDE_X[side], SIDE_Z[side]);
+        if (behind[side] < nearest) nearest = behind[side];
+      }
+      for (let side = 0; side < 4; side++) if (behind[side] <= HIDES_FOR && behind[side] === nearest) hides[cell] |= 1 << side;
       if (hides[cell]) continue;
-      CORNERS.forEach(([a, b], corner) => {
-        if (roomBehind(SIDES[a][0], SIDES[b][1]) <= HIDES_FOR) hides[cell] |= 16 << corner;
-      });
+      for (let corner = 0; corner < 4; corner++) {
+        if (roomBehind(x, z, SIDE_X[CORNERS[corner][0]], SIDE_Z[CORNERS[corner][1]]) <= HIDES_FOR) hides[cell] |= 16 << corner;
+      }
     }
     const level = levels(base, room);
     const stump = new Uint16Array(area);
