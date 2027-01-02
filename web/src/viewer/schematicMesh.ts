@@ -3,6 +3,7 @@ import { buildSchematicMesh, type McAssets, type MeshArrays, type VoxelHidden } 
 import { groundLight, type LightGrid } from "../schem/light";
 import { gameLit, setGroundLight } from "./daylight";
 import { parseSchematicBytes, type SchematicVolume } from "../schem/parseSchem";
+import { drawSchematic, readSchematic, startBuildWorker } from "./buildWorker";
 
 export type LoadedSchematic = {
   group: THREE.Group;
@@ -37,6 +38,7 @@ export async function loadMcAssets(): Promise<{ assets: McAssets; texture: THREE
   const res = await fetch(root + "/states.json");
   if (!res.ok) throw new Error("Missing " + root + "/states.json — run tools/export_web_assets.py");
   const about = (await res.json()) as Omit<McAssets, "states"> & Partial<McAssets>;
+  startBuildWorker();
   const assets: McAssets = { ...about, states: about.states ?? {} };
   const loader = new THREE.TextureLoader();
   const [texture, ...smaller] = await Promise.all(["atlas.png", ...(assets.mips ?? [])].map((name) => loader.loadAsync(`${root}/${name}`)));
@@ -95,10 +97,10 @@ export async function loadSchematicMesh(
   if (!res.ok) throw new Error(`Could not load ${schemUrl}`);
   const bytes = new Uint8Array(await res.arrayBuffer());
   const t1 = performance.now();
-  const original = parseSchematicBytes(bytes);
+  const original = await readSchematic(bytes);
   const volume = await prepare(original);
   const t2 = performance.now();
-  const mesh = buildSchematicMesh(volume.width, volume.height, volume.length, volume.blocks, volume.palette, assets, undefined, volume.stands);
+  const mesh = await drawSchematic(volume, assets);
   const t3 = performance.now();
   lastLoadPhases = { fetchMs: Math.round(t1 - t0), parseMs: Math.round(t2 - t1), meshMs: Math.round(t3 - t2) };
   // Front faces only, as in game: back-to-back faces of touching blocks would otherwise fight for the same pixels.

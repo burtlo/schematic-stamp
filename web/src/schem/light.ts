@@ -39,6 +39,13 @@ export function lightNumbers(state: string, assets: McAssets): LightNumbers {
   return baked?.light ?? (baked?.opaque ? SOLID : CLEAR);
 }
 
+/** Where the light of a cell is stored in a grid for a build this wide and long. */
+export function lightCell(width: number, length: number): LightGrid["cell"] {
+  const w = width + 2;
+  const layer = w * (length + 2);
+  return (x, y, z) => x + 1 + (z + 1) * w + (y + 1) * layer;
+}
+
 /** Work out the light in every cell. Hidden blocks count as air, so light shines into a build that is cut open. */
 export function spreadLight(
   width: number,
@@ -52,7 +59,7 @@ export function spreadLight(
   const [w, h, l] = [width + 2, height + 2, length + 2];
   const layer = w * l;
   const count = layer * h;
-  const cell = (x: number, y: number, z: number) => x + 1 + (z + 1) * w + (y + 1) * layer;
+  const cell = lightCell(width, length);
   const block = new Uint8Array(count);
   const sky = new Uint8Array(count);
   const dark = new Uint8Array(count);
