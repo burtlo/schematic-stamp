@@ -725,11 +725,12 @@ export function mountBookView(source: BookSource): BookView {
     applyFacing(body);
     gallery = mountGallery(el);
     shadeEdges(el.querySelector<HTMLElement>(".book-pages")!);
+    // It says how it stands while it is made, and the page is drawn below anyway.
     photos = mountPhotoButton(el.querySelector<HTMLButtonElement>(".book-photos")!, () => {
-      if (el) renderFacing();
+      if (el && photos) renderFacing();
     });
     marked = false;
-    gallery.setItems(stamps.length);
+    gallery.setItems(stamps.length, focus);
     renderHead();
     renderFacing();
     if (stamps.length) showFocus("center");

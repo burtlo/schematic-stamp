@@ -7,8 +7,8 @@
  * rows near the viewport are rendered; padding keeps the scrollbar honest.
  */
 export type VirtualGrid = {
-  /** Replace the items (e.g. new tab or search) and scroll to the top. */
-  setItems: (count: number) => void;
+  /** Replace the items (e.g. new tab or search) and scroll to the top, or so that item `show` is in the middle. */
+  setItems: (count: number, show?: number) => void;
   /** Re-render the current window (e.g. selection changed). */
   refresh: () => void;
   /** Scroll so item `index` is visible, then render; without `redraw`, the tiles still in view are kept as they are. */
@@ -111,9 +111,18 @@ export function createVirtualGrid(
   }).observe(scroller);
 
   return {
-    setItems(next) {
+    setItems(next, show = -1) {
       count = next;
       scroller.scrollTop = 0;
+      if (show >= 0 && show < count) {
+        const { gap, rowHeight, offset, columns } = metrics();
+        const top = offset + Math.floor(show / columns) * rowHeight - (scroller.clientHeight - rowHeight + gap) / 2;
+        if (top > 0) {
+          // Room for the scroll position before the tiles are drawn, so they are drawn once, where they are seen.
+          grid.style.paddingBottom = `${Math.ceil(count / columns) * rowHeight}px`;
+          scroller.scrollTop = top;
+        }
+      }
       render(true);
     },
     refresh: () => render(true),
