@@ -17,6 +17,8 @@ from schem_io import DEFAULT_JAR, idx_xyz, load_schem
 from solid_blocks import is_swap_target, solid_blocks
 from stamp_variant import Furniture, Layers, make_variant, save_swapped
 
+needs_jar = unittest.skipUnless(DEFAULT_JAR.is_file(), "needs the Minecraft client jar")
+
 
 class MakeVariantTests(unittest.TestCase):
     def test_crop_and_swap_keep_block_entities_in_range(self) -> None:
@@ -69,6 +71,7 @@ class SaveSwappedTests(unittest.TestCase):
         }), encoding="utf-8")
         (self.source / "schematic.circuit.json").write_text(json.dumps({"name": "Lamp", "tests": [1]}), encoding="utf-8")
 
+    @needs_jar
     def test_saves_the_listed_cells_and_keeps_everything_else(self) -> None:
         out = save_swapped(self.source, [("minecraft:gray_concrete", [0])], "Lamp (Gray Concrete)", DEFAULT_JAR)
         self.assertEqual(out.name, "lamp--gray-concrete")
@@ -84,12 +87,14 @@ class SaveSwappedTests(unittest.TestCase):
         rows = json.loads((out / "materials.json").read_text(encoding="utf-8"))["items"]
         self.assertIn(("minecraft:gray_concrete", 1, "power"), [(r["id"], r["count"], r.get("role")) for r in rows])
 
+    @needs_jar
     def test_a_saved_copy_can_be_swapped_again_and_never_overwrites(self) -> None:
         gold = save_swapped(self.source, [("minecraft:gold_block", [0, 1])], "Gold", DEFAULT_JAR)
         again = save_swapped(gold, [("minecraft:oak_log[axis=x]", [0])], "Oak", DEFAULT_JAR)
         self.assertEqual(again.name, "lamp--oak-log")
         self.assertEqual(save_swapped(self.source, [("minecraft:gold_block", [0])], "Gold", DEFAULT_JAR).name, "lamp--gold-block-2")
 
+    @needs_jar
     def test_any_block_can_go_anywhere_but_loses_contents_and_tests(self) -> None:
         out = save_swapped(self.source, [("minecraft:barrel[facing=north,open=false]", [2]), ("minecraft:glass", [0])], "Barrel", DEFAULT_JAR)
         _, _, _, arr, names = load_schem(out / "schematic.schem")
@@ -97,6 +102,7 @@ class SaveSwappedTests(unittest.TestCase):
         self.assertEqual(len(nbtlib.load(out / "schematic.schem")["BlockEntities"]), 0)
         self.assertEqual(json.loads((out / "schematic.circuit.json").read_text(encoding="utf-8"))["tests"], [])
 
+    @needs_jar
     def test_a_changed_circuit_no_longer_says_it_was_tested(self) -> None:
         on = [("minecraft:lever[face=floor,facing=north,powered=true]", [3])]
         said = lambda out: [json.loads((out / file).read_text(encoding="utf-8")).get("description") for file in ("stamp.json", "schematic.circuit.json")]
@@ -167,6 +173,7 @@ class SaveSwappedTests(unittest.TestCase):
                 save_swapped(room, [], "No", DEFAULT_JAR, None, [Furniture(corner, 0, offset, [(state, [2])])])
         self.assertEqual([p.name for p in room.parent.glob("room--*")], [])
 
+    @needs_jar
     def test_a_block_set_differently_keeps_its_contents_but_not_the_tests(self) -> None:
         out = save_swapped(self.source, [("minecraft:lever[face=floor,facing=north,powered=true]", [3])], "On", DEFAULT_JAR)
         _, _, _, arr, names = load_schem(out / "schematic.schem")
@@ -304,6 +311,7 @@ class SaveLayersTests(unittest.TestCase):
         self.assertEqual(self.read(out, "stamp.json")["facts"], [["Speed", "Fast"]])
         self.assertEqual(self.port_errors(out), [])
 
+    @needs_jar
     def test_swaps_and_layers_together(self) -> None:
         floor = 1  # (1, 0, 0), in a hidden layer
         out = self.save("y", 2, swaps=[("minecraft:gold_block", [floor]), ("minecraft:gray_concrete", [2 * 15 + 1 * 5 + 1])])
