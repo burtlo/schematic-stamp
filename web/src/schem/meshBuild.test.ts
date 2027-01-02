@@ -253,3 +253,19 @@ describe("surfaces for the pretty view", () => {
     assert.ok(mesh.grid.block.every((level) => level === 0));
   });
 });
+
+describe("the size of a build", () => {
+  it("says how far its farthest corner is from its middle", () => {
+    const mesh = buildSchematicMesh(3, 1, 1, new Uint16Array([0, 1, 0]), ["minecraft:oak_planks", "minecraft:air"], cube);
+    let farthest = 0;
+    for (let i = 0; i < mesh.positions.length; i += 3) {
+      farthest = Math.max(farthest, Math.hypot(mesh.positions[i] - mesh.center[0], mesh.positions[i + 1] - mesh.center[1], mesh.positions[i + 2] - mesh.center[2]));
+    }
+    assert.ok(farthest > 0);
+    assert.ok(Math.abs(mesh.radius - farthest) < 1e-9);
+  });
+
+  it("is nothing for a build of air", () => {
+    assert.equal(buildSchematicMesh(1, 1, 1, new Uint16Array([0]), ["minecraft:air"], cube).radius, 0);
+  });
+});

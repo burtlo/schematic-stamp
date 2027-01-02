@@ -57,6 +57,8 @@ export type MeshArrays = {
   min: [number, number, number];
   max: [number, number, number];
   extent: number;
+  /** How far the farthest corner is from `center`. */
+  radius: number;
 };
 
 const CULL_DELTA: Record<string, [number, number, number]> = {
@@ -531,6 +533,7 @@ export function buildSchematicMesh(
       min: [0, 0, 0],
       max: [width, height, length],
       extent: 1,
+      radius: 0,
     };
   }
 
@@ -538,6 +541,14 @@ export function buildSchematicMesh(
   const max: [number, number, number] = [maxX, maxY, maxZ];
   const center: [number, number, number] = [(minX + maxX) / 2, (minY + maxY) / 2, (minZ + maxZ) / 2];
   const extent = Math.hypot(maxX - minX, maxY - minY, maxZ - minZ) || 1;
+  let farthest = 0;
+  for (const [corners, count] of [[opaque.positions, solidCount], [glass.positions, clearCount]] as const) {
+    for (let i = 0; i < count * 3; i += 3) {
+      const [x, y, z] = [corners[i] - center[0], corners[i + 1] - center[1], corners[i + 2] - center[2]];
+      const far = x * x + y * y + z * z;
+      if (far > farthest) farthest = far;
+    }
+  }
   return {
     positions: joined(opaque.positions, glass.positions, solidCount * 3, clearCount * 3),
     uvs: joined(opaque.uvs, glass.uvs, solidCount * 2, clearCount * 2),
@@ -552,5 +563,6 @@ export function buildSchematicMesh(
     min,
     max,
     extent,
+    radius: Math.sqrt(farthest),
   };
 }
