@@ -3561,6 +3561,7 @@ test("on a phone the build and one panel share the screen", async ({ page }) => 
   // Stamps is the gallery itself, and opening a build from it leads to the build.
   await tab("Stamps").click();
   await expect(page.locator(".book-view")).toBeVisible();
+  // Its button opens the one just chosen, however soon it is pressed: what is beside the gallery takes a moment.
   const other = page.locator(`.book-tile:not([data-id="${andGate.id}"])`).first();
   await other.click();
   await expect(tab("Stamps")).toHaveAttribute("aria-pressed", "true");

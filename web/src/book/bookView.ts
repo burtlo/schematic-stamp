@@ -192,7 +192,7 @@ export function mountBookView(source: BookSource): BookView {
   /** The tiles on screen were drawn to be picked. */
   let marked = false;
   const page = mountBuildPage(source, {
-    open: (stamp) => openIn3d(stamp, page.el.querySelector<HTMLImageElement>(".page-shot img")),
+    open: (stamp, pictured) => openIn3d(stamp, pictured ? page.el.querySelector<HTMLImageElement>(".page-shot img") : undefined),
     onPalette: choosePalette,
     onVisit: visit,
     onBlock: (target) => source.onFilterClick(target),

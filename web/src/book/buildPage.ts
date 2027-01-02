@@ -49,7 +49,8 @@ export type PageSource = {
 };
 
 export type PageActions = {
-  open: (stamp: Stamp) => void;
+  /** `pictured`: the large picture is of this build already. */
+  open: (stamp: Stamp, pictured: boolean) => void;
   /** Another palette of the build shown. */
   onPalette: (stamp: Stamp) => void;
   /** Another build. */
@@ -394,9 +395,11 @@ export function mountBuildPage(source: PageSource, actions: PageActions): BuildP
     const target = event.target as HTMLElement;
     const at = <K extends string>(name: K) => target.closest<HTMLElement>(`[data-${name}]`);
     if (!stamp) return;
-    if (at("open")) return actions.open(stamp);
-    if (at("keep-open")) return source.pressKeep(stamp.id);
-    if (at("game")) return source.game.press(stamp);
+    // The one just chosen, also while the page still shows the one before it.
+    const chosen = waiting ?? stamp;
+    if (at("open")) return actions.open(chosen, chosen === stamp);
+    if (at("keep-open")) return source.pressKeep(chosen.id);
+    if (at("game")) return source.game.press(chosen);
     if (at("turn")) return turn(Math.min(shot, stamp.previews.slice(0, SHOTS).length - 1) + Number(at("turn")!.dataset.turn));
     if (at("shot")) return turn(Number(at("shot")!.dataset.shot));
     if (at("back")) {
