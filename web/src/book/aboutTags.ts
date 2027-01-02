@@ -76,7 +76,10 @@ export function mountAboutTags(box: HTMLElement, toggle: (tag: string) => void, 
     box.hidden = false;
     if (drawn !== html) {
       drawn = html;
+      // The plus keeps the keyboard: the tags chosen beside it come back after its list has closed.
+      const held = box.querySelector("[data-edit-tags]") === document.activeElement;
       box.innerHTML = (html && `${html}<button type="button" class="more" data-more-tags aria-label="All tags"></button>`) + editTagsHtml(Boolean(html));
+      if (held) box.querySelector<HTMLElement>("[data-edit-tags]")?.focus();
     }
     fit();
   };
