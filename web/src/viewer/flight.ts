@@ -43,9 +43,10 @@ export const placeAt = (spot: Spot, size: number): string =>
   `translate(${spot.x - spot.size / 2}px, ${spot.y - spot.size / 2}px) scale(${spot.size / size})`;
 
 /** `under` the panels and buttons, where the build itself stands, or over them, to a picture among them. */
-function launch(src: string, size: number, under: boolean): HTMLElement {
+function launch(from: HTMLImageElement, size: number, under: boolean): HTMLElement {
+  const src = from.currentSrc;
   const node = document.createElement("div");
-  node.className = `flight${/\/photo_/.test(src) ? " photo" : ""}${under ? " under" : ""}`;
+  node.className = `flight${/\/photo_/.test(addressOf(from)) ? " photo" : ""}${under ? " under" : ""}`;
   node.setAttribute("aria-hidden", "true");
   node.style.width = node.style.height = `${size}px`;
   const img = document.createElement("img");
@@ -56,6 +57,9 @@ function launch(src: string, size: number, under: boolean): HTMLElement {
   document.body.append(node);
   return node;
 }
+
+/** Where a picture comes from, also when it shows a copy with its white line drawn in (book/drawnOutline.ts). */
+const addressOf = (img: HTMLImageElement) => img.dataset.plain ?? img.currentSrc;
 
 const seen = (rect: DOMRect) => rect.width > 0 && rect.bottom > 0 && rect.right > 0 && rect.top < innerHeight && rect.left < innerWidth;
 const settled = (animation: Animation) => animation.finished.then(() => {}, () => {});
@@ -68,8 +72,8 @@ export function takeOff(id: string, img: HTMLImageElement | null | undefined): v
   if (!seen(rect)) return;
   const there = field.standing();
   const to = there?.id === id ? there.spot : field.landing();
-  const src = img.currentSrc;
-  const node = launch(src, to.size, true);
+  const src = addressOf(img);
+  const node = launch(img, to.size, true);
   const fly = node.animate([{ transform: placeAt(spotOf(rect), to.size) }, { transform: placeAt(to, to.size) }], { duration: FLY_MS, easing: EASE, fill: "forwards" });
   flight = { id, picture: Number(/preview_(\d)/.exec(src)?.[1] ?? 0), node, size: to.size, arrived: settled(fly), late: window.setTimeout(abort, LONGEST_MS) };
   document.documentElement.toggleAttribute("data-flying", true);
@@ -117,7 +121,7 @@ export function returnTo(id: string, img: HTMLImageElement | null | undefined): 
     const rect = img.getBoundingClientRect();
     if (!loaded || !img.naturalWidth || !img.isConnected || !seen(rect)) return;
     const to = spotOf(rect);
-    const node = launch(img.currentSrc, start.size, false);
+    const node = launch(img, start.size, false);
     img.classList.add("in-flight");
     // It lands on a single card, and the others of its stack come out from under that.
     const cards = img.closest<HTMLElement>(".cards.stacked");

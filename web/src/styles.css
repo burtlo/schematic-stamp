@@ -200,6 +200,10 @@ input, textarea, .stamp-about {
 /* The same line on pictures that are no card. A filter sees rounded corners, and an edge between two pixels, as part of the build, so both are cut after it. */
 .traced { filter: var(--outline-1); border-radius: 0 !important; clip-path: inset(1.5px round 4px); }
 .hud-cat-thumb.traced { border: 0; }
+/* Where a filter is slow, the line is drawn into a copy of the picture (drawnOutline.ts): no filter then, the colour behind it from here, and nothing to see until the copy is there. */
+:root[data-outlines="drawn"] :is(.cards.outlined > .card img, .traced, .page-shot.outlined img, .page-thumb.outlined img, .build-palettes .outlined img, .flight img) { filter: none; }
+:root[data-outlines="drawn"] :is(.cards.outlined > .card img, .traced, .page-shot.outlined img, .page-thumb.outlined img, .build-palettes .outlined img) { background-color: var(--backdrop); }
+:root[data-outlines="drawn"] :is(.cards.outlined > .card img, .traced, .page-shot.outlined img, .page-thumb.outlined img, .build-palettes .outlined img, .flight:not(.photo) img):not(.drawn) { visibility: hidden; }
 .hud-thumb.cards { overflow: visible; border-color: transparent; background: none; }
 .hud-thumb.cards:hover { --card-edge: #fff; }
 .hud-thumb.cards.selected { --card-edge: var(--gold); --low-edge: var(--gold); z-index: 1; box-shadow: none; }
