@@ -110,7 +110,7 @@ export function mountCameraToolbar(
       <span class="toolbar-divider" aria-hidden="true"></span>
       <button type="button" data-rulers aria-pressed="false" title="Rulers around the build, one tick per block (G)" aria-label="Rulers (G)">${icon("ruler")}<span>Rulers</span></button>
       <button type="button" data-numbers aria-pressed="false" title="Redstone numbers: dust power, repeater delay (N)" aria-label="Redstone numbers (N)">${icon("hash")}<span>Numbers</span></button>
-      <button type="button" data-pretty aria-pressed="false" title="Pretty: sun shadows, glowing lamps, shiny water and glass (P)" aria-label="Pretty (P)">${icon("sparkles")}<span>Pretty</span></button>
+      <span class="pretty-pair"><button type="button" data-pretty aria-pressed="false" title="Pretty: sun shadows, glowing lamps, shiny water and glass (P)" aria-label="Pretty (P)">${icon("sparkles")}<span>Pretty</span></button><button type="button" data-pretty-more title="Pretty settings" aria-label="Pretty settings">${icon("chevronDown", 14)}</button></span>
     </div>
   `;
 

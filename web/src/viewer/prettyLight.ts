@@ -3,12 +3,14 @@
  * It is made to look good, not to match the game; daylight.ts has the game's own light.
  */
 import * as THREE from "three";
+import type { PrettySettings } from "./prettySettings";
+import { SWAY } from "../schem/finish";
 import { GROUND_RADIUS } from "./stage";
 
 /** Linear colors, but for the lamps, which have their own: that is how strongly they shine. */
-const DAY = { sun: [1.75, 1.6, 0.98], fill: [0.62, 0.63, 0.63], lamp: 0.95, horizon: [0.58, 0.59, 0.7], zenith: [0.4, 0.45, 0.64], water: [0.002, 0.011, 0.055] };
+const DAY = { sun: [1.75, 1.6, 0.98], fill: [0.62, 0.63, 0.63], lamp: 0.95, horizon: [0.58, 0.59, 0.7], zenith: [0.4, 0.45, 0.64], cloud: [0.93, 0.91, 0.9], cloudShade: [0.56, 0.58, 0.68], water: [0.002, 0.011, 0.055] };
 /** The sky behind the build in the dark theme: it stays dark to look at. */
-const DIM = { horizon: [0.012, 0.014, 0.03], zenith: [0.002, 0.003, 0.008] };
+const DIM = { horizon: [0.012, 0.014, 0.03], zenith: [0.002, 0.003, 0.008], cloud: [0.05, 0.056, 0.09], cloudShade: [0.016, 0.019, 0.036] };
 
 /** Toward the sun: from the side of the usual view, so that shadows can be seen. */
 export const SUN_DIRECTION = new THREE.Vector3(10, 13, 4).normalize();
@@ -31,6 +33,24 @@ export const prettyUniforms = {
   /** The sky seen behind the build; reflections always show the real one above. */
   backdropLow: vector(DAY.horizon),
   backdropHigh: vector(DAY.zenith),
+  /** Clouds of the sky behind the build, in the sun and on their shaded side; then those that reflections show. */
+  cloudLit: vector(DAY.cloud),
+  cloudDim: vector(DAY.cloudShade),
+  dayCloudLit: vector(DAY.cloud),
+  dayCloudDim: vector(DAY.cloudShade),
+  /** 1 for green ground in the dark theme too, under a day sky. */
+  dayGround: { value: 0 },
+  /** How far the clouds have moved. */
+  drift: { value: 0 },
+  /** How strong each effect is, see prettySettings.ts. */
+  cloudAmount: { value: 1 },
+  hazeAmount: { value: 1 },
+  emberAmount: { value: 1 },
+  shineAmount: { value: 1 },
+  reliefAmount: { value: 1 },
+  mirrorAmount: { value: 1 },
+  /** 1 when leaves and plants sway. */
+  swayAmount: { value: 0 },
   /** How far away the haze starts, in blocks: about where the build is. */
   hazeFrom: { value: 20 },
   /** The ground fades into the sky from this many blocks away. */
@@ -41,9 +61,33 @@ export const prettyUniforms = {
   time: { value: 0 },
 };
 
+let dim = false;
+let alwaysDay = false;
+
 /** Keep the sky behind the build dark, for the dark theme. */
 export function setPrettyDim(on: boolean): void {
-  const behind = on ? DIM : DAY;
+  dim = on;
+  paintSky();
+}
+
+/** Put the strength of each effect into the shaders; the glow and the rays are passes of their own. */
+export function applyPretty({ clouds, haze, ember, shine, relief, mirror, sway, daySky }: PrettySettings): void {
+  prettyUniforms.cloudAmount.value = clouds;
+  prettyUniforms.hazeAmount.value = haze;
+  prettyUniforms.emberAmount.value = ember;
+  prettyUniforms.shineAmount.value = shine;
+  prettyUniforms.reliefAmount.value = relief;
+  prettyUniforms.mirrorAmount.value = mirror;
+  prettyUniforms.swayAmount.value = sway ? 1 : 0;
+  alwaysDay = daySky;
+  prettyUniforms.dayGround.value = daySky ? 1 : 0;
+  paintSky();
+}
+
+function paintSky(): void {
+  const behind = dim && !alwaysDay ? DIM : DAY;
+  prettyUniforms.cloudLit.value.fromArray(behind.cloud);
+  prettyUniforms.cloudDim.value.fromArray(behind.cloudShade);
   prettyUniforms.backdropLow.value.fromArray(behind.horizon);
   prettyUniforms.backdropHigh.value.fromArray(behind.zenith);
 }
@@ -55,12 +99,52 @@ const BACKDROP = /* glsl */ `
   vec3 backdrop(vec3 direction) { return mix(backdropLow, backdropHigh, smoothstep(-0.05, 0.75, direction.y)); }
 `;
 
+/** Needs `sunDirection`. */
+const CLOUDS = /* glsl */ `
+  uniform float drift;
+  uniform float cloudAmount;
+  float speck(vec2 cell) { cell = fract(cell * vec2(0.1031, 0.1137)); cell += dot(cell, cell.yx + 33.33); return fract((cell.x + cell.y) * cell.x * 7.13); }
+  float billow(vec2 p) {
+    vec2 cell = floor(p);
+    vec2 part = fract(p);
+    part *= part * (3.0 - 2.0 * part);
+    return mix(mix(speck(cell), speck(cell + vec2(1.0, 0.0)), part.x), mix(speck(cell + vec2(0.0, 1.0)), speck(cell + vec2(1.0, 1.0)), part.x), part.y);
+  }
+  float billows(vec2 p) {
+    float sum = 0.0;
+    float weight = 0.5;
+    for (int i = 0; i < 5; i++) { sum += weight * billow(p); p = mat2(1.6, 1.2, -1.2, 1.6) * p + 7.3; weight *= 0.5; }
+    return sum / 0.97;
+  }
+  /** The sky with the clouds that lie this way: a flat layer high up, thinning out toward the horizon. */
+  vec3 withClouds(vec3 sky, vec3 direction, vec3 lit, vec3 shaded) {
+    float fade = smoothstep(0.015, 0.16, direction.y);
+    if (fade <= 0.0 || cloudAmount <= 0.0) return sky;
+    vec2 p = direction.xz / (direction.y + 0.09) * 1.15 + vec2(drift, drift * 0.35);
+    float thick = billows(p);
+    float edge = 0.72 - 0.2 * cloudAmount;
+    float cover = smoothstep(edge, edge + 0.16, thick) * fade * min(cloudAmount * 2.0, 1.0);
+    if (cover <= 0.0) return sky;
+    // Thinner toward the sun than here: this side is in the light.
+    float side = clamp(0.62 + 3.2 * (thick - billows(p + normalize(sunDirection.xz) * 0.22)) - 0.9 * max(thick - edge - 0.16, 0.0), 0.0, 1.0);
+    return mix(sky, mix(shaded, lit, side), cover * 0.94);
+  }
+`;
+
 const LIGHT = /* glsl */ `
   ${BACKDROP}
+  uniform vec3 dayCloudLit;
+  uniform vec3 dayCloudDim;
+  uniform float hazeAmount;
+  uniform float emberAmount;
+  uniform float shineAmount;
+  uniform float reliefAmount;
+  uniform float mirrorAmount;
   uniform highp sampler2DShadow sunMap;
   uniform mat4 sunMatrix;
   uniform vec2 sunTexel;
   uniform vec3 sunDirection;
+  ${CLOUDS}
   uniform vec3 sunColor;
   uniform vec3 fillColor;
   uniform float lampStrength;
@@ -101,7 +185,7 @@ const LIGHT = /* glsl */ `
   vec3 haze(vec3 color, vec3 at) {
     vec3 toward = at - cameraPosition;
     float far = length(toward);
-    return mix(color, backdrop(toward / far), 0.03 + 0.5 * (1.0 - exp(-max(far - hazeFrom, 0.0) / 45.0)));
+    return mix(color, backdrop(toward / far), min(hazeAmount * (0.03 + 0.5 * (1.0 - exp(-max(far - hazeFrom, 0.0) / 45.0))), 0.95));
   }
   vec2 scatter(vec2 p) { return fract(sin(vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)))) * 43758.5453); }
   /** Thin lines where cells of wandering points meet, 0 to 1. */
@@ -129,11 +213,21 @@ const LIGHT = /* glsl */ `
   }
 `;
 
+/** The same wind for corners that share a place, so that plants and leaves hold together. */
+const WIND = /* glsl */ `
+  uniform float time;
+  uniform float swayAmount;
+  vec3 swayed(vec3 at) {
+    float gust = 0.6 + 0.4 * sin(time * 0.5 + (at.x + at.z) * 0.12);
+    return at + swayAmount * gust * vec3(0.035 * sin(time * 1.7 + at.x * 0.9 + at.y * 1.3), 0.012 * sin(time * 2.3 + at.z * 1.1), 0.035 * sin(time * 1.4 + at.z * 0.8 + at.y * 1.1));
+  }
+`;
+
 /** Draw blocks in pretty light. Colors come out linear, and above 1 where a lamp shines. */
 export function prettyBlocks(shader: THREE.WebGLProgramParametersWithUniforms): void {
   shader.vertexShader = shader.vertexShader
-    .replace("#include <common>", "#include <common>\nattribute vec2 light;\nattribute vec2 surface;\nvarying vec2 levels;\nvarying vec2 made;\nattribute vec4 tone;\nvarying vec3 lampTone;\nvarying float finish;\nvarying vec3 worldAt;")
-    .replace("#include <project_vertex>", "#include <project_vertex>\nlevels = light / 15.0;\nmade = surface;\nlampTone = pow(tone.rgb, vec3(1.8));\nfinish = tone.a;\nworldAt = (modelMatrix * vec4(transformed, 1.0)).xyz;");
+    .replace("#include <common>", "#include <common>\nattribute vec2 light;\nattribute vec2 surface;\nvarying vec2 levels;\nvarying vec2 made;\nattribute vec4 tone;\nvarying vec3 lampTone;\nvarying float finish;\nvarying vec3 worldAt;\n" + WIND)
+    .replace("#include <project_vertex>", `bool sways = surface.y > ${SWAY - 0.5};\nif (sways) transformed = swayed(transformed);\n#include <project_vertex>\nlevels = light / 15.0;\nmade = vec2(surface.x, sways ? surface.y - ${SWAY.toFixed(1)} : surface.y);\nlampTone = pow(tone.rgb, vec3(1.8));\nfinish = tone.a;\nworldAt = (modelMatrix * vec4(transformed, 1.0)).xyz;`);
   shader.fragmentShader = shader.fragmentShader
     .replace("#include <common>", `#include <common>\nvarying vec2 levels;\nvarying vec2 made;\nvarying vec3 lampTone;\nvarying float finish;\nvarying vec3 worldAt;\n${LIGHT}`)
     .replace("#include <color_fragment>", "")
@@ -163,7 +257,7 @@ export function prettyBlocks(shader: THREE.WebGLProgramParametersWithUniforms): 
       vec2 mapX = dFdx(vMapUv);
       vec2 mapY = dFdy(vMapUv);
       float pixels = 0.0625 * inversesqrt(max(max(dot(acrossX, acrossX), dot(acrossY, acrossY)), 1e-12));
-      float relief = plain && !leaning ? smoothstep(1.5, 4.0, pixels) : 0.0;
+      float relief = plain && !leaning ? reliefAmount * smoothstep(1.5, 4.0, pixels) : 0.0;
       vec3 sideX = cross(acrossY, normal);
       vec3 sideY = cross(normal, acrossX);
       float area = dot(acrossX, sideX);
@@ -205,28 +299,29 @@ export function prettyBlocks(shader: THREE.WebGLProgramParametersWithUniforms): 
       float vivid = smoothstep(0.18, 0.45, (most - least) / max(most, 1e-4)) * smoothstep(0.15, 0.5, most);
       if (made.y > 3.5) vivid *= step(diffuseColor.g, max(diffuseColor.r, diffuseColor.b));
       float shine = pow(made.x / 15.0, 2.0) * (ember ? vivid : smoothstep(0.25, 0.8, most));
+      if (ember) shine = min(shine * emberAmount, 1.0);
       // Just over white, and deeper in color, so that a wall of lamps still shows what it is made of.
       shown = mix(shown, pow(color, vec3(1.6)) * 1.25, shine);
       float solidity = diffuseColor.a;
-      if (plain && !leaning) {
+      if (plain && !leaning && shineAmount > 0.0) {
         // Brighter pixels are the smoother ones.
         float gloss = finish * (0.55 + 0.9 * height) * (1.0 - shine);
         float glint = pow(max(dot(surfaceNormal, normalize(toEye + sunDirection)), 0.0), mix(6.0, 90.0, gloss)) * gloss * (0.4 + 1.4 * gloss);
-        glint *= unshaded * smoothstep(0.0, 0.12, towardSun) * smoothstep(0.0, 0.3, levels.y);
+        glint *= shineAmount * unshaded * smoothstep(0.0, 0.12, towardSun) * smoothstep(0.0, 0.3, levels.y);
         float grazing = 1.0 - clamp(dot(surfaceNormal, toEye), 0.0, 1.0);
-        float mirror = gloss * (0.02 + 0.6 * pow(grazing, 4.0)) * smoothstep(0.0, 0.4, levels.y);
+        float mirror = min(shineAmount, 1.5) * gloss * (0.02 + 0.6 * pow(grazing, 4.0)) * smoothstep(0.0, 0.4, levels.y);
         shown = mix(shown, skyAt(reflect(-toEye, surfaceNormal)), mirror) + sunColor * mix(vec3(1.0), color + 0.15, 0.5) * glint;
       }
       if (water || glass) {
         vec3 mirrored = reflect(-toEye, surfaceNormal);
         float grazing = 1.0 - clamp(dot(surfaceNormal, toEye), 0.0, 1.0);
         float mirror = (water ? 0.015 : 0.05) + (water ? 0.6 : 0.55) * pow(grazing, 4.0);
-        mirror *= smoothstep(0.0, 0.4, levels.y);
+        mirror = min(mirror * mirrorAmount, 0.95) * smoothstep(0.0, 0.4, levels.y);
         float glint = pow(max(dot(mirrored, sunDirection), 0.0), water ? 240.0 : 500.0) * unshaded;
         if (water) solidity = 0.86 + 0.14 * foam;
         else if (solidity < alphaTest) solidity = 0.0;
         float whole = clamp(mirror + solidity * (1.0 - mirror) + glint, 0.02, 1.0);
-        shown = (shown * solidity * (1.0 - mirror) + skyAt(mirrored) * mirror + sunColor * glint * 1.5) / whole;
+        shown = (shown * solidity * (1.0 - mirror) + withClouds(skyAt(mirrored), mirrored, dayCloudLit, dayCloudDim) * mirror + sunColor * glint * 1.5) / whole;
         solidity = whole;
       }
       shown = haze(shown, worldAt);
@@ -241,7 +336,7 @@ export function prettyGround(shader: THREE.WebGLProgramParametersWithUniforms): 
     .replace("#include <common>", "#include <common>\nvarying vec3 worldAt;")
     .replace("#include <project_vertex>", "#include <project_vertex>\nworldAt = (modelMatrix * vec4(transformed, 1.0)).xyz;");
   shader.fragmentShader = shader.fragmentShader
-    .replace("#include <common>", `#include <common>\nvarying vec3 worldAt;\nuniform sampler2D groundMap;\nuniform sampler2D groundTones;\nuniform vec4 groundArea;\nuniform float fadeFrom;\nuniform float fadeTo;\n${LIGHT}`)
+    .replace("#include <common>", `#include <common>\nvarying vec3 worldAt;\nuniform sampler2D groundMap;\nuniform sampler2D groundTones;\nuniform vec4 groundArea;\nuniform float fadeFrom;\nuniform float fadeTo;\nuniform float dayGround;\n${LIGHT}`)
     .replace(
       "#include <colorspace_fragment>",
       /* glsl */ `
@@ -250,7 +345,7 @@ export function prettyGround(shader: THREE.WebGLProgramParametersWithUniforms): 
       vec2 levels = near ? texture2D(groundMap, groundUv).rg : vec2(0.0, 1.0);
       float sun = sunlight(worldAt, vec3(0.0, 1.0, 0.0)) * sunDirection.y;
       vec3 tone = near ? pow(texture2D(groundTones, groundUv).rgb, vec3(1.8)) : vec3(0.0);
-      vec3 lit = haze(tame(soften(diffuse * vec3(0.31, 0.215, 0.15) * prettyLight(levels, tone, 1.0, sun))), worldAt);
+      vec3 lit = haze(tame(soften(mix(diffuse, vec3(0.347, 0.623, 0.238), dayGround) * vec3(0.31, 0.215, 0.15) * prettyLight(levels, tone, 1.0, sun))), worldAt);
       gl_FragColor = vec4(mix(lit, backdrop(normalize(worldAt - cameraPosition)), smoothstep(fadeFrom, fadeTo, length(worldAt.xz))), 1.0);`,
     );
 }
@@ -258,7 +353,16 @@ export function prettyGround(shader: THREE.WebGLProgramParametersWithUniforms): 
 /** The sky, drawn behind everything whatever the camera does. */
 export function createSky(): THREE.Mesh {
   const material = new THREE.ShaderMaterial({
-    uniforms: { backdropLow: prettyUniforms.backdropLow, backdropHigh: prettyUniforms.backdropHigh, ahead: { value: new THREE.Matrix4() } },
+    uniforms: {
+      backdropLow: prettyUniforms.backdropLow,
+      backdropHigh: prettyUniforms.backdropHigh,
+      cloudLit: prettyUniforms.cloudLit,
+      cloudDim: prettyUniforms.cloudDim,
+      cloudAmount: prettyUniforms.cloudAmount,
+      drift: prettyUniforms.drift,
+      sunDirection: prettyUniforms.sunDirection,
+      ahead: { value: new THREE.Matrix4() },
+    },
     vertexShader: /* glsl */ `
       uniform mat4 ahead;
       varying vec3 toward;
@@ -267,7 +371,17 @@ export function createSky(): THREE.Mesh {
         toward = far.xyz / far.w - cameraPosition;
         gl_Position = vec4(position.xy, 1.0, 1.0);
       }`,
-    fragmentShader: `varying vec3 toward;\n${BACKDROP}\nvoid main() { gl_FragColor = vec4(backdrop(normalize(toward)), 1.0); }`,
+    fragmentShader: /* glsl */ `
+      varying vec3 toward;
+      uniform vec3 sunDirection;
+      uniform vec3 cloudLit;
+      uniform vec3 cloudDim;
+      ${BACKDROP}
+      ${CLOUDS}
+      void main() {
+        vec3 direction = normalize(toward);
+        gl_FragColor = vec4(withClouds(backdrop(direction), direction, cloudLit, cloudDim), 1.0);
+      }`,
     depthTest: false,
     depthWrite: false,
   });

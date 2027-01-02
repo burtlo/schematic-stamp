@@ -481,6 +481,45 @@ test("pretty: the P key or its button changes the light, survives a reload, and 
   expect(errors).toEqual([]);
 });
 
+test("pretty: its settings are behind the button, change the view while the panel stays open, and are kept", async ({ page }) => {
+  const errors = watchErrors(page);
+  await openLoaded(page, `/#/redstone/${andGate.id}`);
+  const more = page.locator("[data-pretty-more]");
+  const panel = page.locator(".pretty-panel");
+  await expect(more).toBeHidden();
+  await page.keyboard.press("p");
+  const picture = async () => {
+    await page.mouse.move(700, 880);
+    await page.waitForTimeout(700);
+    return (await page.locator("#world canvas").screenshot({ style: "#hud-root, #camera-root, .pretty-panel { visibility: hidden !important; }" })).toString("base64");
+  };
+  const made = await picture();
+  await more.click();
+  await expect(panel).toBeVisible();
+  await expect(panel.locator(".pretty-reset")).toBeDisabled();
+  await panel.locator('[data-amount="haze"]').fill("2");
+  await panel.locator('[data-amount="contact"]').fill("0");
+  await expect(panel.locator("label", { has: page.locator('[data-amount="contact"]') }).locator("output")).toHaveText("Off");
+  // Turning the build doesn't close it.
+  await page.locator("#world canvas").click({ position: { x: 700, y: 820 } });
+  await expect(panel).toBeVisible();
+  const changed = await picture();
+  expect(changed).not.toBe(made);
+  await panel.locator(".pretty-reset").click();
+  await expect(panel.locator('[data-amount="haze"]')).toHaveValue("1");
+  expect(await picture()).toBe(made);
+  await panel.locator('[data-amount="haze"]').fill("2");
+  await page.keyboard.press("Escape");
+  await expect(panel).toBeHidden();
+  await reload(page);
+  await more.click();
+  await expect(panel.locator('[data-amount="haze"]')).toHaveValue("2");
+  await page.keyboard.press("p");
+  await expect(panel).toBeHidden();
+  await expect(more).toBeHidden();
+  expect(errors).toEqual([]);
+});
+
 test("pretty: a page that starts with it on still shows the build after switching off and on", async ({ page }) => {
   const problems: string[] = [];
   page.on("console", (message) => /GL_INVALID|INVALID_OPERATION|Shader Error/.test(message.text()) && problems.push(message.text()));

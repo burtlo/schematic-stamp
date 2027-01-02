@@ -3219,3 +3219,24 @@ button.page-over:hover { background: rgba(12, 20, 38, 0.85); }
 #furnish-tip button:hover { border-color: var(--gold); color: var(--gold); }
 #furnish-tip button[hidden] { display: none; }
 #furnish-tip[hidden] { display: none; }
+
+/* The Pretty button, with an arrow for its settings while it is on, see viewer/prettyPanel.ts. */
+.pretty-pair { display: inline-flex; align-items: stretch; }
+.camera-toolbar .pretty-pair > [data-pretty-more] { display: none; padding: 0 0.15rem; min-width: 0; border-left: 0; border-radius: 0 6px 6px 0; border-color: var(--gold); background: rgba(var(--accent-rgb), 0.18); color: var(--gold); }
+.camera-toolbar .pretty-pair > [data-pretty-more]:hover { background: rgba(var(--accent-rgb), 0.34); }
+.camera-toolbar .pretty-pair > .active { border-radius: 6px 0 0 6px; }
+.camera-toolbar .pretty-pair > .active + [data-pretty-more] { display: inline-flex; }
+:root[data-phone] .camera-toolbar .pretty-pair > [data-pretty-more] { min-width: 1.5rem; }
+.pretty-panel { z-index: 300; border-color: var(--gold); font-size: 0.85rem; }
+.pretty-panel:not([hidden]) { display: flex; flex-direction: column; }
+.pretty-panel > .pop-head { flex: none; cursor: pointer; }
+.pretty-panel .pop-head svg { right: calc((var(--button) - 14px) / 2 - 1px); transform: rotate(180deg); }
+.pretty-body { display: grid; gap: 0.45rem; min-height: 0; overflow-y: auto; padding: 0.7rem 0.75rem 0.75rem; }
+.pretty-body label { display: grid; grid-template-columns: 1fr auto; column-gap: 0.5rem; line-height: 1.3; }
+.pretty-body output { color: var(--muted); font-variant-numeric: tabular-nums; }
+.pretty-body input[type="range"] { grid-column: 1 / -1; width: 100%; margin: 0.1rem 0 0; accent-color: var(--accent); }
+.pretty-body .pretty-switch { grid-template-columns: auto 1fr; align-items: center; min-height: 1.6rem; cursor: pointer; }
+.pretty-switch input { width: 1.05rem; height: 1.05rem; margin: 0; accent-color: var(--gold); }
+.pretty-reset { padding: 0.4rem; border: 1px solid var(--line); border-radius: 7px; background: rgba(var(--fg-rgb), 0.06); color: var(--text); font: inherit; cursor: pointer; }
+.pretty-reset:hover:not(:disabled) { border-color: var(--gold); }
+.pretty-reset:disabled { opacity: 0.45; cursor: default; }

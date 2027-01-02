@@ -3,7 +3,8 @@ import * as THREE from "three";
 import { parseState } from "../schem/itemId";
 import { buildSchematicMesh, type McAssets } from "../schem/meshBuild";
 import { gameLit, isPretty } from "./daylight";
-import { prettyUniforms, SUN_DIRECTION } from "./prettyLight";
+import { applyPretty, prettyUniforms, SUN_DIRECTION } from "./prettyLight";
+import { PRETTY_DEFAULTS, type PrettySettings } from "./prettySettings";
 import { geometryFromArrays } from "./schematicMesh";
 
 /** Drawn this large, then scaled down smoothly. */
@@ -45,7 +46,7 @@ export function facesAway(state: string): boolean {
 
 const toSrgb = (value: number) => (value <= 0.0031308 ? value * 12.92 : 1.055 * value ** (1 / 2.4) - 0.055);
 
-export function createBlockPictures(renderer: THREE.WebGLRenderer, ready: () => { assets: McAssets; texture: THREE.Texture } | null): BlockPictures {
+export function createBlockPictures(renderer: THREE.WebGLRenderer, ready: () => { assets: McAssets; texture: THREE.Texture } | null, settings: () => PrettySettings): BlockPictures {
   const drawn = new Map<string, HTMLCanvasElement | null>();
   const scene = new THREE.Scene();
   const camera = new THREE.OrthographicCamera();
@@ -94,6 +95,8 @@ export function createBlockPictures(renderer: THREE.WebGLRenderer, ready: () => 
     sunMap.value = noShadow;
     sunMatrix.value = new THREE.Matrix4().makeTranslation(100, 100, 100);
     hazeFrom.value = 1000;
+    // A picture is kept, so it shows the look as it was made whatever the view is set to.
+    applyPretty({ ...PRETTY_DEFAULTS, clouds: 0 });
     try {
       renderer.setRenderTarget(target);
       renderer.setClearColor(0x000000, 0);
@@ -104,6 +107,7 @@ export function createBlockPictures(renderer: THREE.WebGLRenderer, ready: () => 
       sunMap.value = map;
       sunMatrix.value = sun;
       hazeFrom.value = haze;
+      applyPretty(settings());
       prettyUniforms.sunDirection.value = direction;
       renderer.setRenderTarget(before.target);
       renderer.setClearColor(before.color, before.alpha);
