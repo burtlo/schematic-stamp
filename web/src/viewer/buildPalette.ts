@@ -459,12 +459,20 @@ export type BuildPalette = { id: string; name: string; blocks: string[]; swaps: 
 const STAIRS = "minecraft:oak_stairs";
 
 /** The materials that can stand in for one, nearest in color first. */
-function standIns(block: string): string[] {
-  const id = `minecraft:${block}`;
-  return Object.keys(BLOCK_COLORS)
-    .filter((other) => other !== block && !TURNS.test(other) && difference(id, `minecraft:${other}`) < STANDS_IN)
-    .sort((a, b) => difference(id, `minecraft:${a}`) - difference(id, `minecraft:${b}`));
+function standIns(block: string): readonly string[] {
+  let found = stoodIn.get(block);
+  if (!found) {
+    const id = `minecraft:${block}`;
+    found = Object.keys(BLOCK_COLORS)
+      .filter((other) => other !== block && !TURNS.test(other) && difference(id, `minecraft:${other}`) < STANDS_IN)
+      .sort((a, b) => difference(id, `minecraft:${a}`) - difference(id, `minecraft:${b}`));
+    stoodIn.set(block, found);
+  }
+  return found;
 }
+
+/** Looked for once for each block: the colors never change, and every build asks for the same few. */
+const stoodIn = new Map<string, readonly string[]>();
 
 /** How light a block is, from 0 to 100. */
 const lightness = (block: string) => BLOCK_COLORS[block]?.[0] ?? 0;
