@@ -32,7 +32,7 @@ const modelFolder = path.join(book, "web/public/mc-assets");
 /** The block models are asked for as the page asks: here they come from the folder. */
 globalThis.fetch = (async (url: string) => {
   const file = path.join(modelFolder, decodeURIComponent(String(url).replace(/^\/mc-assets\//, "")));
-  return fs.existsSync(file) ? new Response(fs.readFileSync(file)) : new Response("", { status: 404 });
+  return !String(url).includes("?") && fs.existsSync(file) ? new Response(fs.readFileSync(file)) : new Response("", { status: 404 });
 }) as typeof fetch;
 
 function fingerprint(mesh: MeshArrays): string {

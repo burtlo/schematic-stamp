@@ -87,6 +87,44 @@ function zipLists(): Plugin {
   };
 }
 
+/** The models of a build's blocks in one answer: asked for one by one, a large build waits on over a hundred requests. */
+function modelsTogether(): Plugin {
+  const assets = path.resolve(root, "public", "mc-assets");
+  /** Each file as it was read, or null for a block without one; kept until the models are exported again. */
+  const read = new Map<string, string | null>();
+  const text = (name: string): string | null => {
+    if (!read.has(name)) {
+      const file = path.join(assets, "blocks", `${name}.json`);
+      read.set(name, fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null);
+    }
+    return read.get(name)!;
+  };
+  return {
+    name: "models-together",
+    configureServer(server) {
+      // The exporter writes states.json last, after every block's file.
+      const exported = path.join(assets, "states.json");
+      const forget = (file: string) => {
+        if (path.resolve(file) === exported) read.clear();
+      };
+      server.watcher.add(exported);
+      server.watcher.on("change", forget);
+      server.watcher.on("add", forget);
+      server.middlewares.use((req, res, next) => {
+        if (req.method !== "GET" || !req.url?.startsWith("/mc-assets/models?")) return next();
+        const names = (new URL(req.url, "http://book").searchParams.get("blocks") ?? "").split(",").filter((name) => /^[a-z0-9_.-]+$/.test(name));
+        // Each file as it is written, so nothing is read into objects and written out again.
+        const body = `{${names.map((name) => `${JSON.stringify(name)}:${text(name) ?? "null"}`).join(",")}}`;
+        res.setHeader("Content-Type", "application/json");
+        res.setHeader("Cache-Control", "no-cache");
+        if (!/\bgzip\b/.test(String(req.headers["accept-encoding"]))) return res.end(body);
+        res.setHeader("Content-Encoding", "gzip");
+        res.end(zlib.gzipSync(body, { level: 1 }));
+      });
+    },
+  };
+}
+
 /** Tell open pages when the block models or the item pictures are exported again, so they redraw without a reload. */
 function announceExports(): Plugin {
   return {
@@ -122,5 +160,5 @@ export default defineConfig({
     strictPort: label.port !== null,
     fs: { allow: [root, repo] },
   },
-  plugins: [showBookLabel(label), serveLibrary(), zipLists(), announceExports(), importStamps(repo)],
+  plugins: [showBookLabel(label), serveLibrary(), zipLists(), modelsTogether(), announceExports(), importStamps(repo)],
 });
