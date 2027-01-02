@@ -8,7 +8,7 @@ The code is CC0: use it however you like.
 
 ## Get it running
 
-Requirements: Python 3.11+ (3.13 tested), Node.js 20+, and a Minecraft Java client jar (the tools read its block models, textures and names). JDK 25 only for the mods.
+Requirements: Python 3.11+ (3.13 tested), Node.js 22+, and a Minecraft Java client jar (the tools read its block models, textures and names). JDK 25 only for the mods.
 
 ```
 python -m venv .venv
