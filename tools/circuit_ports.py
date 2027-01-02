@@ -9,6 +9,7 @@ from pathlib import Path
 import nbtlib
 
 sys.path.insert(0, "tools")
+from game_copy import component_file  # noqa: E402
 from schem_io import decode_blockdata, idx_xyz  # noqa: E402
 from structure_to_schem import convert  # noqa: E402
 
@@ -296,7 +297,10 @@ for stamp_path in sorted(LIB.glob("*/stamp.json")):
     stamp_path.write_text(json.dumps(stamp, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     slug = stamp["nickname"].replace(" ", "-")
     for pack in PACKS:
-        comp_path = pack / f"{slug}.component.json"
+        comp_path = component_file(pack, stamp["id"], slug)
+        if not comp_path.is_file():
+            print(f"missing {comp_path}")
+            continue
         comp = json.loads(comp_path.read_text(encoding="utf-8"))
         comp["ports"] = ports
         comp["signals"] = signals

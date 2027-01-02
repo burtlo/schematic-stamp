@@ -12,7 +12,7 @@ import json
 from collections import defaultdict
 from pathlib import Path
 
-from game_copy import put_in_games
+from game_copy import game_file, older_files, put_in_games
 from house_names import nickname_pool
 from shopping_list import replace_json
 from stamp_config import REPO, voice_profiles
@@ -20,21 +20,21 @@ from stamp_config import REPO, voice_profiles
 LISTED = Path("config/buildprintvoice-collections.json")
 
 
-def tag_lists(stamps: list[dict]) -> list[dict]:
+def tag_lists(stamps: list[dict], older: dict[str, str]) -> list[dict]:
     """Each tag with its stamps. The old two-word names of house families are tags too, and are left out, as are tags
     too short to be said on purpose."""
     lists: dict[str, list[str]] = defaultdict(list)
     for stamp in stamps:
         for tag in stamp.get("tags") or []:
             if len(tag) > 2:
-                lists[tag.lower()].append(file_of(stamp))
+                lists[tag.lower()].append(file_of(stamp, older))
     for name in nickname_pool(offset=0):
         lists.pop(name, None)
     return [{"name": tag, "files": files} for tag, files in sorted(lists.items())]
 
 
-def file_of(stamp: dict) -> str:
-    return f"{stamp['category']}/{stamp['id']}.schem"
+def file_of(stamp: dict, older: dict[str, str]) -> str:
+    return game_file(stamp["category"], stamp["id"], older)
 
 
 def send_collections(repo: Path, profiles: list[Path]) -> dict:
@@ -55,10 +55,11 @@ def send_collections(repo: Path, profiles: list[Path]) -> dict:
             added += put_in_games(folder, picture, stamp["name"], profiles)["added"]
         except (OSError, ValueError) as error:
             problems.append(f"{stamp['name']}: {error}")
+    older = older_files(repo / "library")
     lists = {
-        "favorites": [file_of(stamp) for stamp in known(kept["favorites"])],
-        "collections": [{"name": item["name"], "files": [file_of(stamp) for stamp in known(item["ids"])]} for item in kept["collections"]],
-        "tags": tag_lists(stamps),
+        "favorites": [file_of(stamp, older) for stamp in known(kept["favorites"])],
+        "collections": [{"name": item["name"], "files": [file_of(stamp, older) for stamp in known(item["ids"])]} for item in kept["collections"]],
+        "tags": tag_lists(stamps, older),
     }
     for profile in profiles:
         if (profile / "schematics").is_dir():

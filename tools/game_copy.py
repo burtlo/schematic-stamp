@@ -1,6 +1,7 @@
 """Give the game a copy of a stamp, where the BuildPrint Voice mod lists it at once: "show me rings"."""
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -14,9 +15,28 @@ AIR = {"minecraft:air", "minecraft:cave_air", "minecraft:void_air", "minecraft:s
 NAMES = Path("config/buildprintvoice-catalog.tsv")
 
 
+UNITS = ("zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen "
+         "seventeen eighteen nineteen").split()
+TENS = "twenty thirty forty fifty sixty seventy eighty ninety".split()
+
+
 def spoken(name: str) -> str:
-    """A name as the voice mod compares it: lower case letters and numbers with single spaces."""
-    return re.sub(r"[^a-z0-9]+", " ", name.lower()).strip()
+    """A name as the voice mod compares it: lower case letters and numbers with single spaces. The mod hears every
+    number as digits, so "Two-way Door 04" is "2 way door 4", and a 2x3 door is said "2 by 3"."""
+    name = re.sub(r"(\d)x(?=\d)", r"\1 by ", name.lower())
+    said: list[str] = []
+    tens = False
+    for word in re.sub(r"[^a-z0-9]+", " ", name).split():
+        if tens and word in UNITS[1:10]:
+            said[-1] = str(int(said[-1]) + UNITS.index(word))
+        elif word in UNITS:
+            said.append(str(UNITS.index(word)))
+        elif word in TENS:
+            said.append(str(10 * TENS.index(word) + 20))
+        else:
+            said.append(str(int(word)) if word.isdigit() and len(word) < 5 else word)
+        tens = word in TENS
+    return " ".join(said)
 
 
 def anchor(schem: Path) -> tuple[int, int, int]:
@@ -44,11 +64,29 @@ def said_as(rows: list[list[str]], file: str) -> str | None:
     return next((row[2] for row in rows if row[0].lower() == file.lower()), None)
 
 
+def older_files(library: Path) -> dict[str, str]:
+    """The stamps a game had under another file name before the book did, from library/game_files.json:
+    {"redstone/bubble-elevator": "redstone/blue-lift.schem"}."""
+    listed = library / "game_files.json"
+    return json.loads(listed.read_text(encoding="utf-8")) if listed.is_file() else {}
+
+
+def game_file(category: str, stamp: str, older: dict[str, str]) -> str:
+    """Where a game keeps a stamp, below its schematics folder."""
+    return older.get(f"{category}/{stamp}") or f"{category}/{stamp}.schem"
+
+
+def component_file(pack: Path, stamp: str, older: str) -> Path:
+    """The wiring notes beside a circuit in a game folder or redstone pack, which may still have its older name."""
+    path = pack / f"{stamp}.component.json"
+    return path if path.is_file() else pack / f"{older}.component.json"
+
+
 def put_in_games(stamp: Path, picture: Path, name: str, profiles: list[Path]) -> dict:
     """Make sure a stamp is in these game folders under its own file name: {"say": its spoken name, "added": how many
     folders lacked it}. A name it had there before, or has in another folder, is kept. What is there already stays."""
-    file = f"{stamp.parent.name}/{stamp.name}.schem"
     rows = {profile: listed_rows(profile) for profile in profiles}
+    file = game_file(stamp.parent.name, stamp.name, older_files(stamp.parent.parent))
     known = next(filter(None, (said_as(listed, file) for listed in rows.values())), None)
     missing = [profile for profile in profiles if not (profile / "schematics" / file).is_file()]
     if not missing:
@@ -59,7 +97,7 @@ def put_in_games(stamp: Path, picture: Path, name: str, profiles: list[Path]) ->
         if not (profile / "schematics").is_dir():
             raise ValueError(f"There is no schematics folder in {profile}.")
     for profile in missing:
-        copy_files(stamp, picture, stamp.name, profile)
+        copy_files(stamp, picture, Path(file).stem, profile)
         if said_as(rows[profile], file) is None:
             add_row(profile, f"{file}\t{stamp.parent.name}\t{known}\t" + "\t".join(map(str, anchor(stamp / "schematic.schem"))))
     return {"say": known, "added": len(missing)}
