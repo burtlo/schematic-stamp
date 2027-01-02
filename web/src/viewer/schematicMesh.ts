@@ -56,15 +56,22 @@ export async function loadMcAssets(): Promise<{ assets: McAssets; texture: THREE
 export function disposeSchematic(scene: THREE.Scene, loaded: LoadedSchematic | null): void {
   if (!loaded) return;
   scene.remove(loaded.group);
+  const materials: THREE.Material[] = [];
   loaded.group.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
     if (!mesh.isMesh) return;
     mesh.geometry.dispose();
-    const mat = mesh.material;
-    if (Array.isArray(mat)) mat.forEach((item) => item.dispose());
-    else mat.dispose();
+    materials.push(...(Array.isArray(mesh.material) ? mesh.material : [mesh.material]));
   });
+  for (const material of retired) material.dispose();
+  retired = materials;
 }
+
+/**
+ * The materials of the build that was taken away last. They are let go one build late: the renderer deletes a shader
+ * with the last material that uses it, and the next build would then compile the same shader again in its first frame.
+ */
+let retired: THREE.Material[] = [];
 
 /** Phase timings of the most recent load (read by the dev probe). */
 export let lastLoadPhases = { fetchMs: 0, parseMs: 0, meshMs: 0 };
