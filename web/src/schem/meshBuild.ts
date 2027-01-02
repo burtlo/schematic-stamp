@@ -1,4 +1,5 @@
 import type { Stand } from "./armorStand";
+import { finishOf } from "./finish";
 import { lightNumbers, spreadLight, type LightGrid, type LightNumbers } from "./light";
 
 export type Quad = {
@@ -45,9 +46,9 @@ export type MeshArrays = {
   colors: Float32Array;
   /** Block and sky light at each corner, 0 to 15. */
   lights: Float32Array;
-  /** For the pretty view, two numbers at each corner: light given off, 0 to 15, and what it is made of (see `WATER`). */
+  /** For the pretty view, two numbers at each corner: light given off, 0 to 15, and what it is made of (see `WATER` and `EMBER`). */
   surfaces: Uint8Array;
-  /** For the pretty view: color of the block light at each corner, four numbers of which the last is unused. */
+  /** For the pretty view, four numbers at each corner: the color of the block light, and how glossy the block is. */
   tones: Uint8Array;
   /** With `apart`: the block each corner belongs to. */
   cells?: Uint16Array;
@@ -338,16 +339,19 @@ type Kind = {
   opaque: boolean;
   selfCulling: boolean;
   clear: boolean;
-  /** Light it gives off, 0 to 15. */
+  /** Light it gives off or seems to, 0 to 15. */
   own: number;
-  /** `WATER`, `GLASS` or 0. */
+  /** `WATER`, `GLASS`, a glow of its own (see `EMBER`) or 0. */
   made: number;
+  /** 0 to 255, from matt to mirror. */
+  gloss: number;
 };
 
 function kindOf(state: string, assets: McAssets, empty: Set<string>): Kind {
   const baked = assets.states[state];
   const base = baseName(state);
   const clear = TRANSLUCENT.test(base);
+  const finish = finishOf(base);
   return {
     baked,
     base,
@@ -355,8 +359,9 @@ function kindOf(state: string, assets: McAssets, empty: Set<string>): Kind {
     opaque: !!baked?.opaque,
     selfCulling: SELF_CULLING.test(base),
     clear,
-    own: lightNumbers(state, assets)[0],
-    made: base === "minecraft:water" ? WATER : clear ? GLASS : 0,
+    own: Math.max(lightNumbers(state, assets)[0], finish.glow),
+    made: base === "minecraft:water" ? WATER : clear ? GLASS : finish.kind,
+    gloss: finish.gloss,
   };
 }
 
@@ -459,6 +464,7 @@ export function buildSchematicMesh(
       tones[at * 4] = tone[0];
       tones[at * 4 + 1] = tone[1];
       tones[at * 4 + 2] = tone[2];
+      tones[at * 4 + 3] = kind.gloss;
     }
   };
 
