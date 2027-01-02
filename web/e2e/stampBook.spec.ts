@@ -1856,7 +1856,8 @@ test("book: the name at the top opens Favorites and the tags with their pictures
   // It grows out of the button, whose name stays where it was.
   const [over, under] = await Promise.all([menu.locator(".place-name").boundingBox(), name.locator(".place-name").boundingBox()]);
   expect(Math.abs(over!.x - under!.x)).toBeLessThan(1.5);
-  expect(Math.abs(over!.y - under!.y)).toBeLessThan(1.5);
+  // By its middle: the two lines are not equally tall with every font, and the letters stand in the middle of each.
+  expect(Math.abs(over!.y + over!.height / 2 - under!.y - under!.height / 2)).toBeLessThan(1.5);
   await expect(menu.locator('[data-place="favorites"]')).toHaveAttribute("aria-pressed", "false");
   await expect(menu.locator("[data-place-tag] img").first()).toBeVisible();
 
@@ -2213,7 +2214,7 @@ test("rename: click the title, type over it, and save or cancel beside it", asyn
   await expect(name).toHaveText(long);
   await expect(name).toBeFocused();
   await expect(save).toBeEnabled();
-  await page.keyboard.press("Control+a");
+  await page.keyboard.press("ControlOrMeta+a");
   await page.keyboard.press("Delete");
   await expect(problem).toBeHidden();
   await page.keyboard.press("Enter");
@@ -2288,7 +2289,7 @@ test("description and setup notes: one line and more, typed over in place, and n
   await expect.poll(height).toBe(short);
 
   await text.click({ position: { x: 40, y: 6 } });
-  await page.keyboard.press("Control+a");
+  await page.keyboard.press("ControlOrMeta+a");
   await page.keyboard.type("Opens the vault.");
   await page.keyboard.press("Enter");
   await page.keyboard.type("For the castle.");
@@ -2304,7 +2305,7 @@ test("description and setup notes: one line and more, typed over in place, and n
   await expect(more).toHaveText("more");
   // Taken out, it leaves only a few words on the line above.
   await text.click({ position: { x: 40, y: 6 } });
-  await page.keyboard.press("Control+a");
+  await page.keyboard.press("ControlOrMeta+a");
   await page.keyboard.press("Delete");
   await save.click();
   await expect(add).toBeVisible();
@@ -2390,7 +2391,7 @@ test("moving on while a text is being saved: the place moved to stays, and a ste
   await expect(steps).toHaveCount(2);
   await expect(steps.nth(0)).toHaveAttribute("contenteditable");
   await expect(steps.nth(0)).toBeFocused();
-  await page.keyboard.press("Control+a");
+  await page.keyboard.press("ControlOrMeta+a");
   await page.keyboard.type("Second");
   await page.keyboard.press("Enter");
   await expect(saving).toHaveCount(1);
@@ -3400,7 +3401,7 @@ test("book page: the description, tags, setup notes and blocks open in place, an
   // The keys belong to the typing: Enter saves, and none of them moves the gallery or opens the stamp.
   await words.click({ position: { x: 20, y: 8 } });
   await expect(words).toHaveAttribute("contenteditable", /.+/);
-  await page.keyboard.press("Control+A");
+  await page.keyboard.press("ControlOrMeta+a");
   await page.keyboard.type("bcf / Now short.");
   await page.keyboard.press("Home");
   await page.keyboard.press("ArrowRight");
