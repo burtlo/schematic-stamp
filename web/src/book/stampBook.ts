@@ -55,6 +55,7 @@ import { addRecent, readRecent, writeRecent } from "./recent";
 import { mountStartPage } from "./startPage";
 import { mountBackdropPicker, type BackdropPicker } from "./backdropPicker";
 import { bindPull } from "../viewer/drawerMotion";
+import { mountAboutTags } from "./aboutTags";
 import { mountPlaceMenu } from "./placeMenu";
 import { commonTags, searchText } from "./tags";
 import { backdropAttrs, EVERYWHERE, mountBackdrops, placeBackdrop, placeBackdropAttrs, readBackdrops, repaintBackdrops, setBackdrop, stampBackdrop, tagPlace, writeBackdrops, type Backdrops } from "./backdrops";
@@ -512,6 +513,8 @@ type HudState = {
   sort: LibrarySort;
   /** Only stamps that use every one of these blocks (block ids). */
   blocks: string[];
+  /** Tags every stamp shown has. */
+  tags: string[];
 };
 
 const STORE = "schematic-stamp-book";
@@ -568,6 +571,8 @@ export type FilterOptions = {
   members?: string[];
   /** Only these stamps (from the block filter); null or absent means no block filter. */
   withBlocks?: Set<string> | null;
+  /** Only stamps with every one of these tags. */
+  withTags?: string[];
 };
 
 /**
@@ -584,6 +589,7 @@ export function filterStamps(stamps: Stamp[], tab: string, search: string, favor
       return false;
     }
     if (options.withBlocks && !options.withBlocks.has(stamp.id)) return false;
+    if (options.withTags?.some((tag) => !stamp.tags?.includes(tag))) return false;
     if (!q) return true;
     return searchText(stamp).includes(q);
   });
@@ -712,6 +718,7 @@ export function mountStampHud(
     sizes: { grid: USUAL_SIZE, list: USUAL_SIZE },
     sort: "catalog",
     blocks: [],
+    tags: [],
   };
   const byId = new Map(catalog.stamps.map((stamp) => [stamp.id, stamp]));
   const shapes = indexShapes(catalog.stamps);
@@ -759,6 +766,7 @@ export function mountStampHud(
     return {
       members: collectionOf(state.tab)?.ids,
       withBlocks: state.blocks.length ? (blockIndex ? stampsUsingAll(blockIndex, state.blocks) : new Set<string>()) : null,
+      withTags: state.tags,
     };
   }
 
@@ -770,6 +778,9 @@ export function mountStampHud(
   if (state.layout !== "list") state.layout = "grid";
   state.sizes = { grid: librarySize(state.sizes?.grid), list: librarySize(state.sizes?.list) };
   if (!Array.isArray(state.blocks)) state.blocks = [];
+  // Tags come and go as the library is tidied.
+  const tagsInUse = new Set(catalog.stamps.flatMap((stamp) => stamp.tags ?? []));
+  state.tags = Array.isArray(state.tags) ? state.tags.filter((tag) => tagsInUse.has(tag)) : [];
   if (state.tab && state.tab !== "favorites" && !catalog.categories.includes(state.tab) && !collectionOf(state.tab)) state.tab = "";
   if (state.selectedId && !catalog.stamps.some((stamp) => stamp.id === state.selectedId)) state.selectedId = "";
   if (!LIBRARY_SORTS.some((option) => option.value === state.sort)) state.sort = "catalog";
@@ -793,6 +804,7 @@ export function mountStampHud(
         sizes: state.sizes,
         sort: state.sort,
         blocks: state.blocks,
+        tags: state.tags,
       }),
     );
     const hash = state.selectedId
@@ -803,7 +815,15 @@ export function mountStampHud(
 
   /** The category list shows at the top level until something is typed in the search box. */
   function showingCategories(): boolean {
-    return !state.tab && !state.search.trim() && !state.blocks.length;
+    return !state.tab && !narrowed();
+  }
+
+  /** Blocks or tags were chosen. */
+  const filtered = () => state.blocks.length + state.tags.length > 0;
+  const narrowed = () => Boolean(state.search.trim()) || filtered();
+  function dropFilters(): void {
+    state.blocks = [];
+    state.tags = [];
   }
 
   function visibleStamps(): Stamp[] {
@@ -863,7 +883,7 @@ export function mountStampHud(
   const allTags = new Map(catalog.stamps.flatMap((stamp) => (stamp.tags ?? []).map((tag) => [tag.toLowerCase(), tag] as const)));
   /** What the background colour is for: the tag being looked for, else the place open, else every stamp. */
   function backdropPlace(): string {
-    const tag = state.search.trim().toLowerCase();
+    const tag = state.tags.at(-1)?.toLowerCase() ?? state.search.trim().toLowerCase();
     return allTags.has(tag) ? tagPlace(tag) : state.tab || EVERYWHERE;
   }
   const backdropName = (place: string) =>
@@ -887,7 +907,7 @@ export function mountStampHud(
       // The library opens at it too, unless it shows it already.
       if (state.tab !== stamp.category && !gridStamps.includes(stamp)) {
         openCategory(stamp.category);
-        state.blocks = [];
+        dropFilters();
       }
       pickStamp(stamp);
     },
@@ -941,8 +961,8 @@ export function mountStampHud(
     const sorting = !showingCategories();
     root.querySelector(".hud-library-tools")!.classList.toggle("has-sort", sorting);
     (root.querySelector("#hud-sort") as HTMLElement).inert = !sorting;
-    // With a block chosen the builds that use it come first; the categories would only push them out of sight.
-    if (state.tab || state.blocks.length) {
+    // With a block or tag chosen the builds that have it come first; the categories would only push them out of sight.
+    if (state.tab || filtered()) {
       nav.hidden = true;
       return;
     }
@@ -1129,17 +1149,16 @@ export function mountStampHud(
   function renderLibrary(): void {
     const grid = libraryGrid();
     const memberKey = state.tab === "favorites" ? state.favorites.join(",") : collectionOf(state.tab)?.ids.join(",") ?? "";
-    const key = `${state.tab}\n${state.search}\n${memberKey}\n${state.sort}\n${state.blocks.join(",")}\n${blockIndex ? 1 : 0}`;
+    const key = `${state.tab}\n${state.search}\n${memberKey}\n${state.sort}\n${state.blocks.join(",")}\n${state.tags.join(",")}\n${blockIndex ? 1 : 0}`;
     if (key !== gridKey) {
       gridKey = key;
       gridStamps = visibleStamps();
       lastRevealedId = "";
       const count = root.querySelector("#hud-library-count") as HTMLElement;
-      const narrowed = Boolean(state.search.trim() || state.blocks.length);
-      count.classList.toggle("found", narrowed);
+      count.classList.toggle("found", narrowed());
       count.textContent = showingCategories()
         ? `${catalog.categories.length} categories`
-        : narrowed ? `${gridStamps.length} found` : String(gridStamps.length);
+        : narrowed() ? `${gridStamps.length} found` : String(gridStamps.length);
       grid.setItems(gridStamps.length);
     }
     const open = selectedStamp();
@@ -1231,6 +1250,7 @@ export function mountStampHud(
     showPanel(panel);
     title.show(stamp);
     showDescription(stamp);
+    showTags(stamp, state.tags);
     const copies = buildsOf(stamp);
     const total = shownMaterials(stamp).reduce((sum, row) => sum + (row.count || 0), 0);
     root.querySelector("#hud-block-count")!.textContent = `${total}`;
@@ -1830,9 +1850,9 @@ export function mountStampHud(
     backdropPicker?.refresh();
   }
 
-  /** Stamps in the place and block filter, ignoring the typed search; undefined is every stamp. */
+  /** Stamps in the place and with the blocks and tags chosen, ignoring the typed search; undefined is every stamp. */
   function scopeIds(): Set<string> | undefined {
-    if (!state.tab && !state.blocks.length) return undefined;
+    if (!state.tab && !filtered()) return undefined;
     return new Set(filterStamps(catalog.stamps, state.tab, "", state.favorites, filterOptions()).map((stamp) => stamp.id));
   }
 
@@ -1846,19 +1866,23 @@ export function mountStampHud(
     if (q.length < 2) return [];
     needBlocks();
     if (!blockIndex) return [];
-    const key = JSON.stringify([q, state.tab, state.blocks, state.tab === "favorites" ? state.favorites : collectionOf(state.tab)?.ids]);
+    const key = JSON.stringify([q, state.tab, state.blocks, state.tags, state.tab === "favorites" ? state.favorites : collectionOf(state.tab)?.ids]);
     // As many as there will be cards: a build's palettes share one, except where each is shown on its own.
     const buildOf = grouped() ? (id: string) => byId.get(id)?.shape ?? id : undefined;
     if (ideas.key !== key) ideas = { key, found: suggestBlocks(blockIndex, q, Infinity, scopeIds(), state.blocks, buildOf) };
     return ideas.found;
   }
 
-  /** The block filter chips, then the first blocks matching the search to add; "" when there are neither. */
+  /** The chips of the tags and blocks chosen, then the first blocks matching the search to add; "" when there are neither. */
   function blockFilterHtml(few = FEW_IDEAS): string {
     const chips = state.blocks.map(
       (id) =>
         `<button type="button" class="block-chip on" data-unblock="${esc(id)}" title="Stop filtering by ${esc(blockName(id))}">${listIconHtml(id)}<span>${esc(blockName(id))}</span><span class="x" aria-hidden="true">×</span></button>`,
     );
+    const tagChips = state.tags.map(
+      (tag) => `<button type="button" class="block-chip tag-chip on" data-untag="${esc(tag)}" title="Stop showing only stamps tagged ${esc(tag)}"><span>${esc(tag)}</span><span class="x" aria-hidden="true">×</span></button>`,
+    );
+    const group = (name: string, some: string[]) => (some.length ? `<span class="block-chips-label">${name}</span>${some.join("")}` : "");
     const q = state.search.trim();
     const found = blockIdeas(q);
     if (allIdeasFor !== q) allIdeasFor = "";
@@ -1870,7 +1894,7 @@ export function mountStampHud(
     });
     const more = found.length > few ? `<button type="button" class="link" data-all-ideas aria-expanded="${all}">${all ? "Show fewer" : `Show all ${found.length}`}</button>` : "";
     return [
-      chips.length ? `<div class="block-chips"><span class="block-chips-label">Uses</span>${chips.join("")}</div>` : "",
+      filtered() ? `<div class="block-chips">${group("Tagged", tagChips)}${group("Uses", chips)}</div>` : "",
       add.length ? `<div class="block-ideas-head"><span class="block-chips-label">${chips.length ? "Also uses" : "Uses the block"}</span>${more}</div><div class="block-ideas${all ? " all" : ""}">${add.join("")}</div>` : "",
     ].join("");
   }
@@ -1886,7 +1910,7 @@ export function mountStampHud(
     paintMaterialIcons(box);
   }
 
-  /** A click on a block chip: add that block to the filter (clearing the typed search) or take it off. */
+  /** A click on a chip: add that block to the filter (clearing the typed search), or take a block or tag off. */
   function onBlockFilterClick(target: HTMLElement): boolean {
     if (target.closest("[data-all-ideas]")) {
       const q = state.search.trim();
@@ -1896,8 +1920,10 @@ export function mountStampHud(
     }
     const add = target.closest<HTMLElement>("[data-block]");
     const drop = target.closest<HTMLElement>("[data-unblock]");
-    if (!add && !drop) return false;
-    if (add) {
+    const untag = target.closest<HTMLElement>("[data-untag]");
+    if (!add && !drop && !untag) return false;
+    if (untag) state.tags = state.tags.filter((tag) => tag !== untag.dataset.untag);
+    else if (add) {
       state.blocks = [...state.blocks, add.dataset.block!];
       state.search = "";
       searchBox().value = "";
@@ -2080,6 +2106,7 @@ export function mountStampHud(
             <p class="about-line"><span class="meta credit" id="hud-materials-credit" hidden></span><button type="button" id="hud-describe" hidden>Add a description</button></p>
             <p class="save-line" id="hud-changes"></p>
             <div id="hud-description" hidden></div>
+            <div class="about-tags" id="hud-about-tags" role="group" aria-label="Tags" hidden></div>
           </div>
           <p class="meta in-collections" id="hud-in-collections" hidden></p>
           <dl class="stamp-facts" id="hud-facts" hidden></dl>
@@ -2197,6 +2224,12 @@ export function mountStampHud(
     showNewNames();
   }
   const title = mountRenameTitle(root.querySelector("#hud-materials-title")!, root.querySelector(".hud-materials-head .head-actions")!, rename);
+  const showTags = mountAboutTags(root.querySelector("#hud-about-tags")!, (tag) => {
+    toggleTag(tag);
+    // What it shows is in the stamps panel, or on a phone in the book.
+    if (document.documentElement.hasAttribute("data-phone")) book?.open();
+    else if (root.querySelector(".hud-library.collapsed")) root.querySelector<HTMLElement>(".hud-library-head")!.click();
+  });
   const showDescription = mountDescription(root.querySelector("#hud-description")!, root.querySelector("#hud-describe")!, (id, text) => describe(id, "description", text));
   const steps = mountSetupSteps(root.querySelector("#hud-settings-list")!, selectedStamp, (id, setup) => describe(id, "setup", setup), () => {
     const stamp = selectedStamp();
@@ -2322,21 +2355,28 @@ export function mountStampHud(
     show: (on) => changeBackdrops({ ...backdrops, on }),
   });
   root.querySelector("#hud-backdrop")!.addEventListener("click", () => backdropPicker!.press());
-  /** Search for a tag, or leave it. */
+  /** The stamps of this place with the blocks and tags chosen, whatever is typed. */
+  const inScope = () => filterStamps(catalog.stamps, state.tab, "", state.favorites, filterOptions());
+  /** Show only the stamps with a tag, among those shown already, or stop that. */
   function toggleTag(tag: string): void {
-    const on = state.search.trim().toLowerCase() !== tag.toLowerCase();
-    const count = (tab: string) => shapes.count(filterStamps(catalog.stamps, tab, tag, state.favorites, { members: collectionOf(tab)?.ids }));
-    state.search = searchBox().value = on ? tag : "";
-    if (on) {
-      state.blocks = [];
-      // Alone here: look everywhere.
-      if (state.tab && count(state.tab) < 2) state.tab = "";
+    if (state.tags.includes(tag)) state.tags = state.tags.filter((other) => other !== tag);
+    else {
+      state.tags = [...state.tags, tag];
+      state.search = searchBox().value = "";
+      // Next to alone here: look everywhere.
+      if (shapes.count(inScope()) < 2) {
+        dropFilters();
+        Object.assign(state, { tab: "", tags: [tag] });
+      }
     }
     render();
+    scroller().scrollTop = 0;
   }
+  /** All of a place, as its count says. */
   function goTo(tab: string): void {
+    dropFilters();
     if (tab) openCategory(tab);
-    else if (!goBack() && state.search) {
+    else if (!goBack()) {
       state.search = searchBox().value = "";
       render();
     }
@@ -2358,8 +2398,8 @@ export function mountStampHud(
       })),
     ],
     tab: () => state.tab,
-    tags: (query) => commonTags(state.tab ? stampsIn(state.tab) : catalog.stamps, catalog.stamps, query, 24, grouped() ? undefined : (stamp) => stamp.id),
-    tagOn: () => state.search.trim().toLowerCase(),
+    tags: (query) => commonTags(state.tab || filtered() ? inScope() : catalog.stamps, catalog.stamps, query, 24, grouped() ? undefined : (stamp) => stamp.id, state.tags),
+    tagsOn: () => state.tags,
     goTo,
     toggleTag(tag) {
       toggleTag(tag);
@@ -2389,7 +2429,7 @@ export function mountStampHud(
       takeOff(stamp.id, picture);
       const here = grouped() ? shapeIndex(gridStamps, stamp) >= 0 : gridStamps.some((item) => item.id === stamp.id);
       // One stop on the way back, not one for the category and one for the stamp.
-      if (!here) Object.assign(state, { tab: stamp.category, search: (searchBox().value = ""), blocks: [] });
+      if (!here) Object.assign(state, { tab: stamp.category, search: (searchBox().value = ""), blocks: [], tags: [] });
       pickStamp(stamp);
     },
     all: () => catalog.stamps,
@@ -2397,6 +2437,8 @@ export function mountStampHud(
     blocks: (stamp) => blockList(stamp.materials),
     effort: effortText,
     filtering: (id) => state.blocks.includes(id),
+    tagged: (tag) => state.tags.includes(tag),
+    narrowed,
     toggleTag,
     rename,
     describeAs: (id, text) => describe(id, "description", text),
@@ -2686,7 +2728,7 @@ export function mountStampHud(
     };
     state.selectedId = stamp.id;
     if (!shows()) {
-      state.blocks = [];
+      dropFilters();
       go(tab === "favorites" || catalog.categories.includes(tab) || collectionOf(tab) ? tab : "", search);
       if (!visibleStamps().some((item) => item.id === stamp.id)) go(stamp.category, "");
     }

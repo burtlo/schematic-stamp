@@ -12,8 +12,8 @@ export type PlaceMenuOptions = {
   tab: () => string;
   /** The tags to offer for what is typed in the box: the common ones of this place while it is empty. */
   tags: (query: string) => TagCount[];
-  /** The tag searched for now, in lower case. */
-  tagOn: () => string;
+  /** The tags chosen now. */
+  tagsOn: () => string[];
   goTo: (tab: string) => void;
   toggleTag: (tag: string) => void;
 };
@@ -27,7 +27,7 @@ const number = (count: number) => count.toLocaleString("en-US");
 export const placeNameHtml = (label: string, count: number | null = null) => `<span class="place-name">${esc(label)}${count === null ? "" : ` (${number(count)})`}</span>${icon("chevronDown", 16)}`;
 
 /** Categories with their pictures, and tags, in a panel that grows out of the name of the place. */
-export function mountPlaceMenu({ button, places, tab, tags, tagOn, goTo, toggleTag }: PlaceMenuOptions): PlaceMenu {
+export function mountPlaceMenu({ button, places, tab, tags, tagsOn, goTo, toggleTag }: PlaceMenuOptions): PlaceMenu {
   const pop = document.createElement("section");
   pop.className = "pop-out place-menu";
   pop.setAttribute("aria-label", "Categories and tags");
@@ -72,10 +72,10 @@ export function mountPlaceMenu({ button, places, tab, tags, tagOn, goTo, toggleT
       .map(({ tab, label, count, unit, picture, attrs }) => `<button type="button" data-place="${esc(tab)}"${attrs}${tab === here ? ' aria-current="true"' : ""}>${picture}<span>${esc(label)}<small>${number(count)} ${count === 1 ? unit : `${unit}s`}</small></span></button>`)
       .join("");
     const found = tags(wanted);
-    const on = tagOn();
+    const on = tagsOn();
     tagBox.querySelector("h3")!.textContent = wanted || !here ? "Tags" : `Tags in ${all.find(({ tab }) => tab === here)?.label ?? "here"}`;
     tagBox.querySelector("div")!.innerHTML = found
-      .map(({ tag, count }) => `<button type="button" data-place-tag="${esc(tag)}" aria-pressed="${tag.toLowerCase() === on}" title="Show stamps tagged ${esc(tag)}">${esc(tag.replaceAll("_", " "))}<small>${number(count)}</small></button>`)
+      .map(({ tag, count }) => `<button type="button" data-place-tag="${esc(tag)}" aria-pressed="${on.includes(tag)}" title="Show stamps tagged ${esc(tag)}">${esc(tag.replaceAll("_", " "))}<small>${number(count)}</small></button>`)
       .join("");
     list.hidden = !shown.length;
     tagBox.hidden = !found.length;

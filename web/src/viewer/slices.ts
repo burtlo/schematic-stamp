@@ -3,7 +3,8 @@ import type { SchematicVolume } from "../schem/parseSchem";
 /** Which way the build is cut into layers: by height (Y), east to west (X) or front to back (Z). */
 export type SliceAxis = "y" | "x" | "z";
 
-export const SLICE_AXES: SliceAxis[] = ["y", "x", "z"];
+/** In the order of the size beside them, width × height × length. A build opens cut by height. */
+export const SLICE_AXES: SliceAxis[] = ["x", "y", "z"];
 
 export type SliceState = {
   axis: SliceAxis;
@@ -53,7 +54,7 @@ export function sliceLabel(axis: SliceAxis, index: number): string {
   return `${axis.toUpperCase()} ${index}`;
 }
 
-/** The axis after this one, for the V hotkey: Y, then X, then Z, then back to Y. */
+/** The axis after this one, for the V hotkey: from Y to Z, then X, as the buttons go round. */
 export function nextAxis(axis: SliceAxis): SliceAxis {
   return SLICE_AXES[(SLICE_AXES.indexOf(axis) + 1) % SLICE_AXES.length];
 }

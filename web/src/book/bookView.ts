@@ -32,6 +32,7 @@ export type BookSource = PageSource & {
   placeMenu: PlaceMenu;
   tab: () => string;
   goTo: (tab: string) => void;
+  search: () => string;
   setSearch: (text: string) => void;
   /** Block filter chips, as HTML (the panel draws them the same way). */
   filtersHtml: () => string;
@@ -39,6 +40,8 @@ export type BookSource = PageSource & {
   whyEmpty: () => string;
   /** A click inside the filter chips (add or remove a block). */
   onFilterClick: (target: HTMLElement) => boolean;
+  /** Something keeps stamps of this place out. */
+  narrowed: () => boolean;
   selectedId: () => string;
   /** How many palettes the stamp stands for here (1 when each is shown on its own). */
   palettes: (stamp: Stamp) => number;
@@ -523,7 +526,7 @@ export function mountBookView(source: BookSource): BookView {
   function renderHead(): void {
     const name = el!.querySelector<HTMLButtonElement>(".book-place")!;
     const tab = source.tab();
-    el!.querySelector<HTMLButtonElement>(".book-home")!.disabled = !tab && !source.search();
+    el!.querySelector<HTMLButtonElement>(".book-home")!.disabled = !tab && !source.narrowed();
     el!.querySelector<HTMLElement>(".hud-crumb-sep")!.hidden = !tab;
     // Beside it stands how many are shown, which a phone has no room for.
     name.innerHTML = placeNameHtml(source.place(), document.documentElement.hasAttribute("data-phone") ? stamps.length : null);

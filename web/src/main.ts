@@ -1534,7 +1534,7 @@ function mountShortcutsAndExtras(): void {
     { group: "Blocks", keys: ["Right-click"], match: [], label: "Let go of it (or click empty space)", run: () => {} },
     { group: "Steps", keys: [","], match: [","], label: "Step before, in a build made in steps", run: () => moveStep(-1) },
     { group: "Steps", keys: ["."], match: ["."], label: "Next step", run: () => moveStep(1) },
-    { group: "Visibility", keys: ["V"], match: ["v"], label: "Switch layers between Y, X and Z", run: () => slices?.toggleAxis() },
+    { group: "Visibility", keys: ["V"], match: ["v"], label: "Switch layers between X, Y and Z", run: () => slices?.toggleAxis() },
     { group: "Visibility", keys: ["0"], match: ["0"], label: "Show every layer and block again", run: showEverything },
     { group: "Visibility", keys: ["X"], match: ["x"], label: "Swap mode: click a block in the lists to show another in its place; in Design, swap the chosen block", run: () => hud?.toggleSwapMode() },
     { group: "Panels", keys: ["1"], match: ["1"], label: "Fold or open stamps", run: () => foldPanel(".hud-library") },

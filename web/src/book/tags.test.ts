@@ -15,10 +15,15 @@ test("common tags: typed for, any tag is found, counted everywhere when it is ne
   assert.deepEqual(commonTags(barrels, all, "gard", 9), [{ tag: "garden", count: 1 }]);
 });
 
-test("common tags: a tag counts what searching for it finds, names too", () => {
+test("common tags: only builds that have the tag count, not those with the word in their name", () => {
   const named = [...all, stamp("round table", "others", [])];
-  assert.deepEqual(commonTags(named, named, "round", 9), [{ tag: "round", count: 3 }]);
+  assert.deepEqual(commonTags(named, named, "round", 9), [{ tag: "round", count: 2 }]);
   assert.equal(commonTags(all, all, "", 1).length, 1);
+});
+
+test("common tags: one chosen stays in the list, first, though all the builds left have it", () => {
+  const round = barrels.filter(({ tags }) => tags.includes("round"));
+  assert.deepEqual(commonTags(round, all, "", 9, undefined, ["round"]), [{ tag: "round", count: 2 }]);
 });
 
 test("search text: a stamp's other words find it, and are no tags of its own", () => {

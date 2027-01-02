@@ -617,11 +617,16 @@ test("layers: numbered squares per axis; click, drag a range, walk it back, All"
   await page.locator("#hud-slice-all").click();
   expect((await snapshot(page)).slices.hidden).toEqual([]);
 
+  // In the order of the size, with the height chosen first.
+  await expect(page.locator(".hud-slice-axis-btn")).toHaveText(["X", "Y", "Z"]);
+  await expect(page.locator('.hud-slice-axis-btn[aria-pressed="true"]')).toHaveText("Y");
   await page.locator('.hud-slice-axis-btn[data-axis="x"]').click();
   await expect(squares).toHaveCount(width);
   await page.locator('.hud-slice-axis-btn[data-axis="z"]').click();
   await expect(squares).toHaveCount(length);
   await page.locator("#world").click({ position: { x: 700, y: 450 } });
+  await page.keyboard.press("v");
+  expect((await snapshot(page)).slices.axis).toBe("x");
   await page.keyboard.press("v");
   expect((await snapshot(page)).slices.axis).toBe("y");
 
@@ -666,7 +671,7 @@ test("layers: pointing at a square shows its layer in the view, and on the ruler
 
   // Another axis: the square under the pointer is another layer.
   await page.keyboard.press("v");
-  await expect.poll(pointed).toMatchObject({ axis: "x" });
+  await expect.poll(pointed).toMatchObject({ axis: "z" });
   await page.keyboard.press("v");
   await page.keyboard.press("v");
   await away();
@@ -1835,7 +1840,17 @@ test("book: the name of the place opens the categories with their pictures, and 
   await tag.click();
   await expect(menu).toBeHidden();
   await expect(page.locator(".book-count")).toHaveText(`${count} stamps`);
-  await expect(page.locator(".book-search")).toHaveValue(word);
+  const chip = page.locator(`.book-filters [data-untag="${word}"]`);
+  await expect(chip).toBeVisible();
+  await expect(page.locator(".book-search")).toHaveValue("");
+  const have = new Set((catalog.stamps as Stamp[]).filter((stamp) => stamp.category === "redstone" && stamp.tags?.includes(word)).map((stamp) => stamp.shape ?? stamp.id));
+  expect(Number(count)).toBe(have.size);
+  // Its label takes it off again.
+  await chip.click();
+  await expect(chip).toHaveCount(0);
+  await expect(page.locator(".book-count")).toHaveText(`${redstone.length} stamps`);
+  await name.click();
+  await menu.locator(`[data-place-tag="${word}"]`).click();
   await name.click();
   await expect(menu.locator(`[data-place-tag="${word}"]`)).toHaveAttribute("aria-pressed", "true");
 
@@ -1845,6 +1860,7 @@ test("book: the name of the place opens the categories with their pictures, and 
   await expect(menu.locator("[data-place-tag]").first()).toBeVisible();
   await page.keyboard.press("Enter");
   await expect(name).toHaveText("Banners");
+  await expect(chip).toHaveCount(0);
   await expect(page.locator(".book-search")).toHaveValue("");
   await name.click();
   await page.keyboard.press("ArrowDown");
@@ -1853,6 +1869,38 @@ test("book: the name of the place opens the categories with their pictures, and 
   await expect(menu).toBeHidden();
   await expect(name).toBeFocused();
   await expect(page.locator(".book-view")).toHaveCount(1);
+  expect(errors).toEqual([]);
+});
+
+test("tags: beside the description in the viewer too, without taking any height, and one shows only what has it", async ({ page }) => {
+  const errors = watchErrors(page);
+  const tags = ["zorb lamp", "quite a long tag", "another long tag", "one more tag", "the last tag"];
+  const stamps = (catalog.stamps as Stamp[]).map((stamp) => (stamp.id === andGate.id ? { ...stamp, tags } : stamp.id === redstone[3].id ? { ...stamp, tags: ["zorb lamp"] } : { ...stamp, tags: [], words: [...(stamp.words ?? []), "zorb lamp"] }));
+  await page.route("**/catalog.json*", (route) => route.fulfill({ json: { ...catalog, stamps } }));
+  await page.route(`**/${andGate.id}/stamp.json`, (route) => route.fulfill({ json: { id: andGate.id, tags } }));
+  await openLoaded(page, `/#/redstone/${andGate.id}`);
+  const box = page.locator("#hud-about-tags");
+  const first = box.locator('[data-about-tag="zorb lamp"]');
+  await expect(first).toBeVisible();
+  // On the line of the description, with what does not fit behind a number.
+  const [line, tag] = await Promise.all([page.locator("#hud-describe").boundingBox(), first.boundingBox()]);
+  expect(Math.abs(line!.y + line!.height / 2 - tag!.y - tag!.height / 2)).toBeLessThan(4);
+  expect(tag!.x).toBeGreaterThan(line!.x + line!.width);
+  const more = box.locator("[data-more-tags]");
+  await expect(more).toHaveText(/^\+\d$/);
+  await more.click();
+  await expect(box.locator("[data-about-tag]:visible")).toHaveCount(5);
+  await more.click();
+  await expect(more).toHaveText(/^\+\d$/);
+
+  // The words of the others say it too, but only two have the tag.
+  await first.click();
+  await expect(page.locator("#hud-library-count")).toHaveText("2 found");
+  await expect(first).toHaveAttribute("aria-pressed", "true");
+  await reload(page);
+  await expect(page.locator("#hud-library-count")).toHaveText("2 found");
+  await page.locator('#hud-block-filter [data-untag="zorb lamp"]').click();
+  await expect(page.locator("#hud-library-count")).toHaveText(String(redstone.length));
   expect(errors).toEqual([]);
 });
 
