@@ -1,4 +1,5 @@
 import type { Stand } from "./armorStand";
+import { finishOf } from "./finish";
 import { lightNumbers, spreadLight, type LightGrid, type LightNumbers } from "./light";
 
 export type Quad = {
@@ -45,9 +46,9 @@ export type MeshArrays = {
   colors: Float32Array;
   /** Block and sky light at each corner, 0 to 15. */
   lights: Float32Array;
-  /** For the pretty view, two numbers at each corner: light given off, 0 to 15, and what it is made of (see `WATER`). */
+  /** For the pretty view, two numbers at each corner: light given off, 0 to 15, and what it is made of (see `WATER` and `EMBER`). */
   surfaces: Uint8Array;
-  /** For the pretty view: color of the block light at each corner, four numbers of which the last is unused. */
+  /** For the pretty view, four numbers at each corner: the color of the block light, and how glossy the block is. */
   tones: Uint8Array;
   /** With `apart`: the block each corner belongs to. */
   cells?: Uint16Array;
@@ -265,10 +266,14 @@ export function quadLight(quad: Quad, x: number, y: number, z: number, grid: Lig
   }));
 }
 
+/** How high an armour stand's eyes are, where the game takes its light: its feet may be in a dark hole under the floor. */
+const STAND_EYES = 1.7775;
+
 /** The one light a cart, a cushion or an armour stand is drawn in, as in the game: that of the open cell it is in, or the one above. */
 function standLight(stand: Stand, grid: LightGrid): { block: number; sky: number; tone: ArrayLike<number> } {
   const within = (v: number, size: number) => Math.min(size, Math.max(-1, Math.floor(v)));
-  const [x, y, z] = [within(stand.x, grid.width), within(stand.y + 0.5, grid.height), within(stand.z, grid.length)];
+  const lit = stand.y + (baseName(stand.state) === "minecraft:armor_stand" ? STAND_EYES : 0.5);
+  const [x, y, z] = [within(stand.x, grid.width), within(lit, grid.height), within(stand.z, grid.length)];
   const own = grid.cell(x, y, z);
   const at = grid.solid[own] ? grid.cell(x, within(y + 1, grid.height), z) : own;
   return { block: grid.block[at], sky: grid.sky[at], tone: grid.tones ? grid.tones.subarray(at * 3, at * 3 + 3) : grid.tone };
@@ -334,8 +339,9 @@ export function buildSchematicMesh(
         const block = state.split("[", 1)[0];
         const clear = TRANSLUCENT.test(block);
         const { positions, uvs, colors, lights, surfaces, tones } = clear ? glass : opaque;
-        const own = lightNumbers(state, assets)[0];
-        const made = block === "minecraft:water" ? WATER : clear ? GLASS : 0;
+        const finish = finishOf(block);
+        const own = Math.max(lightNumbers(state, assets)[0], finish.glow);
+        const made = block === "minecraft:water" ? WATER : clear ? GLASS : finish.kind;
         const cap = hidden && halfCap(state, baked);
         const [dx, dy, dz] = cap ? CULL_DELTA[cap.cull!] : [0, 0, 0];
         for (const quad of cap && hidden(x + dx, y + dy, z + dz) ? [...baked.quads, cap] : baked.quads) {
@@ -359,7 +365,7 @@ export function buildSchematicMesh(
               lights.push(lit[k].block, lit[k].sky);
               surfaces.push(Math.max(own, quad.glow ?? 0), made);
               const tone = lit[k].tone ?? grid.tone;
-              tones.push(tone[0], tone[1], tone[2], 0);
+              tones.push(tone[0], tone[1], tone[2], finish.gloss);
             }
           }
         }

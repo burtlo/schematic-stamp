@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { spreadLight } from "./light";
+import { EMBER, PETAL } from "./finish";
 import { GLASS, WATER, buildSchematicMesh, liftedVerts, quadLight, type McAssets } from "./meshBuild";
 
 const cube: McAssets = {
@@ -57,6 +58,23 @@ describe("buildSchematicMesh", () => {
     assert.equal(corners, 12);
     assert.deepEqual([mesh.lights.length, mesh.surfaces.length, mesh.tones.length], [corners * 2, corners * 2, corners * 4]);
     assert.ok(mesh.lights.every((level, i) => i % 2 === 0 || level === 15));
+  });
+
+  it("lights an armour stand from its eyes, so that a head over a block is not as dark as the hole its feet are in", () => {
+    const stand = "minecraft:armor_stand[rotation=0,head=carved_pumpkin]";
+    const quads = [{ ...cube.states["minecraft:oak_planks"].quads[0], cull: undefined }];
+    const assets = { ...cube, states: { ...cube.states, [stand]: { ...cube.states["minecraft:oak_planks"], opaque: false, quads } } } as typeof cube;
+    // A hole in a floor three blocks wide, with a block over it: the stand's feet are in the hole, its head is above the block.
+    const wide = 3;
+    const blocks = new Uint16Array(wide * wide * 4).fill(0);
+    blocks.fill(1, 0, wide * wide * 2);
+    blocks[4 + wide * wide] = 0;
+    blocks[4 + wide * wide * 2] = 1;
+    const build = (stands: { x: number; y: number; z: number; state: string }[]) => buildSchematicMesh(wide, 4, wide, blocks, ["minecraft:air", "minecraft:oak_planks"], assets, undefined, stands);
+    const without = build([]).lights.length;
+    const lights = [...build([{ x: 1.5, y: 1.4375, z: 1.5, state: stand }]).lights].slice(without);
+    assert.ok(lights.length > 0);
+    assert.ok(lights.every((level, i) => i % 2 === 0 || level === 15), `sky light of the head: ${lights}`);
   });
 
   it("emits visible faces and culls against opaque neighbors", () => {
@@ -223,5 +241,15 @@ describe("surfaces for the pretty view", () => {
     const corners = Array.from({ length: mesh.surfaces.length / 2 }, (_, i) => [mesh.surfaces[i * 2], mesh.surfaces[i * 2 + 1]].join());
     assert.equal(mesh.surfaces.length / 2, mesh.positions.length / 3);
     assert.deepEqual([...new Set(corners)], ["12,0", `0,${WATER}`, `0,${GLASS}`]);
+  });
+
+  it("gives metal its gloss, and makes ore and flowers glow without lighting anything", () => {
+    const quads = cube.states["minecraft:oak_planks"].quads.slice(0, 1);
+    const names = ["minecraft:gold_block", "minecraft:oak_leaves", "minecraft:redstone_block", "minecraft:deepslate_diamond_ore", "minecraft:poppy", "minecraft:potted_poppy"];
+    const states = Object.fromEntries(names.map((name) => [name, { opaque: false, quads }]));
+    const mesh = buildSchematicMesh(names.length, 1, 1, Uint16Array.from(names, (_, i) => i), names, { ...cube, states });
+    const corners = names.map((_, i) => [mesh.surfaces[i * 12], mesh.surfaces[i * 12 + 1], mesh.tones[i * 24 + 3]]);
+    assert.deepEqual(corners, [[0, 0, 230], [0, 0, 0], [9, EMBER, 179], [8, EMBER, 0], [5, PETAL, 13], [0, 0, 13]]);
+    assert.ok(mesh.grid.block.every((level) => level === 0));
   });
 });

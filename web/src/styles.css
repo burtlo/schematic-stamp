@@ -1263,11 +1263,13 @@ kbd {
   display: grid;
   place-items: center;
   box-sizing: border-box;
-  min-width: 1.2rem;
-  height: 1.2rem;
+  min-width: 1.25rem;
+  height: 1.25rem;
   padding: 0 0.3rem;
   border-radius: 999px;
   background: var(--gold);
+  line-height: 1;
+  text-box: trim-both cap alphabetic; /* Only the digits' own height is centered, not the room letters have below the line. */
   color: rgb(var(--panel-rgb));
   font-size: 0.75rem;
   font-weight: 700;
@@ -2626,55 +2628,51 @@ button.page-over:hover { background: rgba(12, 20, 38, 0.85); }
 .design-slider { display: grid; grid-template-columns: 6rem 1fr; align-items: center; gap: 0.5rem; min-height: 1.7rem; font-size: 0.82rem; }
 .design-slider:has(input:disabled) { opacity: 0.45; }
 
-/* Build steps: a bar at the foot of the gap between the two columns. */
-#steps-bar {
-  position: absolute;
-  bottom: 0.75rem;
-  left: calc(var(--left-width) + 1.5rem);
-  right: calc(var(--right-width) + 1.5rem);
-  z-index: 3;
-  display: grid;
-  gap: 0.55rem;
-  max-width: 52rem;
-  margin: 0 auto;
-  padding: 0.6rem;
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  color: var(--text);
-}
-#steps-bar[hidden] { display: none; }
-#steps-bar button { background: transparent; border: 1px solid var(--line); border-radius: 8px; color: var(--text); font: inherit; cursor: pointer; }
-#steps-bar button:hover:not(:disabled) { border-color: var(--gold); color: var(--gold); }
-#steps-bar button:disabled { opacity: 0.35; cursor: default; }
-#steps-bar .step-head { display: flex; align-items: stretch; gap: 0.6rem; }
-#steps-bar .step-move { flex: none; display: grid; place-items: center; min-width: 2.6rem; min-height: 2.6rem; padding: 0 0.5rem; }
-#steps-bar .step-start { grid-auto-flow: column; gap: 0.3rem; padding: 0 0.6rem 0 1rem; border-color: var(--gold); background: var(--gold); color: rgb(var(--panel-rgb)); font-weight: 700; }
-#steps-bar .step-start:hover:not(:disabled) { color: rgb(var(--panel-rgb)); filter: brightness(1.1); }
-.step-body { flex: 1; min-width: 0; align-self: center; }
-.step-body p, .step-body ul { margin: 0; }
-.step-body > * + :not(:empty) { margin-top: 0.25rem; }
-.step-title { font-weight: 700; }
-.step-title span { color: var(--gold); margin-right: 0.35rem; }
-.step-note { color: var(--muted); font-size: 0.9rem; }
-.step-work { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 0.15rem 1rem; font-size: 0.9rem; }
-.step-place b { color: #5ee08a; }
-.step-remove b { color: #ff6b6b; }
-.step-set b { color: #ffb347; }
-.step-auto b { color: #b79bff; }
-:root[data-theme="bright"] .step-place b { color: #14713a; }
-:root[data-theme="bright"] .step-remove b { color: #b3261e; }
-:root[data-theme="bright"] .step-set b { color: #8a4b00; }
-:root[data-theme="bright"] .step-auto b { color: #5b3cc4; }
-/* One row of equal parts that always fills the bar, however many steps there are. */
-.step-track { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 3px; }
-#steps-bar .step-track button { display: grid; place-items: center; min-height: 1.75rem; padding: 0; border-radius: 3px; border-color: transparent; background: rgba(var(--accent-rgb), 0.1); font-size: 0.85rem; font-variant-numeric: tabular-nums; }
-#steps-bar .step-track button:first-child { border-radius: 8px 3px 3px 8px; }
-#steps-bar .step-track button:last-child { border-radius: 3px 8px 8px 3px; }
-#steps-bar .step-track button:hover { border-color: var(--gold); }
-#steps-bar .step-track .done { background: rgba(var(--accent-rgb), 0.32); }
-#steps-bar .step-track .auto { border: 1px dashed var(--muted); }
-#steps-bar .step-track button[aria-current]:not(:disabled) { background: var(--gold); border-color: var(--gold); color: rgb(var(--panel-rgb)); font-weight: 700; }
+/* Build steps: pages in Block setup. The arrows and numbers keep their place while the page under them scrolls. */
+#hud-steps { display: flex; flex: 0 1 auto; flex-direction: column; min-height: 0; }
+#hud-steps[hidden], #steps-pager[hidden] { display: none; }
+/* The start page keeps its height, with all there is to set under it. A step's own page says what to set in it, and has the room to itself. */
+#hud-steps:not(:has([data-paging])) { flex: none; max-height: 65%; }
+#hud-steps:not([hidden]):has([data-paging]) ~ :is(#hud-list-tools, #hud-settings-list) { display: none; }
+#steps-pager { display: flex; flex-direction: column; gap: 0.5rem; min-height: 0; padding: 0.2rem 0 0.5rem; }
+#steps-pager button { background: transparent; border: 1px solid var(--line); border-radius: 8px; color: var(--text); font: inherit; cursor: pointer; }
+#steps-pager button:hover:not(:disabled) { border-color: var(--gold); color: var(--gold); }
+#steps-pager button:disabled { opacity: 0.35; cursor: default; }
+.step-head { display: flex; flex: none; align-items: center; gap: 0.6rem; }
+#steps-pager .step-move { flex: none; display: grid; place-items: center; width: 2.4rem; height: 2.1rem; padding: 0; }
+.step-heading { flex: 1; min-width: 0; margin: 0; font-size: 0.9rem; font-weight: 400; text-align: center; }
+.step-heading b { color: var(--gold); }
+.step-page { display: grid; align-content: start; gap: 0.5rem; min-height: 0; margin-right: -0.75rem; padding-right: 0.15rem; overflow-y: auto; scrollbar-gutter: stable; }
+.step-page :is(p, ul, h4) { margin: 0; }
+.step-title { font-weight: 700; line-height: 1.3; }
+.step-note { color: var(--muted); font-size: 0.85rem; }
+.step-page h4 { margin-bottom: 0.2rem; font-size: 0.8rem; font-weight: 700; }
+.step-page ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.25rem 0.6rem; padding: 0; list-style: none; }
+.hud-materials .step-page li { gap: 0.35rem; min-width: 0; margin: 0; padding: 0; font-size: 0.82rem; line-height: 1.15; }
+.step-page li b { font-variant-numeric: tabular-nums; }
+.step-page li span { min-width: 0; overflow-wrap: anywhere; }
+.step-page .item-icon { --size: 26px; flex: 0 0 var(--size); width: var(--size) !important; height: var(--size) !important; min-width: var(--size); min-height: var(--size); max-width: var(--size); max-height: var(--size); border-radius: 5px; }
+#steps-pager .step-start { display: flex; align-items: center; justify-content: center; gap: 0.3rem; min-height: 2.3rem; border-color: var(--gold); background: var(--gold); color: rgb(var(--panel-rgb)); font-weight: 700; }
+#steps-pager .step-start:hover:not(:disabled) { color: rgb(var(--panel-rgb)); filter: brightness(1.1); }
+.step-place h4 { color: #5ee08a; }
+.step-remove h4 { color: #ff6b6b; }
+.step-set h4, .step-hand h4 { color: #ffb347; }
+.step-hand ul:not(#_) { grid-template-columns: 1fr; }
+.step-hand small { display: block; color: var(--muted); font-size: 0.78rem; line-height: 1.3; }
+.step-auto h4 { color: #b79bff; }
+:root[data-theme="bright"] .step-place h4 { color: #14713a; }
+:root[data-theme="bright"] .step-remove h4 { color: #b3261e; }
+:root[data-theme="bright"] :is(.step-set, .step-hand) h4 { color: #8a4b00; }
+:root[data-theme="bright"] .step-auto h4 { color: #5b3cc4; }
+/* One row of equal parts that always fills the panel, however many steps there are. */
+.step-track { display: grid; flex: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 3px; }
+#steps-pager .step-track button { display: grid; place-items: center; min-height: 1.75rem; padding: 0; border-radius: 3px; border-color: transparent; background: rgba(var(--accent-rgb), 0.1); font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+#steps-pager .step-track button:first-child { border-radius: 8px 3px 3px 8px; }
+#steps-pager .step-track button:last-child { border-radius: 3px 8px 8px 3px; }
+#steps-pager .step-track button:hover { border-color: var(--gold); }
+#steps-pager .step-track .done { background: rgba(var(--accent-rgb), 0.32); }
+#steps-pager .step-track .auto { border: 1px dashed var(--muted); }
+#steps-pager .step-track button[aria-current]:not(:disabled) { background: var(--gold); border-color: var(--gold); color: rgb(var(--panel-rgb)); font-weight: 700; }
 
 /* Start page: fills the view while no stamp is open (book/startPage.ts). */
 #start-page {
@@ -2686,7 +2684,7 @@ button.page-over:hover { background: rgba(12, 20, 38, 0.85); }
   background: var(--bg);
 }
 #start-page[hidden] { display: none; }
-:root[data-start] :is(#camera-root, #steps-bar, .hud-col-right, #hud-palettes) { display: none; }
+:root[data-start] :is(#camera-root, .hud-col-right, #hud-palettes) { display: none; }
 #start-page > * { max-width: 78rem; margin-inline: auto; }
 .start-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 1.1rem; }
 .start-head h1 { margin: 0; font-size: 1.7rem; line-height: 1.2; color: var(--gold); }
@@ -2844,8 +2842,6 @@ button.page-over:hover { background: rgba(12, 20, 38, 0.85); }
 :root[data-phone]:is([data-tall], [data-pane="stamps"]) .hud-corner { display: none; }
 :root[data-phone] #status { bottom: calc(var(--tabs) + var(--pane) + 0.75rem); max-width: calc(100vw - 1rem); }
 :root[data-phone] .page-tag { min-height: 2rem; }
-:root[data-phone] #steps-bar { left: 0.5rem; right: 0.5rem; bottom: calc(var(--tabs) + 0.5rem); }
-:root[data-phone]:not([data-pane="view"]) #steps-bar { display: none; }
 :root[data-phone] #start-page { inset: 0 0 var(--tabs); padding: calc(1rem + env(safe-area-inset-top, 0px)) 1rem 1rem; }
 :root[data-phone] .start-head { padding-right: 3rem; }
 /* A phone only looks at the library of another computer. */
@@ -2935,14 +2931,14 @@ button.page-over:hover { background: rgba(12, 20, 38, 0.85); }
 /* Phone: the Build panel scrolls as one, under its tabs and over the line with the block's name. Two lists scrolling
    apart in half a screen left room for neither. Choosing a block to swap in keeps the panel's own height. */
 :root[data-phone] .hud-col > .hud-materials:not(.picking):not(.collapsed) { height: auto; min-height: 100%; max-height: none; padding-bottom: 0; }
-:root[data-phone] .hud-materials:not(.picking) :is(.hud-stage, .hud-visibility, .hud-slices, .hud-blocks, .hud-list, .hud-design, .design-scroll, .hud-slice-scroll, #hud-visible-list, #hud-materials-list, #hud-settings-list, #hud-design-blocks) { max-height: none; overflow-y: visible; }
-:root[data-phone] .hud-materials:not(.picking) :is(.hud-visibility, .hud-slices, .hud-blocks, .hud-list, .hud-design, .design-scroll, .hud-slice-scroll, #hud-visible-list, #hud-materials-list, #hud-settings-list) { flex: none; }
+:root[data-phone] .hud-materials:not(.picking) :is(.hud-stage, .hud-visibility, .hud-slices, .hud-blocks, .hud-list, .hud-design, .design-scroll, .hud-slice-scroll, #hud-steps, #steps-pager, .step-page, #hud-visible-list, #hud-materials-list, #hud-settings-list, #hud-design-blocks) { max-height: none; overflow-y: visible; }
+:root[data-phone] .hud-materials:not(.picking) :is(.hud-visibility, .hud-slices, .hud-blocks, .hud-list, .hud-design, .design-scroll, .hud-slice-scroll, #hud-steps, #steps-pager, .step-page, #hud-visible-list, #hud-materials-list, #hud-settings-list) { flex: none; }
 :root[data-phone] .hud-materials:not(.picking) .list-tabs { position: sticky; z-index: 3; top: 0; margin: 0 -0.75rem; padding: 0.4rem 0.75rem; background: rgb(var(--panel-rgb)); }
 :root[data-phone] .hud-materials:not(.picking) .panel-foot { position: sticky; z-index: 3; bottom: 0; margin: auto -0.75rem 0; padding: 0.4rem 0.75rem; background: rgb(var(--panel-rgb)); }
 /* Along a row a finger paints the layers, up and down it scrolls past them. */
 :root[data-phone] .hud-slice-list { touch-action: pan-y; }
 /* The panel scrolls at its own edge, so the lists need no strip for a scroll bar. */
-:root[data-phone] .hud-materials:not(.picking) :is(.hud-slice-scroll, ol, .design-scroll) { margin-right: 0; padding-right: 0; }
+:root[data-phone] .hud-materials:not(.picking) :is(.hud-slice-scroll, .step-page, ol, .design-scroll) { margin-right: 0; padding-right: 0; }
 /* Choosing a block takes the whole panel; its own back button leads out. */
 :root[data-phone] .hud-materials.picking .hud-materials-head,
 :root[data-phone] #hud-root:has(.hud-materials.picking) :is(.hud-mix, .hud-palettes, .hud-info) { display: none; }

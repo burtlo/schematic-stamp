@@ -3,7 +3,7 @@
  * comparing its schematic with the one before.
  */
 import { FRAME, standBox, standItems, type Stand } from "../schem/armorStand";
-import { titleCaseId } from "../schem/blockSettings";
+import { settingsSummary, titleCaseId, type ItemNamer, type SettingsRow } from "../schem/blockSettings";
 import { itemIdFromState } from "../schem/itemId";
 import { baseName } from "../schem/meshBuild";
 import type { SchematicVolume } from "../schem/parseSchem";
@@ -182,6 +182,16 @@ export function stepWork(before: SchematicVolume | null, after: SchematicVolume,
     remove: joined(before ? stepItems(before, blocks.removed) : [], [...stands.removed.flatMap(standItems), ...taken]),
     set: stepItems(after, blocks.set),
   };
+}
+
+/** What to set by hand in a step: the settings there are after it at blocks that did not have them before. */
+export function stepSettings(before: SchematicVolume | null, after: SchematicVolume, name: ItemNamer = titleCaseId): SettingsRow[] {
+  const listed = (volume: SchematicVolume, only?: ReadonlySet<number>) => settingsSummary(volume.blocks, volume.palette, name, volume.contents, itemIdFromState, only);
+  const had = new Map(before ? listed(before).map(({ label, cells }) => [label, new Set(cells)]) : []);
+  return listed(after).flatMap(({ label, cells }) => {
+    const fresh = new Set(cells.filter((cell) => !had.get(label)?.has(cell)));
+    return fresh.size ? listed(after, fresh).filter((row) => row.label === label && row.count) : [];
+  });
 }
 
 /**

@@ -65,8 +65,7 @@ import {
 import { choicesOn, floorCells, followHouse, partCells, partRows, sourcesOn, swapOn, swapParts, textureOn, withoutEmpty, type FloorCells, type FloorEdit, type SwapPart } from "./viewer/floorSwaps";
 import { buildPalettes, buildParts, wears, type BuildPalette, type PlacedSource } from "./viewer/buildPalette";
 import { isFlat, mixable, otherShapes, palettesFor, type Texture, type TextureChoice } from "./viewer/texture";
-import { occupiedBox, sameSize, standChanges, stepChanges, stepExtras, stepWork, type BuildStep } from "./viewer/buildSteps";
-import { mountStepsBar } from "./viewer/stepsBar";
+import { occupiedBox, sameSize, standChanges, stepChanges, stepExtras, stepSettings, stepWork, type BuildStep } from "./viewer/buildSteps";
 import { floorTitle, mountFloorPicker } from "./viewer/floorPicker";
 import { PASSABLE, readHouse, type Floor, type FloorPlan, type HouseReader } from "./viewer/floors";
 import { measureRooms, nameRoom, readRoomNames, roomNames, roomOwners, writeRoomNames, type RoomFacts, type RoomName } from "./viewer/rooms";
@@ -337,7 +336,6 @@ allHiddenNote.hidden = true;
 allHiddenNote.innerHTML = `Everything in this build is hidden. <button type="button">Show everything</button>`;
 allHiddenNote.querySelector("button")!.addEventListener("click", showEverything);
 world.after(allHiddenNote);
-const stepsBar = mountStepsBar(world, (at) => void showStep(at));
 /** How far down one looks into a floor, from straight above. */
 const LOOK_DOWN = 0.72;
 const floorPicker = mountFloorPicker(world, lookInside, (floor) => inside.point(floor));
@@ -637,11 +635,11 @@ function stepShows(): boolean {
 
 function clearSteps(): void {
   building = null;
-  stepsBar.open(null);
+  hud?.stepsPager.open(null);
   for (const outline of Object.values(stepOutlines)) outline.set([], null, null, null);
 }
 
-/** Read the open stamp's steps, if it is built in any, and offer them under the build. */
+/** Read the open stamp's steps, if it is built in any, and offer them in Block setup. */
 async function openSteps(stamp: Stamp, gen: number): Promise<void> {
   if (!stamp.steps) return;
   await loadMaterials(stamp);
@@ -653,7 +651,7 @@ async function openSteps(stamp: Stamp, gen: number): Promise<void> {
   building = { steps, volumes, at: null, framed: false };
   const extras = stepExtras(steps, volumes, emptyStates());
   hud?.setExtras(stamp.id, extras);
-  stepsBar.open(steps, extras);
+  hud?.stepsPager.open(steps, extras);
 }
 
 function readSteps(stamp: Stamp, gen: number): void {
@@ -687,14 +685,14 @@ async function showStep(at: number | null): Promise<void> {
   open.at = at;
   loaded.original = open.volumes[at ?? open.volumes.length - 1];
   for (const outline of Object.values(stepOutlines)) outline.set([], null, null, null);
-  if (at === null) stepsBar.show(null);
+  if (at === null) hud?.stepsPager.show(null);
   else {
     const before = at ? open.volumes[at - 1] : null;
     const after = open.volumes[at];
     const { placed, removed, set } = stepChanges(before, after, emptyStates());
     const stands = standChanges(before, after);
     const changed = stands.set.map(({ to }) => to);
-    stepsBar.show(at, stepWork(before, after, emptyStates()));
+    hud?.stepsPager.show(at, stepWork(before, after, emptyStates()), stepSettings(before, after, itemName));
     // Everything is new in the first step, so nothing needs pointing out.
     if (before) {
       const { assets } = assetsReady;
@@ -710,10 +708,11 @@ async function showStep(at: number | null): Promise<void> {
   await applySwaps();
 }
 
-/** The step after or before the one showing; the finished build is both the start and the end. */
+/** The step after or before the one showing; the finished build is both the start and the end, and going in from there opens the steps. */
 function moveStep(by: 1 | -1): void {
   if (!building) return;
   const { at, steps } = building;
+  if (at === null) hud?.openListView("settings");
   if (at === null) void showStep(by === 1 ? 0 : steps.length - 1);
   else if (at + by >= 0) void showStep(at + by < steps.length ? at + by : null);
 }
@@ -1176,9 +1175,9 @@ function rowCells(row: ListRowHover): number[] {
   return cells;
 }
 
-/** Outline the shown blocks that Block setup lists; one on a hidden layer would leave its outline hanging in the air. */
+/** Outline the shown blocks that Block setup lists, but in a step only what changes in it; one on a hidden layer would leave its outline hanging in the air. */
 function showSettingsOutline(): void {
-  const rows = listView === "settings" && loaded ? hud?.selected()?.settings ?? [] : [];
+  const rows = listView === "settings" && loaded && !stepShows() ? hud?.selected()?.settings ?? [] : [];
   const wet = (loaded?.volume.palette ?? []).map((state) => parseState(state).props.waterlogged === "true");
   const cells = new Set(loaded ? shownCells(rows.flatMap((row) => row.cells), loaded.volume, hiddenVoxel) : []);
   const water = [...cells].filter((cell) => wet[loaded!.volume.blocks[cell]]);
@@ -1637,6 +1636,7 @@ async function main(): Promise<void> {
     { pick: pickRoom, point: (room) => inside.pointRoom(room), name: giveRoomName, furnish: put.hasAny ? () => hud?.openListView("furnish") : null },
     { room: pickRoom, kind: put.ask, take: (id) => void put.take(id), drag: dragTile, choose: put.chooseNumber, putBack: put.putBack, furnishAs: put.furnishAs, shuffle: put.shuffle, earlier: put.earlier },
     housePlans.actions,
+    (at) => void showStep(at),
   );
   floorPicker.mountPanel(hudRoot.querySelector<HTMLElement>("#hud-floors")!);
   hud.mountBackForward(cameraRoot);

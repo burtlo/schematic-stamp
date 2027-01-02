@@ -5,6 +5,9 @@ import { editTagsHtml } from "./tagEditor";
 
 const esc = (text: string) => text.replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch]!);
 
+/** The tag of builds that do not come right from placing the blocks alone: it goes first, so it shows without opening the rest. */
+const REQUIRES_SETUP = "requires setup";
+
 /** As much of the line as the description keeps when it is longer than that. */
 const WORDS_SHARE = 0.45;
 const GAP = 8;
@@ -67,7 +70,7 @@ export function mountAboutTags(box: HTMLElement, toggle: (tag: string) => void, 
   }).observe(row, { subtree: true, attributes: true, attributeFilter: ["hidden", "class"], childList: true, characterData: true });
 
   return (stamp, chosen) => {
-    const tags = tellingTags(stamp);
+    const tags = tellingTags(stamp).sort((a, b) => Number(b === REQUIRES_SETUP) - Number(a === REQUIRES_SETUP));
     const html = tags
       .map((tag) => `<button type="button" data-about-tag="${esc(tag)}" aria-pressed="${chosen.includes(tag)}" title="Show only stamps tagged ${esc(tag)}">${esc(tag)}</button>`)
       .join("");

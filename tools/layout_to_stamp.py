@@ -400,6 +400,10 @@ def build_states(states: np.ndarray, name: str, author: str = "", stands: list[S
     return root
 
 
+# The tag of builds that do not come right from placing the blocks alone; the viewer shows it first.
+REQUIRES_SETUP = "requires setup"
+
+
 def save_steps(layout: Layout, out_dir: Path) -> list[dict]:
     """Write a schematic for every step but the last, which is schematic.schem, and return stamp.json's "steps"."""
     shutil.rmtree(out_dir / "steps", ignore_errors=True)
@@ -452,7 +456,7 @@ def make_stamp(path: Path, dest: Path = DEFAULT_DEST, jar: Path = DEFAULT_JAR) -
     if nickname:
         stamp["nickname"] = nickname
     extra = [t.strip() for t in header.get("tags", "").split(",") if t.strip()]
-    stamp["tags"] = list(dict.fromkeys([category, *extra]))
+    stamp["tags"] = list(dict.fromkeys([category, *extra, *([REQUIRES_SETUP] if steps else [])]))
     stamp_path.write_text(json.dumps(stamp, indent=2) + "\n", encoding="utf-8")
 
 

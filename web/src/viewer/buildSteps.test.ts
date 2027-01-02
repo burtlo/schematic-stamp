@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { SchematicVolume } from "../schem/parseSchem";
-import { occupiedBox, readSteps, stepChanges, stepExtras, stepItems, stepWork, type BuildStep } from "./buildSteps";
+import { occupiedBox, readSteps, stepChanges, stepExtras, stepItems, stepSettings, stepWork, type BuildStep } from "./buildSteps";
 
 const EMPTY = new Set(["minecraft:air"]);
 /** A row of blocks along x; "" is air. */
@@ -21,6 +21,23 @@ describe("readSteps", () => {
     assert.deepEqual(readSteps(undefined), []);
     assert.deepEqual(readSteps([{ title: "ok", schem: "schematic.schem" }, { title: "no file" }]), []);
     assert.deepEqual(readSteps([{ title: "out", schem: "../other/schematic.schem" }]), []);
+  });
+});
+
+describe("stepSettings", () => {
+  const said = (before: SchematicVolume | null, after: SchematicVolume) => stepSettings(before, after).map(({ count, label }) => `${count} ${label}`);
+  it("lists what is set in this step, not what was set before or what has nothing to set", () => {
+    const before = row("oak_trapdoor[open=true]", "oak_trapdoor[open=false]", "", "stone");
+    const after = row("oak_trapdoor[open=true]", "oak_trapdoor[open=true]", "lever[powered=true]", "stone");
+    assert.deepEqual(said(before, after), ["1 Lever: Switched on", "1 Oak Trapdoor: Open"]);
+    assert.deepEqual(said(null, before), ["1 Oak Trapdoor: Open"]);
+    assert.deepEqual(said(after, after), []);
+  });
+  it("counts a door once, and what is put into a chest later", () => {
+    const door = row("oak_door[half=lower,open=true]", "oak_door[half=upper,open=true]");
+    assert.deepEqual(said(null, door), ["1 Oak Door: Open"]);
+    const chest = row("chest");
+    assert.deepEqual(said(chest, { ...chest, contents: new Map([[0, { items: [{ slot: 0, id: "minecraft:apple", count: 3 }] }]]) }), ["1 Chest: Holds 3 Apple in slot 1"]);
   });
 });
 

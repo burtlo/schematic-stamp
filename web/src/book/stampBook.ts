@@ -68,6 +68,7 @@ import { cardName, cardTile, countHtml, indexShapes, onePerShape, shapeIndex } f
 import { isDialogOpen } from "../viewer/overlays";
 import type { Texture } from "../viewer/texture";
 import { readSteps, type BuildStep, type StepItem } from "../viewer/buildSteps";
+import { mountStepsPager, type StepsPager } from "../viewer/stepsPager";
 import { swapMaterials, type SwappedCells, type SwappedRow } from "../viewer/blockSwap";
 
 /** How strictly a block must match: absent means exactly this block. */
@@ -488,8 +489,10 @@ export type StampHudHandle = {
   mountBackForward: (host: HTMLElement) => void;
   /** Star or unstar the open stamp. */
   toggleStar: () => void;
-  /** Switch the right panel to its next tab: visibility, design, block setup when the stamp has any, and list. */
+  /** Switch the right panel to its next tab: visibility, design, block setup, and list. */
   toggleListView: () => void;
+  /** The pages of a build made in steps, in Block setup. */
+  stepsPager: StepsPager;
   /** The list showing now. */
   listView: () => ListView;
   /** Fill the Block info panel (HTML built by the caller) and grow it open; "" shrinks it away, null keeps the last block. */
@@ -688,6 +691,8 @@ export function mountStampHud(
   roomActions: RoomActions = { pick: () => {}, point: () => {}, name: () => {}, furnish: null },
   furnishActions: FurnishActions | null = null,
   planActions: PlanActions | null = null,
+  /** Shows a step of the build in the view; null is the finished build. */
+  onStep: (at: number | null) => void = () => {},
 ): StampHudHandle {
   let itemAtlas: ItemAtlas | null = null;
   let itemSheet: HTMLImageElement | null = null;
@@ -1568,7 +1573,10 @@ export function mountStampHud(
     const blocks = settings.reduce((sum, row) => sum + row.count, 0);
     const setTab = root.querySelector<HTMLButtonElement>('[data-list="settings"]')!;
     const nothing = !setup.length && !settings.length;
-    setTab.title = nothing
+    const inSteps = stamp.steps ?? 0;
+    setTab.title = nothing && inSteps
+      ? `Build it yourself in ${inSteps} steps (. starts, L switches tabs)`
+      : nothing
       ? "How each block is set: which way it faces, open or closed, what it holds (L switches tabs)"
       : `${blocks} blocks to set up after placing (repeater delays, open trapdoors, items in hoppers), ${setup.length} steps before it works (L switches tabs)`;
     applyListView();
@@ -1579,7 +1587,7 @@ export function mountStampHud(
           return `<li class="setting${done}" data-setting="${esc(row.label)}" data-key="${esc(row.label)}" title="Click to tick off">${listIconHtml(row.itemId)}<span class="count">${row.count * buildsOf(stamp)}</span>${settingName(row.label)}<span class="tick" aria-hidden="true"></span></li>`;
         })
         .join("") +
-      (nothing && stamp.settings ? `<li class="meta">Nothing to set by hand in this build.</li>` : "") +
+      (nothing && stamp.settings && !inSteps ? `<li class="meta">Nothing to set by hand in this build.</li>` : "") +
       (materialsLoaded.has(stamp.id) ? stepsHtml(setup) : "");
     const draw = () => (list.innerHTML = html);
     if (list.dataset.stamp === stamp.id) redraw(list, draw);
@@ -1648,7 +1656,7 @@ export function mountStampHud(
     scope.hidden = !floorName || !FLOOR_TABS.includes(view);
     scope.querySelectorAll<HTMLButtonElement>("[data-scope]").forEach((button) => button.setAttribute("aria-pressed", String((button.dataset.scope === "floor") === floorOnly)));
     root.querySelector<HTMLElement>("#hud-plans")!.hidden = view !== "rooms" && view !== "furnish";
-    for (const [pane, own] of [["#hud-visibility", "visibility"], ["#hud-list", "shopping"], ["#hud-settings-list", "settings"], ["#hud-design", "design"], ["#hud-rooms", "rooms"], ["#hud-furnish", "furnish"]]) {
+    for (const [pane, own] of [["#hud-visibility", "visibility"], ["#hud-list", "shopping"], ["#hud-steps", "settings"], ["#hud-settings-list", "settings"], ["#hud-design", "design"], ["#hud-rooms", "rooms"], ["#hud-furnish", "furnish"]]) {
       const element = root.querySelector(pane) as HTMLElement;
       const comes = element.hidden && view === own;
       element.hidden = view !== own;
@@ -2263,6 +2271,7 @@ export function mountStampHud(
         <button type="button" data-scope="house" title="Every floor, the walls and the roof">Whole house</button>
       </div>
       <div class="hud-plans" id="hud-plans" hidden></div>
+      <div id="hud-steps" hidden></div>
       <div class="list-tools" id="hud-list-tools"></div>
       <div class="hud-visibility" id="hud-visibility">
         <section class="hud-blocks" aria-label="Blocks">
@@ -2360,6 +2369,7 @@ export function mountStampHud(
     else if (root.querySelector(".hud-library.collapsed")) root.querySelector<HTMLElement>(".hud-library-head")!.click();
   }, () => tagEditor?.press(state.selectedId));
   const showDescription = mountDescription(root.querySelector("#hud-description")!, root.querySelector("#hud-describe")!, (id, text) => describe(id, "description", text));
+  const stepsPager = mountStepsPager(root.querySelector("#hud-steps")!, { html: listIconHtml, paint: paintMaterialIcons }, onStep);
   const steps = mountSetupSteps(root.querySelector("#hud-settings-list")!, selectedStamp, (id, setup) => describe(id, "setup", setup), () => {
     const stamp = selectedStamp();
     if (stamp) renderSettings(stamp);
@@ -2933,6 +2943,7 @@ export function mountStampHud(
     itemAtlas = atlas;
     itemSheet = sheet;
     renderMaterials();
+    stepsPager.redraw();
     swapPicker.update(swapInfo);
     designPanel.update(designInfo);
   };
@@ -2995,6 +3006,7 @@ export function mountStampHud(
     mountBackForward(host) {
       paintBackForward = mountBackForward(host, trail, (id) => byId.get(id)?.name ?? "");
     },
+    stepsPager,
     listView: currentListView,
     toggleListView() {
       const tabs = TABS[mode];

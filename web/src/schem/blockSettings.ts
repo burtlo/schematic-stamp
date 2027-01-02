@@ -136,7 +136,7 @@ export function blockSettingLabels(state: string, held: BlockContents | undefine
 
 /**
  * Every distinct non-default setting and filled block entity (lectern book, container slots, sign text) in a volume,
- * with how many blocks need it and the item that block is placed from.
+ * with how many blocks need it and the item that block is placed from. `only` leaves out every other block.
  */
 export function settingsSummary(
   blocks: Uint16Array,
@@ -144,10 +144,12 @@ export function settingsSummary(
   name: ItemNamer = titleCaseId,
   contents?: Map<number, BlockContents>,
   itemOf: (state: string) => string = (state) => `minecraft:${stateProps(state).base}`,
+  only?: ReadonlySet<number>,
 ): SettingsRow[] {
   const perPalette = palette.map((state) => blockSettingLabels(state, undefined, name)[0] ?? "");
   const rows = new Map<string, SettingsRow>();
   const add = (label: string, state: string, cell: number) => {
+    if (only && !only.has(cell)) return;
     // A door's two halves are one door.
     const count = stateProps(state).props.half === "upper" ? 0 : 1;
     const row = rows.get(label);

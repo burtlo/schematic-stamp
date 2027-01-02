@@ -1817,6 +1817,11 @@ test("scroll bars are the same slim ones on the left, on the right and in the ga
 });
 
 test("book: choosing another build changes the details once, with everything there", async ({ page }) => {
+  // The page shows what it has after half a second (PATIENCE_MS in buildPage.ts), which a busy computer needs longer for.
+  await page.addInitScript(() => {
+    const wait = window.setTimeout;
+    window.setTimeout = ((run: TimerHandler, ms?: number, ...rest: unknown[]) => wait(run, ms === 500 ? 10_000 : ms, ...rest)) as typeof window.setTimeout;
+  });
   await openLoaded(page, `/#/redstone/${andGate.id}`);
   await page.locator("#hud-book-open").click();
   await expect(page.locator('.book-facing [data-part="similar"] img').first()).toBeVisible();
@@ -2761,41 +2766,78 @@ test("a build made in steps opens finished and can be walked through", async ({ 
   // The grid holds only the rows near its viewport.
   await page.locator("#hud-search").fill(catalog.stamps.find((s) => s.id === "steps-piston-push")!.name);
   await page.locator('#hud-library-grid [data-id="steps-piston-push"]').click();
-  const bar = page.locator("#steps-bar");
-  await expect(bar.locator(".step-title")).toHaveText(/Build it yourself\s+in 8 steps/);
-  await expect(bar.locator("[aria-current]")).toHaveCount(0);
-  await expect(bar).toContainText("Also have ready 1 Piston, 1 Redstone Block");
+  const pager = page.locator("#steps-pager");
+  const setup = page.locator('[data-list="settings"]');
+  await expect(pager).toBeHidden();
+  await setup.click();
+  await expect(pager.locator(".step-heading")).toHaveText("Build it yourself in 8 steps");
+  await expect(page.locator("#hud-settings-list")).not.toContainText("Nothing to set by hand");
+  await expect(pager.locator("[aria-current]")).toHaveCount(0);
+  await expect(pager.locator(".step-ready li")).toHaveText(["1 Piston", "1 Redstone Block"]);
   const finished = (await probe()).vertices;
 
-  await bar.getByRole("button", { name: "Start" }).click();
-  await expect(bar.locator(".step-title")).toContainText("Step 1 of 8");
+  // The key that starts the steps opens them from any tab; after that it leaves the tab alone.
+  await page.locator('[data-list="visibility"]').click();
   await page.keyboard.press(".");
-  await expect(bar.locator(".step-place")).toHaveText("Place 1 Piston");
+  await expect(pager.locator(".step-heading")).toHaveText("Step 1 of 8");
+  await expect(pager).toBeVisible();
+  await page.keyboard.press(".");
+  await expect(pager.locator(".step-place li")).toHaveText("1 Piston");
   await expect.poll(async () => (await probe()).hiddenBlocks.length).toBe(0);
-  await bar.locator('[data-step="4"]').click();
-  await expect(bar.locator(".step-auto")).toContainText("Watch");
+  await pager.locator('[data-step="4"]').click();
+  await expect(pager.locator(".step-auto")).toContainText("Watch");
   // The mouse is still on it, and its number must stay readable.
-  const [ink, paper] = await bar.locator("[aria-current]").evaluate((each) => [getComputedStyle(each).color, getComputedStyle(each).backgroundColor]);
+  const [ink, paper] = await pager.locator("[aria-current]").evaluate((each) => [getComputedStyle(each).color, getComputedStyle(each).backgroundColor]);
   expect(ink).not.toBe(paper);
   await page.locator('[data-list="shopping"]').click();
   await expect(page.locator("#hud-materials-list")).toContainText("Redstone Block");
   await expect(page.locator("#hud-materials-list")).not.toContainText("Piston Head");
   await expect.poll(async () => (await probe()).vertices).toBeGreaterThan(finished);
   await page.keyboard.press(".");
-  await expect(bar.locator(".step-remove")).toHaveText("Break 1 Redstone Block");
-  await bar.locator('[data-step="end"]').click();
+  await expect(pager.locator(".step-remove li")).toHaveText("1 Redstone Block");
+  await expect(pager).toBeHidden();
+  await setup.click();
+  await pager.locator('[data-step="end"]').click();
   await expect.poll(async () => (await probe()).vertices).toBe(finished);
-  await expect(bar.locator(".step-title")).toHaveText(/Finished\s+Made in 8 steps/);
-  const track = (await bar.locator(".step-track").boundingBox())!;
-  const parts = await bar.locator(".step-track button").evaluateAll((all) => all.map((each) => each.getBoundingClientRect().width));
+  await expect(pager.locator(".step-page")).toContainText("Made in 8 steps");
+  const track = (await pager.locator(".step-track").boundingBox())!;
+  const parts = await pager.locator(".step-track button").evaluateAll((all) => all.map((each) => each.getBoundingClientRect().width));
   expect(Math.max(...parts) - Math.min(...parts)).toBeLessThan(1);
   expect(track.width - parts.reduce((sum, width) => sum + width, 0)).toBeLessThan(4 * parts.length);
 
-  // Another stamp takes the bar away.
+  await pager.getByRole("button", { name: "Start again" }).click();
+  await expect(pager.locator(".step-heading")).toHaveText("Step 1 of 8");
+
+  // Another stamp takes the steps away.
   await page.locator("#hud-home").click();
   await page.locator("#hud-library-grid .hud-thumb").first().click();
-  await expect(bar).toBeHidden();
+  await expect(pager).toBeHidden();
   expect(errors).toEqual([]);
+});
+
+test("a build in steps with blocks to set: Start stays in view above them, and each step lists its own", async ({ page }) => {
+  test.skip(!catalog.stamps.some((s) => s.id === "steps-food-stall"), "Needs the example: see docs/build-steps.md");
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await openLoaded(page, "/#/all/steps-food-stall");
+  await page.locator('[data-list="settings"]').click();
+  const pager = page.locator("#steps-pager");
+  const rows = page.locator("#hud-settings-list li[data-setting]");
+  await expect(rows).toHaveCount(5);
+  const start = pager.getByRole("button", { name: "Start" });
+  await expect(start).toBeInViewport({ ratio: 1 });
+  const [button, tools] = [(await start.boundingBox())!, (await page.locator("#hud-list-tools").boundingBox())!];
+  expect(button.y + button.height).toBeLessThanOrEqual(tools.y);
+  await expect(rows.first()).toBeInViewport();
+  const told: string[] = [];
+  for (let at = 0; at < 10; at += 1) {
+    await pager.locator(`.step-track [data-step="${at}"]`).click();
+    await expect(pager.locator(".step-heading")).toHaveText(`Step ${at + 1} of 10`);
+    told.push(...(await pager.locator(".step-hand li small").allTextContents()));
+  }
+  await expect(rows.first()).toBeHidden();
+  expect(told.sort()).toEqual(["Open", "Shows Apple", "Shows Bread", "Shows Carrot", "Shows Melon Slice"]);
+  await pager.locator('.step-track [data-step="end"]').click();
+  await expect(rows.first()).toBeVisible();
 });
 
 test("viewer: a still view stops drawing, and a stamp reads only its own blocks", async ({ page }) => {

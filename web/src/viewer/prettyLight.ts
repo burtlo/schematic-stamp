@@ -1,5 +1,5 @@
 /**
- * Light for the pretty view: a sun that casts shadows, warm lamps, and reflections in water and glass.
+ * Light for the pretty view: a sun that casts shadows, warm lamps, textures with relief and shine, and reflections in water and glass.
  * It is made to look good, not to match the game; daylight.ts has the game's own light.
  */
 import * as THREE from "three";
@@ -119,6 +119,11 @@ const LIGHT = /* glsl */ `
       }
     return 1.0 - smoothstep(0.03, 0.085, second - first);
   }
+  /** How high a pixel of a texture stands: its brightness, or that of the pixel asking where there is none. */
+  float heightAt(sampler2D from, vec2 uv, float fallback) {
+    vec4 found = textureLod(from, uv, 0.0);
+    return found.a < 0.5 ? fallback : dot(found.rgb, vec3(0.3, 0.6, 0.1));
+  }
   vec3 skyAt(vec3 direction) {
     return mix(horizonColor, zenithColor, smoothstep(0.0, 0.7, direction.y)) * mix(0.35, 1.0, smoothstep(-0.25, 0.05, direction.y));
   }
@@ -127,10 +132,10 @@ const LIGHT = /* glsl */ `
 /** Draw blocks in pretty light. Colors come out linear, and above 1 where a lamp shines. */
 export function prettyBlocks(shader: THREE.WebGLProgramParametersWithUniforms): void {
   shader.vertexShader = shader.vertexShader
-    .replace("#include <common>", "#include <common>\nattribute vec2 light;\nattribute vec2 surface;\nvarying vec2 levels;\nvarying vec2 made;\nattribute vec4 tone;\nvarying vec3 lampTone;\nvarying vec3 worldAt;")
-    .replace("#include <project_vertex>", "#include <project_vertex>\nlevels = light / 15.0;\nmade = surface;\nlampTone = pow(tone.rgb, vec3(1.8));\nworldAt = (modelMatrix * vec4(transformed, 1.0)).xyz;");
+    .replace("#include <common>", "#include <common>\nattribute vec2 light;\nattribute vec2 surface;\nvarying vec2 levels;\nvarying vec2 made;\nattribute vec4 tone;\nvarying vec3 lampTone;\nvarying float finish;\nvarying vec3 worldAt;")
+    .replace("#include <project_vertex>", "#include <project_vertex>\nlevels = light / 15.0;\nmade = surface;\nlampTone = pow(tone.rgb, vec3(1.8));\nfinish = tone.a;\nworldAt = (modelMatrix * vec4(transformed, 1.0)).xyz;");
   shader.fragmentShader = shader.fragmentShader
-    .replace("#include <common>", `#include <common>\nvarying vec2 levels;\nvarying vec2 made;\nvarying vec3 lampTone;\nvarying vec3 worldAt;\n${LIGHT}`)
+    .replace("#include <common>", `#include <common>\nvarying vec2 levels;\nvarying vec2 made;\nvarying vec3 lampTone;\nvarying float finish;\nvarying vec3 worldAt;\n${LIGHT}`)
     .replace("#include <color_fragment>", "")
     .replace(
       "#include <alphatest_fragment>",
@@ -141,12 +146,37 @@ export function prettyBlocks(shader: THREE.WebGLProgramParametersWithUniforms): 
       vec3 facing = abs(normal);
       bool leaning = max(max(facing.x, facing.y), facing.z) < 0.95;
       bool water = made.y > 0.5 && made.y < 1.5;
-      bool glass = made.y > 1.5;
+      bool glass = made.y > 1.5 && made.y < 2.5;
+      bool ember = made.y > 2.5;
+      bool plain = !water && !glass;
       if (!water && !glass && diffuseColor.a < alphaTest) discard;
       // The game's fixed shade for each side comes out again: here the sun does that.
       float side = leaning ? 1.0 : dot(facing * facing, vec3(0.6, normal.y > 0.0 ? 1.0 : 0.5, 0.8));
       vec3 color = pow(clamp(diffuseColor.rgb * vColor / side, 0.0, 1.0), vec3(2.2));
       vec3 surfaceNormal = normal;
+      vec3 toEye = normalize(cameraPosition - worldAt);
+      float height = dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1));
+      #ifdef USE_MAP
+      // Every pixel of a texture leans by how much brighter its neighbours are, as if the painting were carved.
+      vec3 acrossX = dFdx(worldAt);
+      vec3 acrossY = dFdy(worldAt);
+      vec2 mapX = dFdx(vMapUv);
+      vec2 mapY = dFdy(vMapUv);
+      float pixels = 0.0625 * inversesqrt(max(max(dot(acrossX, acrossX), dot(acrossY, acrossY)), 1e-12));
+      float relief = plain && !leaning ? smoothstep(1.5, 4.0, pixels) : 0.0;
+      vec3 sideX = cross(acrossY, normal);
+      vec3 sideY = cross(normal, acrossX);
+      float area = dot(acrossX, sideX);
+      if (relief > 0.0 && abs(area) > 1e-12) {
+        vec3 along = facing.y > 0.5 ? vec3(1.0, 0.0, 0.0) : normalize(cross(vec3(0.0, 1.0, 0.0), normal));
+        vec3 upward = cross(normal, along);
+        vec2 stepAlong = (mapX * dot(along, sideX) + mapY * dot(along, sideY)) * 0.0625 / area;
+        vec2 stepUpward = (mapX * dot(upward, sideX) + mapY * dot(upward, sideY)) * 0.0625 / area;
+        float riseAlong = heightAt(map, vMapUv + stepAlong, height) - heightAt(map, vMapUv - stepAlong, height);
+        float riseUpward = heightAt(map, vMapUv + stepUpward, height) - heightAt(map, vMapUv - stepUpward, height);
+        surfaceNormal = normalize(normal - relief * 1.3 * (riseAlong * along + riseUpward * upward));
+      }
+      #endif
       float foam = 0.0;
       if (water && normal.y > 0.5) {
         vec2 p = worldAt.xz;
@@ -160,17 +190,34 @@ export function prettyBlocks(shader: THREE.WebGLProgramParametersWithUniforms): 
       if (water) color = waterColor;
       // Thin leaves and petals catch the sun from both sides.
       float unshaded = sunlight(worldAt, normal);
-      float sun = unshaded * (leaning ? 0.65 : max(dot(normal, sunDirection), 0.0));
+      float towardSun = dot(normal, sunDirection);
+      float turned = plain ? max(dot(surfaceNormal, sunDirection), 0.0) * smoothstep(0.0, 0.12, towardSun) : max(towardSun, 0.0);
+      float sun = unshaded * (leaning ? 0.65 : turned);
       vec3 light = prettyLight(levels, lampTone, normal.y, sun);
+      // Out of the sun the carving shows in the light that comes back off the ground.
+      if (plain) light *= 1.0 + 0.5 * dot(surfaceNormal - normal, normalize(vec3(-sunDirection.x, 0.5, -sunDirection.z)));
       vec3 shown = tame(soften(color * light));
       shown += 0.3 * foam * light;
       // Only the bright parts of a lamp shine, not its frame.
-      float shine = pow(made.x / 15.0, 2.0) * smoothstep(0.25, 0.8, max(max(diffuseColor.r, diffuseColor.g), diffuseColor.b));
+      float most = max(max(diffuseColor.r, diffuseColor.g), diffuseColor.b);
+      float least = min(min(diffuseColor.r, diffuseColor.g), diffuseColor.b);
+      // Ore glows, the stone around it doesn't; nor do a flower's leaves.
+      float vivid = smoothstep(0.18, 0.45, (most - least) / max(most, 1e-4)) * smoothstep(0.15, 0.5, most);
+      if (made.y > 3.5) vivid *= step(diffuseColor.g, max(diffuseColor.r, diffuseColor.b));
+      float shine = pow(made.x / 15.0, 2.0) * (ember ? vivid : smoothstep(0.25, 0.8, most));
       // Just over white, and deeper in color, so that a wall of lamps still shows what it is made of.
       shown = mix(shown, pow(color, vec3(1.6)) * 1.25, shine);
       float solidity = diffuseColor.a;
+      if (plain && !leaning) {
+        // Brighter pixels are the smoother ones.
+        float gloss = finish * (0.55 + 0.9 * height) * (1.0 - shine);
+        float glint = pow(max(dot(surfaceNormal, normalize(toEye + sunDirection)), 0.0), mix(6.0, 90.0, gloss)) * gloss * (0.4 + 1.4 * gloss);
+        glint *= unshaded * smoothstep(0.0, 0.12, towardSun) * smoothstep(0.0, 0.3, levels.y);
+        float grazing = 1.0 - clamp(dot(surfaceNormal, toEye), 0.0, 1.0);
+        float mirror = gloss * (0.02 + 0.6 * pow(grazing, 4.0)) * smoothstep(0.0, 0.4, levels.y);
+        shown = mix(shown, skyAt(reflect(-toEye, surfaceNormal)), mirror) + sunColor * mix(vec3(1.0), color + 0.15, 0.5) * glint;
+      }
       if (water || glass) {
-        vec3 toEye = normalize(cameraPosition - worldAt);
         vec3 mirrored = reflect(-toEye, surfaceNormal);
         float grazing = 1.0 - clamp(dot(surfaceNormal, toEye), 0.0, 1.0);
         float mirror = (water ? 0.015 : 0.05) + (water ? 0.6 : 0.55) * pow(grazing, 4.0);
