@@ -19,6 +19,8 @@ const USUAL_FOV = 45;
 const PLAN_FOV = 9;
 const lens = (fov: number) => Math.tan((USUAL_FOV * Math.PI) / 360) / Math.tan((fov * Math.PI) / 360);
 const ZOOM_SCALE: [number, number, number, number] = [0.55, 0.8, 1.15, 1.65];
+/** A camera on a zoom step counts as on it, not nearer, whatever the rounding. */
+const NEARLY = 0.98;
 
 export type CameraAction = "left" | "right" | "up" | "down" | "in" | "out" | "recenter";
 
@@ -294,8 +296,9 @@ export function mountCameraToolbar(
     const distance = camera.position.distanceTo(controls.target);
     controls.minDistance = Math.min(Math.max(1, subjectRadius * 0.25), distance);
     controls.maxDistance = Math.max(fitRadius() * 6, distance);
-    // Standing inside the new build, there would be nothing to see: step out of it, looking the same way.
-    if (camera.position.distanceTo(center) < extent / 2) {
+    // Nearer than the closest zoom step, the camera stands in or against a build much larger than the last one,
+    // and there would be walls to see instead of the build: step out of it, looking the same way.
+    if (camera.position.distanceTo(center) < ZOOM_SCALE[0] * fitRadius() * NEARLY) {
       const { phi, theta } = currentSpherical();
       tweenTo({ radius: ZOOM_SCALE[2] * fitRadius(), phi, theta }, fitTarget);
     }

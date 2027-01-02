@@ -51,6 +51,7 @@ import { arriving, takeOff, pointOut } from "../viewer/flight";
 import { SHOW_VIEW, type Gallery } from "../viewer/phoneLayout";
 import { shadeEdges } from "../viewer/edgeShade";
 import { mountPictureOutlines, outlineOf } from "./pictureOutline";
+import { mountDrawnOutlines } from "./drawnOutline";
 import { addRecent, readRecent, writeRecent } from "./recent";
 import { mountStartPage } from "./startPage";
 import { mountBackdropPicker, type BackdropPicker } from "./backdropPicker";
@@ -1097,6 +1098,7 @@ export function mountStampHud(
   let gridStamps: Stamp[] = [];
   let lastRevealedId = "";
   mountPictureOutlines();
+  mountDrawnOutlines();
   const thumbLoader = createThumbLoader();
   let vgrid: VirtualGrid | null = null;
 
