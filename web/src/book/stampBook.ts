@@ -55,9 +55,10 @@ import { addRecent, readRecent, writeRecent } from "./recent";
 import { mountStartPage } from "./startPage";
 import { mountBackdropPicker, type BackdropPicker } from "./backdropPicker";
 import { bindPull } from "../viewer/drawerMotion";
+import { nameRank, readSearch, writeSearch, type Known, type Term, type TypedSearch } from "./searchTerms";
 import { mountAboutTags } from "./aboutTags";
 import { mountPlaceMenu } from "./placeMenu";
-import { commonTags, searchText } from "./tags";
+import { commonTags, searchText, type TagCount } from "./tags";
 import { backdropAttrs, EVERYWHERE, mountBackdrops, placeBackdrop, placeBackdropAttrs, readBackdrops, repaintBackdrops, setBackdrop, stampBackdrop, tagPlace, writeBackdrops, type Backdrops } from "./backdrops";
 import { rowTagsHtml } from "./rowTags";
 import { cardName, cardTile, countHtml, indexShapes, onePerShape, shapeIndex } from "./shapes";
@@ -542,6 +543,8 @@ const USUAL_SIZE = 2;
 const LIST_ROW_EXTRA = 12;
 /** Blocks offered for a search before "Show all". */
 const FEW_IDEAS = 4;
+/** Tags are short, so more of them fit in as much room. */
+const FEW_TAGS = 10;
 /** Room under the selected stamp for the cards behind it and its glow. */
 const SELECTED_MARGIN = 12;
 
@@ -573,6 +576,8 @@ export type FilterOptions = {
   withBlocks?: Set<string> | null;
   /** Only stamps with every one of these tags. */
   withTags?: string[];
+  /** What else a stamp must answer to. */
+  also?: (stamp: Stamp) => boolean;
 };
 
 /**
@@ -590,6 +595,7 @@ export function filterStamps(stamps: Stamp[], tab: string, search: string, favor
     }
     if (options.withBlocks && !options.withBlocks.has(stamp.id)) return false;
     if (options.withTags?.some((tag) => !stamp.tags?.includes(tag))) return false;
+    if (options.also && !options.also(stamp)) return false;
     if (!q) return true;
     return searchText(stamp).includes(q);
   });
@@ -820,7 +826,73 @@ export function mountStampHud(
 
   /** Blocks or tags were chosen. */
   const filtered = () => state.blocks.length + state.tags.length > 0;
-  const narrowed = () => Boolean(state.search.trim()) || filtered();
+  /** Something narrows what is shown; `tag:` with nothing after it does not yet. */
+  const narrowed = () => filtered() || Boolean(typed().words) || typed().terms.some(({ text }) => text);
+
+  const plainBlock = (text: string) => text.toLowerCase().replace(/^minecraft:/, "").replaceAll("_", " ");
+  const known: Known = (kind, text) => {
+    if (kind === "tag") {
+      const low = text.toLowerCase();
+      return allTags.has(low) ? "whole" : [...allTags.keys()].some((tag) => tag.includes(low)) ? "part" : "none";
+    }
+    if (!blockIndex) return "part";
+    const plain = plainBlock(text);
+    return namedBlock(text) ? "whole" : suggestBlocks(blockIndex, plain, 1, undefined, [], undefined, 0).length ? "part" : "none";
+  };
+  const namedTag = (text: string) => allTags.get(text.toLowerCase());
+  const namedBlock = (text: string) => {
+    const plain = plainBlock(text);
+    return blockIndex && [...blockIndex.names].find(([id, name]) => name.toLowerCase() === plain || plainBlock(id) === plain)?.[0];
+  };
+
+  let read: { key: string; typed: TypedSearch } | null = null;
+  /** What is in the search box: words, and `tag:` and `has:` terms. */
+  function typed(): TypedSearch {
+    const key = `${blockIndex ? 1 : 0}${state.search}`;
+    if (read?.key !== key) read = { key, typed: readSearch(state.search, known) };
+    return read.typed;
+  }
+
+  /** Does a stamp answer to the terms still in the search box? One that is not a whole name yet takes any name it is in. */
+  function termsMatch(): ((stamp: Stamp) => boolean) | undefined {
+    const tests = typed().terms.filter(({ text }) => text).flatMap(({ kind, text }): ((stamp: Stamp) => boolean)[] => {
+      if (kind === "tag") {
+        const low = text.toLowerCase();
+        const whole = namedTag(text);
+        const tags = new Set(whole ? [whole] : [...tagsInUse].filter((tag) => tag.toLowerCase().includes(low)));
+        return [(stamp) => !!stamp.tags?.some((tag) => tags.has(tag))];
+      }
+      if (!blockIndex) return [];
+      const whole = namedBlock(text);
+      const index = blockIndex;
+      const ids = new Set((whole ? [whole] : suggestBlocks(index, text, Infinity, undefined, [], undefined, 1).map(({ id }) => id)).flatMap((id) => [...(index.stampsWith.get(id) ?? [])]));
+      return [(stamp) => ids.has(stamp.id)];
+    });
+    return tests.length ? (stamp) => tests.every((test) => test(stamp)) : undefined;
+  }
+
+  function setSearch(text: string): void {
+    state.search = text;
+    searchBox().value = text;
+  }
+
+  /** Put what is typed in the search. A whole name that is done with becomes a label, and leaves the box. */
+  function typeSearch(text: string): void {
+    state.search = text;
+    atIdea = 0;
+    const { words, terms, open } = typed();
+    const left = terms.filter((term) => {
+      if (term === open) return true;
+      const tag = term.kind === "tag" && namedTag(term.text);
+      const block = term.kind === "has" && namedBlock(term.text);
+      if (tag && !state.tags.includes(tag)) state.tags = [...state.tags, tag];
+      if (block && !state.blocks.includes(block)) state.blocks = [...state.blocks, block];
+      return !tag && !block;
+    });
+    if (left.length < terms.length) state.search = writeSearch(words, left);
+    if (searchBox().value !== state.search) searchBox().value = state.search;
+    render();
+  }
   function dropFilters(): void {
     state.blocks = [];
     state.tags = [];
@@ -828,7 +900,7 @@ export function mountStampHud(
 
   function visibleStamps(): Stamp[] {
     if (showingCategories()) return [];
-    const stamps = sortStamps(filterStamps(catalog.stamps, state.tab, state.search, state.favorites, filterOptions()), state.sort);
+    const stamps = sortStamps(filterStamps(catalog.stamps, state.tab, typed().words, state.favorites, { ...filterOptions(), also: termsMatch() }), state.sort);
     return grouped() ? onePerShape(stamps, state.selectedId, shapes.covers) : stamps;
   }
 
@@ -883,7 +955,7 @@ export function mountStampHud(
   const allTags = new Map(catalog.stamps.flatMap((stamp) => (stamp.tags ?? []).map((tag) => [tag.toLowerCase(), tag] as const)));
   /** What the background colour is for: the tag being looked for, else the place open, else every stamp. */
   function backdropPlace(): string {
-    const tag = state.tags.at(-1)?.toLowerCase() ?? state.search.trim().toLowerCase();
+    const tag = state.tags.at(-1)?.toLowerCase() ?? typed().words.toLowerCase();
     return allTags.has(tag) ? tagPlace(tag) : state.tab || EVERYWHERE;
   }
   const backdropName = (place: string) =>
@@ -956,13 +1028,13 @@ export function mountStampHud(
     searchBox().placeholder = state.tab ? `Search ${placeLabel(state.tab)}` : "Search stamps or blocks";
     renderPlaceTools();
     const nav = root.querySelector("#hud-categories") as HTMLElement;
-    const q = state.search.trim().toLowerCase();
+    const q = typed().words.toLowerCase();
     (root.querySelector("#hud-library-grid") as HTMLElement).hidden = showingCategories();
     const sorting = !showingCategories();
     root.querySelector(".hud-library-tools")!.classList.toggle("has-sort", sorting);
     (root.querySelector("#hud-sort") as HTMLElement).inert = !sorting;
     // With a block or tag chosen the builds that have it come first; the categories would only push them out of sight.
-    if (state.tab || filtered()) {
+    if (state.tab || filtered() || typed().terms.some(({ text }) => text)) {
       nav.hidden = true;
       return;
     }
@@ -1012,7 +1084,11 @@ export function mountStampHud(
 
   /** Why a search shows no stamps, and what would: "" without a search. */
   function whyEmpty(): string {
-    const q = state.search.trim();
+    const { words: q, terms, open } = typed();
+    if (open?.text && ideasShown.length) return `Nothing here ${open.kind === "tag" ? "is tagged" : "uses"} “${open.text}”. Choose one above${open.kind === "tag" && state.tab ? " to look in all stamps" : ""}.`;
+    const unknown = terms.find(({ kind, text }) => text && known(kind, text) === "none");
+    if (unknown) return `No ${unknown.kind === "tag" ? "tag" : "block"} is called “${unknown.text}”`;
+    if (terms.some(({ text }) => text) || (filtered() && !q)) return "No stamps here have all of that. Take something off to see more.";
     if (!q) return "";
     return blockIdeas(q).length ? `No stamp has “${q}” in its name. Choose a block above to see what uses it.` : `No stamps match “${q}”`;
   }
@@ -1851,9 +1927,9 @@ export function mountStampHud(
   }
 
   /** Stamps in the place and with the blocks and tags chosen, ignoring the typed search; undefined is every stamp. */
-  function scopeIds(): Set<string> | undefined {
-    if (!state.tab && !filtered()) return undefined;
-    return new Set(filterStamps(catalog.stamps, state.tab, "", state.favorites, filterOptions()).map((stamp) => stamp.id));
+  function scopeIds(words = ""): Set<string> | undefined {
+    if (!state.tab && !filtered() && !words) return undefined;
+    return new Set(filterStamps(catalog.stamps, state.tab, words, state.favorites, filterOptions()).map((stamp) => stamp.id));
   }
 
   const blockName = (id: string) => blockIndex?.names.get(id) ?? id.replace(/^minecraft:/, "").replaceAll("_", " ");
@@ -1862,15 +1938,59 @@ export function mountStampHud(
   let ideas: { key: string; found: BlockSuggestion[] } = { key: "", found: [] };
   /** The search whose blocks are all shown, not only the first few. */
   let allIdeasFor = "";
-  function blockIdeas(q: string): BlockSuggestion[] {
-    if (q.length < 2) return [];
+  function blockIdeas(q: string, words = "", least = 2): BlockSuggestion[] {
+    if (q.length < least) return [];
     needBlocks();
     if (!blockIndex) return [];
-    const key = JSON.stringify([q, state.tab, state.blocks, state.tags, state.tab === "favorites" ? state.favorites : collectionOf(state.tab)?.ids]);
+    const key = JSON.stringify([q, words, state.tab, state.blocks, state.tags, state.tab === "favorites" ? state.favorites : collectionOf(state.tab)?.ids]);
     // As many as there will be cards: a build's palettes share one, except where each is shown on its own.
     const buildOf = grouped() ? (id: string) => byId.get(id)?.shape ?? id : undefined;
-    if (ideas.key !== key) ideas = { key, found: suggestBlocks(blockIndex, q, Infinity, scopeIds(), state.blocks, buildOf) };
+    if (ideas.key !== key) ideas = { key, found: suggestBlocks(blockIndex, q, Infinity, scopeIds(words), state.blocks, buildOf, least) };
     return ideas.found;
+  }
+
+  /** The tags answering to `tag:`, the closest name first; without a name the ones on most builds here. */
+  function tagIdeas(q: string, words: string): TagCount[] {
+    const here = state.tab || filtered() || words ? inScope(words) : catalog.stamps;
+    return commonTags(here, catalog.stamps, q, Infinity, grouped() ? undefined : (stamp) => stamp.id, state.tags)
+      .filter(({ tag }) => !state.tags.includes(tag))
+      .sort((a, b) => (q ? nameRank(a.tag, q) - nameRank(b.tag, q) : 0));
+  }
+
+  /** The suggestions for the term being typed, as they were last drawn, and which of them Enter takes. */
+  let ideasShown: Term[] = [];
+  let atIdea = 0;
+
+  /** Choose a tag or block for the term being typed; the other words stay in the box. */
+  function takeIdea({ kind, text }: Term): void {
+    const { words, terms, open } = typed();
+    setSearch(writeSearch(words, terms.filter((term) => term !== open)));
+    if (kind === "tag") state.tags = [...state.tags, text];
+    else state.blocks = [...state.blocks, text];
+    // Next to alone here: look everywhere, as a click on a tag does.
+    if (kind === "tag" && shapes.count(inScope(words)) < 2) {
+      dropFilters();
+      setSearch("");
+      Object.assign(state, { tab: "", tags: [text] });
+    }
+    atIdea = 0;
+    render();
+    scroller().scrollTop = 0;
+  }
+
+  /** A key pressed in a search box: the arrows go through the suggestions for a term and Enter takes one. */
+  function onSearchKey(key: string): boolean {
+    if (!typed().open || !ideasShown.length) return false;
+    if (key === "Enter") {
+      takeIdea(ideasShown[Math.min(atIdea, ideasShown.length - 1)]);
+      return true;
+    }
+    if (key !== "ArrowDown" && key !== "ArrowUp") return false;
+    atIdea = (atIdea + (key === "ArrowDown" ? 1 : ideasShown.length - 1)) % ideasShown.length;
+    renderBlockFilter();
+    book?.refresh();
+    for (const idea of document.querySelectorAll(".block-idea.now")) idea.scrollIntoView({ block: "nearest" });
+    return true;
   }
 
   /** The chips of the tags and blocks chosen, then the first blocks matching the search to add; "" when there are neither. */
@@ -1883,19 +2003,30 @@ export function mountStampHud(
       (tag) => `<button type="button" class="block-chip tag-chip on" data-untag="${esc(tag)}" title="Stop showing only stamps tagged ${esc(tag)}"><span>${esc(tag)}</span><span class="x" aria-hidden="true">×</span></button>`,
     );
     const group = (name: string, some: string[]) => (some.length ? `<span class="block-chips-label">${name}</span>${some.join("")}` : "");
-    const q = state.search.trim();
-    const found = blockIdeas(q);
-    if (allIdeasFor !== q) allIdeasFor = "";
-    const all = Boolean(q) && allIdeasFor === q;
+    const { words, open } = typed();
+    const whole = state.search.trim();
+    const tags = open?.kind === "tag" ? tagIdeas(open.text, words) : [];
+    const found = !open ? blockIdeas(words) : open.kind === "has" ? blockIdeas(open.text, words, 0) : [];
+    if (allIdeasFor !== whole) allIdeasFor = "";
+    const all = Boolean(whole) && allIdeasFor === whole;
     const noun = grouped() ? "build" : "stamp";
-    const add = found.slice(0, all ? undefined : few).map(({ id, name, count }) => {
-      const users = `${count.toLocaleString("en-US")} ${noun}${count === 1 ? "" : "s"}`;
-      return `<button type="button" class="block-idea" data-block="${esc(id)}" title="${esc(`${name}: show only the ${users} that ${count === 1 ? "uses" : "use"} it${chips.length ? " too" : ""}`)}">${listIconHtml(id)}<span><b>${esc(name)}</b><small>${users}</small></span></button>`;
+    const shown = found.slice(0, all ? undefined : few);
+    const shownTags = tags.slice(0, all ? undefined : FEW_TAGS);
+    ideasShown = open ? [...shownTags.map(({ tag }): Term => ({ kind: "tag", text: tag })), ...shown.map(({ id }): Term => ({ kind: "has", text: id }))] : [];
+    const now = Math.min(atIdea, ideasShown.length - 1);
+    const users = (count: number) => `${count.toLocaleString("en-US")} ${noun}${count === 1 ? "" : "s"}`;
+    const addTags = shownTags.map(
+      ({ tag, count }, at) => `<button type="button" class="block-idea tag-idea${at === now ? " now" : ""}" data-take-tag="${esc(tag)}" title="Show only the ${esc(users(count))} tagged ${esc(tag)}"><b>${esc(tag)}</b><small>${count.toLocaleString("en-US")}</small></button>`,
+    );
+    const add = shown.map(({ id, name, count }, at) => {
+      return `<button type="button" class="block-idea${open && at === now ? " now" : ""}" data-block="${esc(id)}" title="${esc(`${name}: show only the ${users(count)} that ${count === 1 ? "uses" : "use"} it${chips.length ? " too" : ""}`)}">${listIconHtml(id)}<span><b>${esc(name)}</b><small>${users(count)}</small></span></button>`;
     });
-    const more = found.length > few ? `<button type="button" class="link" data-all-ideas aria-expanded="${all}">${all ? "Show fewer" : `Show all ${found.length}`}</button>` : "";
+    const many = Math.max(found.length, tags.length);
+    const more = many > (tags.length ? FEW_TAGS : few) ? `<button type="button" class="link" data-all-ideas aria-expanded="${all}">${all ? "Show fewer" : `Show all ${many}`}</button>` : "";
     return [
       filtered() ? `<div class="block-chips">${group("Tagged", tagChips)}${group("Uses", chips)}</div>` : "",
       add.length ? `<div class="block-ideas-head"><span class="block-chips-label">${chips.length ? "Also uses" : "Uses the block"}</span>${more}</div><div class="block-ideas${all ? " all" : ""}">${add.join("")}</div>` : "",
+      addTags.length ? `<div class="block-ideas-head"><span class="block-chips-label">${tagChips.length ? "Also tagged" : "Tagged"}</span>${more}</div><div class="block-ideas tag-ideas${all ? " all" : ""}">${addTags.join("")}</div>` : "",
     ].join("");
   }
 
@@ -1918,15 +2049,20 @@ export function mountStampHud(
       renderBlockFilter();
       return true;
     }
+    const tag = target.closest<HTMLElement>("[data-take-tag]")?.dataset.takeTag;
     const add = target.closest<HTMLElement>("[data-block]");
+    if (tag || (add && typed().open)) {
+      takeIdea(tag ? { kind: "tag", text: tag } : { kind: "has", text: add!.dataset.block! });
+      return true;
+    }
     const drop = target.closest<HTMLElement>("[data-unblock]");
     const untag = target.closest<HTMLElement>("[data-untag]");
     if (!add && !drop && !untag) return false;
     if (untag) state.tags = state.tags.filter((tag) => tag !== untag.dataset.untag);
     else if (add) {
       state.blocks = [...state.blocks, add.dataset.block!];
-      state.search = "";
-      searchBox().value = "";
+      // The words were the block's name.
+      setSearch(writeSearch("", typed().terms));
     } else {
       state.blocks = state.blocks.filter((id) => id !== drop!.dataset.unblock);
     }
@@ -2051,7 +2187,7 @@ export function mountStampHud(
           <h2 id="hud-library-title">Stamps</h2>
           <span class="hud-nav-count" id="hud-library-count"></span>
         </div>
-        <input id="hud-search" type="search" placeholder="Search stamps or blocks" autocomplete="off">
+        <input id="hud-search" type="search" placeholder="Search stamps or blocks" title="Type tag: for a tag or has: for a block" autocomplete="off">
         <div class="hud-block-filter" id="hud-block-filter" hidden></div>
         <div class="hud-library-tools">
           <span class="hud-layout" role="group" aria-label="Show as">
@@ -2355,8 +2491,8 @@ export function mountStampHud(
     show: (on) => changeBackdrops({ ...backdrops, on }),
   });
   root.querySelector("#hud-backdrop")!.addEventListener("click", () => backdropPicker!.press());
-  /** The stamps of this place with the blocks and tags chosen, whatever is typed. */
-  const inScope = () => filterStamps(catalog.stamps, state.tab, "", state.favorites, filterOptions());
+  /** The stamps of this place with the blocks and tags chosen, whatever else is typed. */
+  const inScope = (words = "") => filterStamps(catalog.stamps, state.tab, words, state.favorites, filterOptions());
   /** Show only the stamps with a tag, among those shown already, or stop that. */
   function toggleTag(tag: string): void {
     if (state.tags.includes(tag)) state.tags = state.tags.filter((other) => other !== tag);
@@ -2414,11 +2550,8 @@ export function mountStampHud(
     tab: () => state.tab,
     goTo,
     search: () => state.search,
-    setSearch: (text) => {
-      state.search = text;
-      searchBox().value = text;
-      render();
-    },
+    setSearch: typeSearch,
+    onSearchKey,
     // Wider than the panel, so more fit in as much height; on a phone it is not.
     whyEmpty,
     filtersHtml: () => blockFilterHtml(document.documentElement.hasAttribute("data-phone") ? FEW_IDEAS : 6),
@@ -2438,7 +2571,7 @@ export function mountStampHud(
     effort: effortText,
     filtering: (id) => state.blocks.includes(id),
     tagged: (tag) => state.tags.includes(tag),
-    narrowed,
+    narrowed: () => filtered() || Boolean(state.search.trim()),
     toggleTag,
     rename,
     describeAs: (id, text) => describe(id, "description", text),
@@ -2798,8 +2931,10 @@ export function mountStampHud(
   });
   search.value = state.search || "";
   search.addEventListener("input", (event) => {
-    state.search = (event.target as HTMLInputElement).value;
-    render();
+    typeSearch((event.target as HTMLInputElement).value);
+  });
+  search.addEventListener("keydown", (event) => {
+    if (!event.isComposing && onSearchKey(event.key)) event.preventDefault();
   });
 
   document.addEventListener("keydown", (event) => {

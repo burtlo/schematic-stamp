@@ -1518,7 +1518,7 @@ function mountShortcutsAndExtras(): void {
     { group: "Inside", keys: [], match: ["PageDown"], label: "", run: () => floorPicker.step(-1) },
     { group: "Inside", keys: ["Y"], match: ["y"], label: "Floor plan, seen from straight above", run: () => floorPicker.togglePlan() },
     { group: "Stamps", keys: ["← → ↑ ↓"], match: [], label: "Move through the stamps shown", run: () => {} },
-    { group: "Stamps", keys: ["/"], match: ["/"], label: "Search (everything, or the open category)", run: () => hud?.focusSearch() },
+    { group: "Stamps", keys: ["/"], match: ["/"], label: "Search (everything, or the open category); tag: finds a tag, has: a block", run: () => hud?.focusSearch() },
     { group: "Stamps", keys: ["[", "Alt ←"], match: ["["], label: "Back to the stamp you had open before", run: () => hud?.step(-1) },
     { group: "Stamps", keys: ["]", "Alt →"], match: ["]"], label: "Forward again", run: () => hud?.step(1) },
     { group: "Stamps", keys: ["H"], match: ["h"], label: "Start page: what you had open, favorites, and something new", run: () => hud?.start() },
