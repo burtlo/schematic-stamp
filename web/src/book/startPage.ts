@@ -24,6 +24,8 @@ export type StartPageOptions = {
   /** `picture` is the one that was clicked, or that stands for the build. */
   open: (stamp: Stamp, picture?: HTMLImageElement | null) => void;
   openFavorites: () => void;
+  /** Save the whole library as a file, or open one. */
+  libraryFile: () => void;
 };
 
 export type StartPage = {
@@ -97,7 +99,8 @@ export function mountStartPage(options: StartPageOptions): StartPage {
     const count = `${all.length.toLocaleString("en")} stamps${builtCount < all.length ? ` of ${builtCount.toLocaleString("en")} different builds` : ""}`;
     return `
       <header class="start-head"><div><h1>Stamp Book</h1><p>${count}</p></div>
-        <button type="button" class="start-surprise" data-surprise title="Open any build">${icon("sparkles", 18)}<span>Surprise me</span></button></header>
+        <div class="start-acts"><button type="button" class="start-library" data-library-file title="Save your whole library as one file, or open one" aria-label="Library file">${icon("archive", 18)}<span>Library file</span></button>
+        <button type="button" class="start-surprise" data-surprise title="Open any build">${icon("sparkles", 18)}<span>Surprise me</span></button></div></header>
       ${hero ? `<section class="start-hero" aria-label="${recent.length ? "Last opened" : "Today's build"}">${card(hero, " start-big")}<div class="start-beside"><h2>${recent.length ? "Pick up where you left off" : "Today's build"}</h2><p class="start-hero-name">${esc(hero.name)}</p><p>${esc([saidOf(hero), hero.size].filter(Boolean).join(" · "))}</p><button type="button" class="start-open" data-open="${esc(hero.id)}">Open</button></div></section>` : ""}
       ${row("Opened lately", recent.slice(1))}
       ${row("Favorites", favorites, favorites.length ? `<button type="button" class="link" data-favorites>See all ${favorites.length}</button>` : "")}
@@ -117,6 +120,7 @@ export function mountStartPage(options: StartPageOptions): StartPage {
     if (stamp) options.open(stamp, button.closest(".start-card, .start-hero")!.querySelector("img"));
     else if (button.matches("[data-surprise]")) surprise();
     else if (button.matches("[data-favorites]")) options.openFavorites();
+    else if (button.matches("[data-library-file]")) options.libraryFile();
   });
 
   // A picture drawn anew can have another name than the list has: show the build's small one, or its first.

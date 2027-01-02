@@ -58,6 +58,7 @@ import { bindPull } from "../viewer/drawerMotion";
 import { nameRank, readSearch, writeSearch, type Known, type Term, type TypedSearch } from "./searchTerms";
 import { mountAboutTags } from "./aboutTags";
 import { mountTagEditor, type TagEditor } from "./tagEditor";
+import { mountLibraryFile, type LibraryFile } from "./libraryFile";
 import { mountPlaceMenu, placeNameHtml, type MenuTag } from "./placeMenu";
 import { commonTags, searchText, type TagCount } from "./tags";
 import { backdropAttrs, EVERYWHERE, mountBackdrops, placeBackdrop, placeBackdropAttrs, readBackdrops, repaintBackdrops, setBackdrop, stampBackdrop, tagPlace, writeBackdrops, type Backdrops } from "./backdrops";
@@ -996,6 +997,7 @@ export function mountStampHud(
     repaintBackdrops();
     backdropPicker?.refresh();
   }
+  let libraryFile: LibraryFile;
   const startPage = mountStartPage({
     all: catalog.stamps,
     builds: () => shapes.count(catalog.stamps),
@@ -1010,6 +1012,7 @@ export function mountStampHud(
       pickStamp(stamp);
     },
     openFavorites: () => openGroup("favorites"),
+    libraryFile: () => libraryFile.press(),
   });
 
   /** Only what is in Favorites or a collection, from wherever it was chosen. */
@@ -2454,6 +2457,12 @@ export function mountStampHud(
     const stamp = selectedStamp();
     if (stamp) keepIn?.press(stamp.id);
   });
+  const libraryButton = document.createElement("button");
+  libraryFile = mountLibraryFile({
+    button: () => document.querySelector<HTMLButtonElement>(".book-view [data-library-file]") ?? document.querySelector<HTMLButtonElement>("#start-page [data-library-file]") ?? libraryButton,
+    stamps: catalog.stamps.length,
+    bought: catalog.stamps.some(({ src }) => licenceOf(src, catalog.sources).kind === "bought"),
+  });
   tagEditor = mountTagEditor({
     button: () => document.querySelector<HTMLButtonElement>(".book-view [data-edit-tags]") ?? root.querySelector("#hud-about-tags [data-edit-tags]")!,
     openStamp: () => state.selectedId,
@@ -2631,7 +2640,9 @@ export function mountStampHud(
     closeKeep: () => {
       keepIn?.close();
       tagEditor?.close();
+      libraryFile.close();
     },
+    libraryFile: () => libraryFile.press(),
     editTags: (id) => tagEditor?.press(id),
     backdrop: {
       press: () => backdropPicker!.press(),

@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "npm run dev --prefix web",
     "build": "npm run build --prefix web",
+    "library": "node scripts/python.mjs tools/library_file.py",
     "test": "node scripts/python.mjs -m unittest discover -s tools -p test_*.py && npm test --prefix web",
     "generate-guides": "node scripts/python.mjs tools/stamp.py build --only catalog",
     "export-web-assets": "node scripts/python.mjs tools/stamp.py build --only web-assets",

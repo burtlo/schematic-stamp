@@ -2702,6 +2702,39 @@ button.page-over:hover { background: rgba(12, 20, 38, 0.85); }
 }
 :is(.start-surprise, .start-open):hover { background: rgba(var(--accent-rgb), 0.28); }
 :is(.start-surprise, .start-open):active { transform: scale(0.97); }
+.start-acts { display: flex; align-items: center; gap: 0.6rem; }
+.start-library { display: inline-flex; align-items: center; gap: 0.45rem; flex: none; padding: 0.55rem 0.9rem; border: 1px solid rgba(var(--fg-rgb), 0.22); border-radius: 9px; background: none; color: var(--text); font: inherit; cursor: pointer; }
+.start-library:hover, .book-library:hover { border-color: rgba(var(--fg-rgb), 0.45); }
+.book-library { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 2rem; height: 2rem; padding: 0; border: 1px solid rgba(var(--fg-rgb), 0.15); border-radius: 7px; background: none; color: var(--text); cursor: pointer; }
+/* Save or open a whole library, see libraryFile.ts. */
+.library-file { z-index: 300; border-color: var(--gold); font-size: 0.9rem; line-height: 1.45; }
+.library-file:not([hidden]) { display: flex; flex-direction: column; }
+.library-file .pop-head { flex: none; cursor: pointer; }
+.library-file .pop-head svg { right: calc((var(--button) - 16px) / 2 - 1px); }
+.library-body { min-height: 0; overflow-y: auto; }
+.library-body section { padding: 0.8rem 0.9rem 0.95rem; }
+.library-body section + section { border-top: 1px solid var(--line); }
+.library-body h4 { margin: 0 0 0.25rem; font-size: 0.98rem; }
+.library-body p { margin: 0 0 0.7rem; }
+.library-body :is(.library-note, small) { color: var(--muted); font-size: 0.8rem; }
+.library-body p.library-note { margin: 0.7rem 0 0; }
+.library-body p.library-wrong { margin: 0.8rem 0.9rem 0; color: #f4b3ac; }
+.library-body section p.library-wrong { margin: 0 0 0.7rem; }
+:root[data-theme="bright"] .library-body p.library-wrong { color: #a3260c; }
+.library-body code { overflow-wrap: anywhere; }
+.library-choice { display: flex; align-items: flex-start; gap: 0.55rem; margin-bottom: 0.8rem; cursor: pointer; }
+.library-choice input { flex: none; width: 1.05rem; height: 1.05rem; margin: 0.15rem 0 0; accent-color: var(--gold); }
+.library-choice small { display: block; }
+.library-body :is(button, a) { display: inline-flex; align-items: center; gap: 0.4rem; min-height: 2.1rem; box-sizing: border-box; padding: 0.3rem 0.85rem; border: 1px solid rgba(var(--fg-rgb), 0.25); border-radius: 8px; background: none; color: var(--text); font: inherit; text-decoration: none; cursor: pointer; }
+.library-body :is(button, a):hover { border-color: var(--gold); }
+.library-body .library-go { border-color: var(--gold); background: rgba(var(--accent-rgb), 0.16); color: var(--gold); font-weight: 600; }
+.library-body .library-way { display: block; width: 100%; margin-bottom: 0.6rem; padding: 0.6rem 0.75rem; text-align: left; }
+.library-way b, .library-way span { display: block; }
+.library-way span { color: var(--muted); font-size: 0.85rem; }
+.library-drop.over { background: rgba(var(--accent-rgb), 0.12); }
+.library-going progress { display: block; width: 100%; height: 0.5rem; margin-bottom: 0.8rem; accent-color: var(--gold); }
+.library-going p { margin-bottom: 0.45rem; }
+.library-file :is(button, a, input):focus-visible { outline: 2px solid var(--gold); outline-offset: -2px; }
 .start-hero { display: flex; align-items: center; gap: 1.5rem; margin-bottom: 1.5rem; padding: 1rem; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); }
 .start-beside { min-width: 0; }
 .start-beside h2 { margin: 0; font-size: 0.85rem; font-weight: 600; color: var(--muted); }
@@ -2709,7 +2742,8 @@ button.page-over:hover { background: rgba(12, 20, 38, 0.85); }
 .start-beside .start-hero-name { margin: 0.3rem 0 0; color: var(--text); font-size: 1.5rem; font-weight: 700; line-height: 1.2; overflow-wrap: anywhere; }
 .start-row { margin-bottom: 1.4rem; }
 .start-row h2 { display: flex; align-items: baseline; justify-content: space-between; margin: 0 0 0.55rem; font-size: 1rem; }
-.start-row h2 .link { font-size: 0.85rem; }
+.start-row h2 .link { padding: 0; border: 0; background: none; color: var(--gold); font: inherit; font-size: 0.85rem; cursor: pointer; }
+.start-row h2 .link:hover { text-decoration: underline; }
 :root[data-phone] .start-row h2 .link { margin-block: -0.4rem; padding-block: 0.4rem; }
 /* One line of cards: those that do not fit fall on a second line, which has no height. */
 .start-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); grid-template-rows: auto; grid-auto-rows: 0; column-gap: 0.8rem; overflow: hidden; margin: -4px; padding: 4px; }
@@ -2805,6 +2839,8 @@ button.page-over:hover { background: rgba(12, 20, 38, 0.85); }
 :root[data-phone]:not([data-pane="view"]) #steps-bar { display: none; }
 :root[data-phone] #start-page { inset: 0 0 var(--tabs); padding: calc(1rem + env(safe-area-inset-top, 0px)) 1rem 1rem; }
 :root[data-phone] .start-head { padding-right: 3rem; }
+/* A phone only looks at the library of another computer. */
+:root[data-phone] :is(.start-library, .book-library) { display: none; }
 :root[data-phone] .start-hero { gap: 1rem; padding: 0.75rem; }
 :root[data-phone] .start-beside .start-hero-name { font-size: 1.15rem; }
 :root[data-phone] .start-big { width: 38%; max-width: 14rem; }
