@@ -516,7 +516,7 @@ export function mountStampHud(
   }
 
   function selectedStamp(): Stamp | null {
-    return catalog.stamps.find((stamp) => stamp.id === state.selectedId) || null;
+    return byId.get(state.selectedId) ?? null;
   }
 
   function pickStamp(stamp: Stamp): void {
@@ -1210,11 +1210,21 @@ export function mountStampHud(
     const atlas = itemAtlas;
     const sheet = itemSheet;
     if (!atlas || !sheet) return;
+    const size = window.devicePixelRatio || 1;
     within.querySelectorAll<HTMLCanvasElement>("canvas[data-item-icon]").forEach((canvas) => {
       const itemId = canvas.dataset.itemIcon;
-      if (itemId) paintItemIcon(canvas, sheet, atlas, itemId);
+      if (!itemId) return;
+      // The list of a tab that is not open is painted when its tab is opened.
+      if (canvas.closest<HTMLElement>(LATER_PANES)?.hidden) return;
+      // A list that did not change keeps its pictures: only what is new, or shows another item, is painted.
+      const has = paintedIcons.get(canvas);
+      if (has && has.sheet === sheet && has.itemId === itemId && has.size === size) return;
+      if (paintItemIcon(canvas, sheet, atlas, itemId)) paintedIcons.set(canvas, { sheet, itemId, size });
     });
   }
+  /** The tabs' own lists, which `applyListView` shows and hides, and paints as it shows them. */
+  const LATER_PANES = "#hud-visibility, #hud-list, #hud-settings-list, #hud-design, #hud-rooms, #hud-furnish";
+  const paintedIcons = new WeakMap<HTMLCanvasElement, { sheet: HTMLImageElement; itemId: string; size: number }>();
 
   const currentListView = (): ListView => listView;
 
@@ -1241,6 +1251,7 @@ export function mountStampHud(
       element.hidden = view !== own;
       if (comes) fadeIn(element);
     }
+    paintMaterialIcons();
     comeAndGo("#hud-info", view === "settings" && Boolean(selectedStamp()));
     paintNameLine();
     placeDesign();
