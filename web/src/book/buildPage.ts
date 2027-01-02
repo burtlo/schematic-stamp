@@ -12,6 +12,7 @@ import { paletteName } from "./shapes";
 import { similarBuilds, tellingTags } from "./similar";
 import type { ListRow, Stamp } from "./stampBook";
 import { mountDescription } from "./stampNotes";
+import { editTagsHtml } from "./tagEditor";
 
 export type PageSource = {
   /** Every stamp there is, to find similar ones. */
@@ -41,6 +42,8 @@ export type PageSource = {
   tagged: (tag: string) => boolean;
   /** Show only the stamps with a tag, or the others again. */
   toggleTag: (tag: string) => void;
+  /** Open or close the list of its tags, to add and remove some. */
+  editTags: (id: string) => void;
   rename: (id: string, name: string) => Promise<void>;
   describeAs: (id: string, text: string) => Promise<void>;
   /** What the game can do with the stamp. */
@@ -129,7 +132,7 @@ export function mountBuildPage(source: PageSource, actions: PageActions): BuildP
     <div class="page-description"></div>
     <button type="button" class="page-describe" hidden>Add a description</button>
     <p class="book-in" hidden></p>
-    <div class="page-tags" role="group" aria-label="Tags" hidden></div>
+    <div class="page-tags" role="group" aria-label="Tags">${editTagsHtml(false)}</div>
     <dl class="stamp-facts" hidden></dl>
     <section data-part="setup" hidden><h3>Before it works <small></small>${more("setup")}</h3><ol class="page-steps" hidden></ol></section>
     <section data-part="palettes" hidden><h3>Palettes <small></small>${more("palettes")}</h3><div class="page-row" role="group" aria-label="Palettes"></div></section>
@@ -209,10 +212,9 @@ export function mountBuildPage(source: PageSource, actions: PageActions): BuildP
     const tags = tellingTags(stamp!);
     const all = opened.has("tags");
     const box = $(".page-tags");
-    box.hidden = !tags.length;
     box.innerHTML = (all ? tags : tags.slice(0, TAGS))
       .map((tag) => `<button type="button" class="page-tag" data-tag="${esc(tag)}" aria-pressed="${source.tagged(tag)}" title="Show stamps tagged ${esc(tag)}">${esc(tag)}</button>`)
-      .join("") + (tags.length > TAGS ? more("tags") : "");
+      .join("") + (tags.length > TAGS ? more("tags") : "") + editTagsHtml(tags.length > 0);
     paintMore("tags", tags.length > TAGS);
     const facts = $(".stamp-facts");
     facts.innerHTML = source.facts(stamp!);
@@ -405,6 +407,7 @@ export function mountBuildPage(source: PageSource, actions: PageActions): BuildP
       const back = trail.pop();
       return back && actions.onVisit(back);
     }
+    if (at("edit-tags")) return source.editTags(chosen.id);
     if (at("tag")) return source.toggleTag(at("tag")!.dataset.tag!);
     if (at("block") || at("unblock")) return actions.onBlock(target);
     const palette = at("palette")?.dataset.palette;

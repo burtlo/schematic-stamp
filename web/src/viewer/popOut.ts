@@ -18,6 +18,8 @@ export type PopOutOptions = {
   place: (button: DOMRect) => void;
   /** False while the panel has to stay, like halfway through saving. */
   mayClose: () => boolean;
+  /** Runs as it starts to close. */
+  closed?: () => void;
   /** How round its corners are once open; a panel that keeps the name of its button on show has the button's. */
   round?: string;
 };
@@ -26,7 +28,7 @@ export type PopOutOptions = {
  * A panel that grows out of its button and shrinks back into it. It is clipped to the button's box, so what the button
  * shows can stay put while the panel opens around it. A press outside or Escape closes it.
  */
-export function popOut({ button: given, pop, place, mayClose, round = "12px" }: PopOutOptions): PopOut {
+export function popOut({ button: given, pop, place, mayClose, closed, round = "12px" }: PopOutOptions): PopOut {
   let closing: ReturnType<typeof setTimeout> | undefined;
   let shown = false;
   const current = () => (typeof given === "function" ? given() : given);
@@ -79,6 +81,7 @@ export function popOut({ button: given, pop, place, mayClose, round = "12px" }: 
     button.classList.remove("under-pop");
     closing = setTimeout(() => (pop.hidden = true), reducedMotion() ? 0 : CLOSE_MS);
     if (refocus && focused) button.focus({ preventScroll: true });
+    closed?.();
   }
 
   document.addEventListener("pointerdown", (event) => {

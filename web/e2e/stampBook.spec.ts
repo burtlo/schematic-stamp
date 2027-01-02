@@ -1973,6 +1973,77 @@ test("block search: suggestions under the search box filter by block; chips come
   expect(errors).toEqual([]);
 });
 
+test("tags: the plus adds and removes them for every palette, in the viewer and the gallery", async ({ page }) => {
+  const errors = watchErrors(page);
+  type Change = { stamps: { category: string; id: string }[]; add: string[]; remove: string[] };
+  const twin = redstone.find((stamp) => stamp.id !== andGate.id)!;
+  const lone = redstone.find((stamp) => stamp.id !== andGate.id && stamp.id !== twin.id)!;
+  const having: Record<string, string[]> = { [andGate.id]: ["zorb"], [twin.id]: ["zorb", "overgrown"], [lone.id]: ["castle"] };
+  const stamps = (catalog.stamps as Stamp[]).map((stamp) => (having[stamp.id] ? { ...stamp, tags: having[stamp.id], shape: stamp.id === twin.id ? andGate.id : undefined } : stamp));
+  stamps.find(({ id }) => id === andGate.id)!.shape = andGate.id;
+  await page.route("**/catalog.json*", (route) => route.fulfill({ json: { ...catalog, stamps } }));
+  const asked: Change[] = [];
+  let wrong = "";
+  await page.route("**/import/tags", (route) => {
+    const change = route.request().postDataJSON() as Change;
+    asked.push(change);
+    if (wrong) return route.fulfill({ status: 400, json: { error: wrong } });
+    for (const { id } of change.stamps) having[id] = [...having[id].filter((tag) => !change.remove.includes(tag)), ...change.add];
+    return route.fulfill({ json: { tags: Object.fromEntries(change.stamps.map(({ id }) => [id, having[id]])) } });
+  });
+  await openLoaded(page, `/#/all/${andGate.id}`);
+  const plus = page.locator("#hud-about-tags [data-edit-tags]");
+  const editor = page.locator(".tag-editor");
+  const on = editor.locator("[data-drop-tag]");
+  const box = editor.locator("input");
+  await plus.click();
+  await expect(box).toBeFocused();
+  await expect(on).toHaveText(["zorb"]);
+  await expect(editor.locator(".tags-note")).toHaveText("Changes all 2 palettes of this build.");
+
+  // One there is comes before a new one like it, and Enter takes it.
+  await box.pressSequentially("Castles");
+  await expect(editor.locator("[data-add-tag]").first()).toHaveAttribute("data-add-tag", "castle");
+  await expect(editor.locator('[data-add-tag="castles"]')).toContainText("new tag");
+  await box.press("Enter");
+  await expect(on).toHaveText(["zorb", "castle"]);
+  await expect.poll(() => asked.at(-1)).toMatchObject({ add: ["castle"], remove: [] });
+  expect(asked[0].stamps.map(({ id }) => id).sort()).toEqual([andGate.id, twin.id].sort());
+  await box.fill("  Gizmo_Thing! ");
+  await box.press("Enter");
+  await expect(on).toHaveText(["zorb", "castle", "gizmo thing"]);
+  await page.keyboard.press("Escape");
+  await expect(editor).toBeHidden();
+  await expect(plus).toBeFocused();
+  await expect(page.locator('#hud-about-tags [data-about-tag="castle"]')).toBeAttached();
+
+  // It can be looked for at once; taken off, the stamp leaves only when the list closes.
+  await page.locator("#hud-search").fill("tag:gizmo thing");
+  await page.locator("#hud-search").press("Enter");
+  await expect(page.locator("#hud-library-count")).toHaveText("1 found");
+  await page.locator("#hud-book-open").click();
+  await page.locator(".book-facing [data-edit-tags]").click();
+  await editor.locator('[data-drop-tag="gizmo thing"]').click();
+  await expect(on).toHaveText(["zorb", "castle"]);
+  await expect(editor.locator('[data-add-tag="gizmo thing"]')).toContainText("put back");
+  await expect(page.locator('.book-facing [data-tag="gizmo thing"]')).toHaveCount(0);
+  await expect(page.locator(".book-tile")).toHaveCount(1);
+  expect(having[twin.id]).toEqual(["zorb", "overgrown", "castle"]);
+  await page.keyboard.press("Escape");
+  await expect(editor).toBeHidden();
+  await expect(page.locator(".book-view")).toHaveCount(1);
+  await expect(page.locator(".book-filters [data-untag]")).toHaveCount(0);
+  await expect(page.locator(".book-facing h2")).toHaveText(andGate.name);
+
+  // What cannot be saved is said, and is as it was.
+  wrong = "Something else is being added to your stamps.";
+  await page.locator(".book-facing [data-edit-tags]").click();
+  await editor.locator('[data-drop-tag="castle"]').click();
+  await expect(editor.locator(".tags-wrong")).toHaveText(wrong);
+  await expect(on).toHaveText(["zorb", "castle"]);
+  expect(errors.filter((message) => !/status of 400/.test(message))).toEqual([]);
+});
+
 test("typed search: tag: and has: suggest, narrow as they are typed, and become labels beside other words", async ({ page }) => {
   const errors = watchErrors(page);
   // Two tags on a few stamps, one of them with the other's name in it, so the numbers are known.
@@ -3029,13 +3100,16 @@ test("a house in many palettes is one stamp, and Design switches between them", 
   expect(inView.length).toBeGreaterThan(3);
   expect(inView).not.toContain(false);
   // The other tiles are left alone, and the last picture stays over the new one until that has loaded.
-  await page.evaluate(() => document.querySelectorAll("#hud-library-grid .hud-thumb").forEach((tile) => tile.setAttribute("data-was", "")));
+  const there = await page.locator("#hud-library-grid .hud-thumb").evaluateAll((all) => all.map((tile) => (tile.setAttribute("data-was", ""), (tile as HTMLElement).dataset.id!)));
   const pictures = await page.locator(`[data-build-palette="${first.id}"]`).evaluate((button: HTMLElement) => {
     button.click();
     return document.querySelectorAll("#hud-library-grid .hud-thumb.selected img").length;
   });
   expect(pictures, "the old picture and the new one").toBe(2);
-  await expect(page.locator("#hud-library-grid .hud-thumb:not([data-was])")).toHaveCount(1);
+  await expect(page.locator("#hud-library-grid .hud-thumb.selected:not([data-was])")).toHaveCount(1);
+  // Another row may have come into reach at the edge of the list; those that were there are the same.
+  const drawnAgain = await page.locator("#hud-library-grid .hud-thumb:not([data-was])").evaluateAll((all, ids) => all.map((tile) => (tile as HTMLElement).dataset.id!).filter((id) => ids.includes(id)), there);
+  expect(drawnAgain).toEqual([]);
   await expect(selected.locator("img")).toHaveCount(1);
   await expect(page.locator("#hud-materials-title")).toHaveText(first.name);
   await expect(selected).toHaveAttribute("data-id", first.id);
