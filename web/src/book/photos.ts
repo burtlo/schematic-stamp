@@ -3,7 +3,7 @@
  * and taken from the book, while a separate game works in the background. The 3D view never uses them.
  */
 import { icon } from "../icons/icons";
-import type { Stamp } from "./stampBook";
+import type { Stamp } from "./catalog";
 
 /** How many photos a stamp has, and when they were taken. */
 export type PhotoInfo = [count: number, taken: number];

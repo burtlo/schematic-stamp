@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { byVersion, CARD, cardBehind, cardName, clearOfCorners, countHtml, indexShapes, onePerShape, paletteName, shapeIndex, SLIDE, TURN } from "./shapes";
 import { rowTagsHtml } from "./rowTags";
-import type { Stamp } from "./stampBook";
+import type { Stamp } from "./catalog";
 
 const stamp = (id: string, shape?: string) => ({ id, shape, category: "houses", name: id, previews: [], schem: "", materials: [] }) as Stamp;
 const [a1, b, a2, a3] = [stamp("a1", "a1"), stamp("b"), stamp("a2", "a1"), stamp("a3", "a1")];

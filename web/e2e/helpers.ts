@@ -7,7 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 import { expect, type Page, type BrowserContext } from "@playwright/test";
-import { type Stamp } from "../src/book/stampBook";
+import { type Stamp } from "../src/book/catalog";
 import { onePerShape } from "../src/book/shapes";
 
 export const web = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");

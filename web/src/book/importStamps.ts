@@ -1,7 +1,7 @@
 import type { PutPiece } from "../furnishing";
 import { zipSync } from "fflate";
 import { popOut } from "../viewer/popOut";
-import type { CatalogEntry } from "./stampBook";
+import type { CatalogEntry } from "./catalog";
 
 
 export type ImportOptions = {

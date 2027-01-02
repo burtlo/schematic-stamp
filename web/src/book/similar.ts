@@ -1,5 +1,5 @@
 /** Builds like the one shown, and which of its tags are worth showing. */
-import type { Stamp } from "./stampBook";
+import type { Stamp } from "./catalog";
 
 type Looked = Pick<Stamp, "id" | "category" | "name" | "tags" | "main" | "blocks" | "shape">;
 

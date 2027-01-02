@@ -1,6 +1,6 @@
 import { animateResize } from "../viewer/panelMotion";
 import { tellingTags } from "./similar";
-import type { Stamp } from "./stampBook";
+import type { Stamp } from "./catalog";
 import { editTagsHtml } from "./tagEditor";
 
 const esc = (text: string) => text.replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch]!);
