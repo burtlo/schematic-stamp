@@ -240,7 +240,7 @@ let textureRaf = 0;
 let preference = readPreference();
 let swapRun = 0;
 let sliceRebuilds = 0;
-const loadTimings: { id: string; ms: number; fetchMs?: number; parseMs?: number; meshMs?: number }[] = [];
+const loadTimings: { id: string; ms: number; shownMs?: number; fetchMs?: number; parseMs?: number; meshMs?: number }[] = [];
 
 if (import.meta.env.DEV) {
   // Read-only probe for browser automation (perf + correctness checks); dev server only.
@@ -1432,6 +1432,17 @@ function letGo(): void {
   clearHover();
 }
 
+/** Once the frame asked for is on screen; in a tab that is not looked at no frame comes, so it does not wait for long. */
+function frameDrawn(): Promise<void> {
+  return new Promise((done) => {
+    const late = window.setTimeout(done, 100);
+    requestAnimationFrame(() => {
+      window.clearTimeout(late);
+      window.setTimeout(done, 0);
+    });
+  });
+}
+
 async function viewStamp(stamp: Stamp): Promise<void> {
   if (viewingId === stamp.id && loaded) {
     land(stamp.id);
@@ -1477,14 +1488,12 @@ async function viewStamp(stamp: Stamp): Promise<void> {
     settingsOutline.set([], null, null, null);
     waterOutline.set([], null, null, null);
     hud?.showBlockInfo("");
-    showLists(stamp);
     const empty = new Set(initial.assets.empty ?? ["minecraft:air"]);
     slices?.setVolume(next.volume, (state) => empty.has(state));
     // What was hidden for the last stamp stays hidden, from this one's first frame.
     const layers = slices?.state();
     if ((layers && hiddenSlices(layers).length) || hiddenPalette.includes(true)) applySliceMask(next, initial.assets, hiddenByChoice);
     syncVisibility();
-    showSettingsOutline();
     ctx.scene.add(next.group);
     renderLoop.requestRender();
     lightGround(next);
@@ -1501,12 +1510,22 @@ async function viewStamp(stamp: Stamp): Promise<void> {
     else if (framed) camera.setSubject(focus.center, focus.extent);
     else camera.setFit(focus.center, focus.extent);
     framed = true;
-    openHouse(stamp, next.original);
     land(stamp.id);
+    const shownMs = Math.round(performance.now() - started);
+    // Another palette of the house open stays on its floor, so that is found before anything is drawn. Any other build
+    // is drawn first, and what the panels say of it follows a frame later: reading a large house takes a while.
+    if (house?.key !== houseKey(stamp)) {
+      await frameDrawn();
+      if (loaded !== next) return;
+    }
+    showLists(stamp);
+    showSettingsOutline();
+    openHouse(stamp, next.original);
+    if (gen !== loadGen) return;
     setStatus("");
     readSteps(stamp, gen);
     if (import.meta.env.DEV) {
-      loadTimings.push({ id: stamp.id, ms: Math.round(performance.now() - started), ...lastLoadPhases });
+      loadTimings.push({ id: stamp.id, ms: Math.round(performance.now() - started), shownMs, ...lastLoadPhases });
       if (loadTimings.length > 2000) loadTimings.shift();
     }
   } catch (error) {
