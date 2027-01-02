@@ -2843,15 +2843,19 @@ test("a build in steps with blocks to set: Start stays in view above them, and e
 test("viewer: a still view stops drawing, and a stamp reads only its own blocks", async ({ page }) => {
   const errors = watchErrors(page);
   const read = new Set<string>();
+  let asked = 0;
   page.on("request", (request) => {
-    const name = /\/mc-assets\/blocks\/(.+)\.json/.exec(request.url())?.[1];
-    if (name) read.add(name);
+    const names = new URL(request.url()).pathname === "/mc-assets/models" ? new URL(request.url()).searchParams.get("blocks")!.split(",") : [/\/mc-assets\/blocks\/(.+)\.json/.exec(request.url())?.[1] ?? ""];
+    if (names[0]) asked += 1;
+    for (const name of names) if (name) read.add(name);
   });
   await openLoaded(page, `/#/redstone/${andGate.id}`);
   const debug = () => page.evaluate(() => (window as unknown as { __stampDebug: { snapshot(): { frames: number; vertices: number } } }).__stampDebug.snapshot());
   expect((await debug()).vertices).toBeGreaterThan(0);
   expect(read.size).toBeGreaterThan(0);
   expect(read.size).toBeLessThan(40);
+  // All of a build's blocks come in one answer; what the lists draw may ask once more.
+  expect(asked).toBeLessThan(4);
   await page.waitForTimeout(1500);
   const still = (await debug()).frames;
   await page.waitForTimeout(2000);
