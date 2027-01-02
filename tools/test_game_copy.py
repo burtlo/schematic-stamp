@@ -8,7 +8,7 @@ from pathlib import Path
 import nbtlib
 import numpy as np
 
-from game_copy import NAMES, anchor, copy_to_games, put_in_games, spoken
+from game_copy import NAMES, anchor, component_file, copy_to_games, put_in_games, spoken
 from litematic_to_schem import build_schem
 
 
@@ -79,6 +79,11 @@ class GameCopyTests(unittest.TestCase):
             (game / NAMES).write_text("rings/old-ring.schem\trings\tblue ring\t4\t1\t1\n", encoding="utf-8")
         self.assertEqual(put_in_games(self.stamp, self.picture, "Portal Ring", self.games), {"say": "blue ring", "added": 0})
         self.assertEqual([path.name for path in (self.games[0] / "schematics/rings").iterdir()], ["old-ring.schem"])
+
+    def test_wiring_notes_are_found_under_the_new_name_or_the_older_one(self) -> None:
+        self.assertEqual(component_file(self.root, "bubble-elevator", "blue-lift").name, "blue-lift.component.json")
+        (self.root / "bubble-elevator.component.json").write_text("{}", encoding="utf-8")
+        self.assertEqual(component_file(self.root, "bubble-elevator", "blue-lift").name, "bubble-elevator.component.json")
 
     def test_a_missing_game_folder_changes_nothing(self) -> None:
         with self.assertRaises(ValueError):

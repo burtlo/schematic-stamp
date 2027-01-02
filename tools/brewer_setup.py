@@ -10,6 +10,7 @@ from pathlib import Path
 import nbtlib
 
 import stamp_config
+from game_copy import component_file
 from schem_io import idx_xyz, load_schem, parse_state
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -138,7 +139,7 @@ def main() -> None:
         notes = block_notes(LIB / stamp_id / "schematic.schem")
         write(LIB / stamp_id / "stamp.json", setup, notes)
         for pack in PACKS:
-            comp = pack / f"{slug}.component.json"
+            comp = component_file(pack, stamp_id, slug)
             if comp.is_file():
                 write(comp, setup)
             else:
