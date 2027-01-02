@@ -51,6 +51,8 @@ export type BookSource = PageSource & {
   isStarred: (id: string) => boolean;
   toggleStar: (id: string) => void;
   closeKeep: () => void;
+  /** Save the whole library as a file, or open one. */
+  libraryFile: () => void;
   /** The colour behind the pictures; its button here is .book-backdrop. */
   backdrop: BackdropPicker;
   /** On a phone, where the panel and its buttons are out of sight: Import and Share are there. */
@@ -226,6 +228,7 @@ export function mountBookView(source: BookSource): BookView {
               </span>
               <select class="book-sort" aria-label="Sort stamps">${source.sorts().map(({ value, label }) => `<option value="${value}">${esc(label)}</option>`).join("")}</select>
               <button type="button" class="backdrop-button book-backdrop"><i class="backdrop-chip"></i></button>
+              <button type="button" class="book-library" data-library-file title="Library file: save your whole library as one file, or open one" aria-label="Library file">${icon("archive", 16)}</button>
             </div>
           </header>
           <div class="book-filters"></div>
@@ -303,6 +306,7 @@ export function mountBookView(source: BookSource): BookView {
     if (target.closest("[data-home]")) return source.goTo("");
     if (target.closest(".book-backdrop")) return source.backdrop.press();
     if (target.closest("[data-to-panel]")) return source.toPanel();
+    if (target.closest("[data-library-file]")) return source.libraryFile();
     const layoutBtn = target.closest<HTMLElement>("[data-book-layout]");
     if (layoutBtn) return setLayout(layoutBtn.dataset.bookLayout as BookLayout);
     const step = target.closest<HTMLElement>("[data-book-size]");

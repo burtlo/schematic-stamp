@@ -72,7 +72,7 @@ def new_category(title: str) -> str:
     The catalog gets the category straight away, so the viewer can show it before anything is imported.
     """
     name = re.sub(r"[^a-z0-9]+", "_", title.strip().lower()).strip("_")
-    if not re.fullmatch(r"[a-z0-9]+(?:_[a-z0-9]+)*", name) or len(name) > 40 or name in ("favorites", "category", "info", "swap", "send", "rename", "describe", "tags", "game", "kept"):
+    if not re.fullmatch(r"[a-z0-9]+(?:_[a-z0-9]+)*", name) or len(name) > 40 or name in ("favorites", "category", "info", "swap", "send", "rename", "describe", "tags", "game", "kept", "library"):
         raise ValueError("Use letters and numbers for the category name.")
     if name in categories():
         raise ValueError(f"There is already a category called {title.strip()}.")
@@ -171,6 +171,11 @@ def build(category: str, added: list[Path], saved_from: Path | None = None) -> N
         write_thumb(added[0])
         if not add_saved_stamp(added[0], saved_from):
             run("stamp.py", "build", "--only", "catalog")
+    copy_to_dist()
+
+
+def copy_to_dist() -> None:
+    """Give a built viewer the catalog and pictures of blocks as they are now."""
     if not (DIST / "catalog.json").is_file():
         return
     # A built viewer reads stamps from the library itself, but the catalog and pictures of blocks from web/dist.

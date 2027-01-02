@@ -4700,3 +4700,52 @@ test("keeps several floor plans for a house, each with its own furniture and roo
   await expect(bar).toBeHidden();
   expect(errors).toEqual([]);
 });
+
+test("library file: the whole library is saved as one file and opened again, from home and the gallery", async ({ page }) => {
+  const errors = watchErrors(page);
+  const asked: Record<string, unknown>[] = [];
+  let status: Record<string, unknown> = { state: "idle" };
+  let sent = 0;
+  await page.route("**/import/library", (route) => {
+    const request = route.request();
+    if (request.method() === "PUT") {
+      sent += 1;
+      return route.fulfill({ json: {} });
+    }
+    if (request.method() === "POST") {
+      const body = request.postDataJSON();
+      asked.push(body);
+      status = {
+        save: { state: "saved", file: "Stamp library 2027-01-01.stampbook", size: 251_584_834, stamps: 12, made: "2027-01-01", pictures: true },
+        check: { state: "checked", stamps: 12, made: "2027-01-01", missing: 2, new: 2, changed: 1, onlyHere: 3, keptDiffers: true, keptMissing: true },
+        bring: { state: "done", same: true, added: 2, changed: 1, removed: 3, backup: "before-library-file", mine: { "stamp-book:palettes": '[{"name":"Theirs","blocks":[]}]' } },
+        forget: { state: "idle" },
+      }[body.do as string]!;
+    }
+    return route.fulfill({ json: status });
+  });
+  await page.goto("/");
+  await page.evaluate(() => localStorage.setItem("stamp-book:palettes", '[{"name":"Mine","blocks":[]}]'));
+  const panel = page.locator(".library-file");
+  await page.locator("#start-page [data-library-file]").click();
+  await panel.locator("[data-library-pictures]").check();
+  await panel.locator('[data-library="save"]').click();
+  await expect(panel).toContainText("12 stamps, 252 MB, with pictures");
+  expect(asked[0]).toEqual({ do: "save", pictures: true, mine: { "stamp-book:palettes": '[{"name":"Mine","blocks":[]}]' } });
+  await expect(panel.getByRole("link", { name: "Download" })).toHaveAttribute("href", "/import/library/Stamp%20library%202027-01-01.stampbook");
+  await page.keyboard.press("Escape");
+  await expect(panel).toBeHidden();
+
+  await openLoaded(page, `/#/all/${andGate.id}`);
+  await page.keyboard.press("o");
+  await page.locator(".book-view [data-library-file]").click();
+  await panel.locator("input[type=file]").setInputFiles({ name: "all.stampbook", mimeType: "application/octet-stream", buffer: Buffer.from("x") });
+  await expect(panel.locator('[data-library="add"]')).toContainText("2 stamps added");
+  await expect(panel.locator('[data-library="same"]')).toContainText("2 stamps added, 1 stamp changed, 3 stamps taken out");
+  expect(sent).toBe(1);
+  await panel.locator('[data-library="same"]').click();
+  await expect(panel).toContainText("2 stamps added, 1 stamp changed, 3 stamps taken out.");
+  expect(asked.at(-1)).toEqual({ do: "bring", how: "same" });
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem("stamp-book:palettes")!).map(({ name }: { name: string }) => name))).toEqual(["Mine", "Theirs"]);
+  expect(errors).toEqual([]);
+});

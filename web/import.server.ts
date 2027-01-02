@@ -1,7 +1,8 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import type { ServerResponse } from "node:http";
+import type { IncomingMessage, ServerResponse } from "node:http";
 import fs from "node:fs";
 import path from "node:path";
+import { pipeline } from "node:stream/promises";
 import type { Plugin, ViteDevServer } from "vite";
 import { KeptFile } from "./kept.server";
 
@@ -68,6 +69,55 @@ function whereInbox(repo: string): Promise<string> {
   });
 }
 
+/** Longer than this without a word, and the work is over (the tool says something every few seconds). */
+const SILENT = 30;
+const MAX_LIBRARY = 32 * 1024 ** 3;
+
+/** The whole library as one file; the work itself is done by tools/library_file.py, in a process of its own. */
+async function libraryFile(repo: string, req: IncomingMessage, res: ServerResponse, name: string, send: (res: ServerResponse, status: number, json: string) => void): Promise<void> {
+  const state = path.join(repo, "build", "library-file");
+  if (req.method === "GET" && name) {
+    const file = decodeURIComponent(name);
+    const from = path.join(state, file);
+    if (!/^Stamp library [\d-]+\.stampbook$/.test(file) || !fs.existsSync(from)) return send(res, 404, JSON.stringify({ error: "That file is not there any more. Make it again." }));
+    res.setHeader("Content-Type", "application/octet-stream");
+    res.setHeader("Content-Length", fs.statSync(from).size);
+    res.setHeader("Content-Disposition", `attachment; filename="${file}"`);
+    await pipeline(fs.createReadStream(from), res).catch(() => undefined);
+    return;
+  }
+  if (req.method === "GET") {
+    let status: Record<string, unknown> = { state: "idle" };
+    try {
+      status = JSON.parse(fs.readFileSync(path.join(state, "status.json"), "utf8"));
+    } catch {
+      // Nothing was ever asked.
+    }
+    if (["working", "drawing"].includes(String(status.state)) && Date.now() / 1000 - Number(status.time) > SILENT) status = { state: "stopped" };
+    return send(res, 200, JSON.stringify(status));
+  }
+  if (req.headers["x-stamp-import"] !== "1" || req.headers.origin !== `http://${req.headers.host ?? ""}`) return send(res, 403, JSON.stringify({ error: "Forbidden" }));
+  try {
+    if (req.method === "POST") {
+      const reply = await runTool(repo, [path.join(repo, "tools", "library_file.py"), "--web"], await readBody(req, 64 * 1024 ** 2));
+      return send(res, reply.status, reply.json);
+    }
+    if (req.method !== "PUT") return send(res, 405, JSON.stringify({ error: "Forbidden" }));
+    if (Number(req.headers["content-length"] ?? Infinity) > MAX_LIBRARY) return send(res, 413, JSON.stringify({ error: "This file is too large to be a library." }));
+    fs.mkdirSync(state, { recursive: true });
+    const part = path.join(state, `incoming-${process.pid}-${Date.now()}.part`);
+    try {
+      await pipeline(req, fs.createWriteStream(part));
+      fs.renameSync(part, path.join(state, "incoming.stampbook"));
+    } finally {
+      fs.rmSync(part, { force: true });
+    }
+    send(res, 200, "{}");
+  } catch (error) {
+    if (!res.destroyed) send(res, 400, JSON.stringify({ error: error instanceof Error ? error.message : String(error) }));
+  }
+}
+
 /**
  * Imports for the dev viewer, matching tools/open_viewer.py:
  * - GET /import/info?category=NAME gives the inbox folder for that category (and makes it);
@@ -76,6 +126,8 @@ function whereInbox(repo: string): Promise<string> {
  *   POST /import/send puts a stamp in the game folders; POST /import/rename gives one another name;
  *   POST /import/describe changes its description or setup notes;
  *   POST /import/tags puts tags on stamps or takes them off;
+ * - /import/library is the whole library as one file (tools/library_file.py): GET tells how it goes, POST starts something, PUT takes
+ *   a file in, and GET /import/library/NAME gives the one that was made;
  * - GET /import/game tells whether there are game folders to put stamps in;
  * - GET /photos tells how photographing goes; POST /photos starts or stops it (tools/photos.py --web);
  * - tools/watch_stamps.py runs alongside, importing whatever is dropped in the inbox;
@@ -180,6 +232,10 @@ export function importStamps(repo: string): Plugin {
           const body = req.method === "POST" ? await readBody(req, 1024 ** 2).catch(() => undefined) : undefined;
           const reply = await runTool(repo, [path.join(repo, "tools", "photos.py"), "--web"], body);
           send(res, reply.status, reply.json);
+          return;
+        }
+        if (url.pathname === "/import/library" || url.pathname.startsWith("/import/library/")) {
+          await libraryFile(repo, req, res, url.pathname.slice("/import/library/".length), send);
           return;
         }
         const match = url.pathname.match(/^\/import\/([a-z0-9_]+)$/);

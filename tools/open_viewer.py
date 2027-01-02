@@ -3,13 +3,14 @@
     python tools/open_viewer.py [--headless]
 
 Serves web/dist and, under /library/, the stamps in build/library and library, plus the same import routes as the dev viewer (web/import.server.ts):
-GET /import/info?category=NAME, POST /import/NAME, POST /import/category, POST /import/swap, POST /import/send, GET and POST /photos, and GET /events, which tells open
+GET /import/info?category=NAME, POST /import/NAME, POST /import/category, POST /import/swap, POST /import/send, /import/library, GET and POST /photos, and GET /events, which tells open
 pages when the catalog changes. The inbox watcher (tools/watch_stamps.py) runs alongside.
 """
 from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -17,6 +18,8 @@ import webbrowser
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
+
+from library_file import MAX_ALL, MAX_FILE, how_it_goes, made_file, take_in
 
 REPO = Path(__file__).resolve().parents[1]
 ROOT = REPO / "web" / "dist"
@@ -62,6 +65,10 @@ class Viewer(SimpleHTTPRequestHandler):
             return self.reply(*run_tool(["--game"]))
         if self.path.startswith("/import/info"):
             return self.info()
+        if self.path == "/import/library":
+            return self.reply(200, json.dumps(how_it_goes()).encode())
+        if self.path.startswith("/import/library/"):
+            return self.library_download(unquote(self.path.removeprefix("/import/library/")))
         return super().do_GET()
 
     def send_head(self):
@@ -119,14 +126,45 @@ class Viewer(SimpleHTTPRequestHandler):
         except OSError:
             pass
 
+    def library_download(self, name: str):
+        """The whole library as one file."""
+        file = made_file(name)
+        if not file:
+            return self.reply(404, b'{"error": "That file is not there any more. Make it again."}')
+        self.send_response(200)
+        self.send_header("Content-Type", "application/octet-stream")
+        self.send_header("Content-Length", str(file.stat().st_size))
+        self.send_header("Content-Disposition", f'attachment; filename="{name}"')
+        self.end_headers()
+        with file.open("rb") as data:
+            shutil.copyfileobj(data, self.wfile, 1024**2)
+
+    def from_this_page(self) -> bool:
+        return (self.headers.get("Origin") == URL.rstrip("/") and self.headers.get("Host") == "%s:%d" % self.server.server_address
+                and self.headers.get("X-Stamp-Import") == "1")
+
+    def do_PUT(self):
+        """Take in a library file, to be looked at next."""
+        if not self.from_this_page():
+            return self.send_error(403)
+        size = int(self.headers.get("Content-Length", 0))
+        if self.path != "/import/library" or not 0 < size <= MAX_ALL:
+            return self.send_error(413)
+        try:
+            take_in(self.rfile, size)
+        except (ValueError, OSError) as error:
+            return self.reply(400, json.dumps({"error": str(error)}).encode())
+        self.reply(200, b"{}")
+
     def do_POST(self):
-        origin = URL.rstrip("/")
-        if (self.headers.get("Origin") != origin or self.headers.get("Host") != "%s:%d" % self.server.server_address
-                or self.headers.get("X-Stamp-Import") != "1"):
+        if not self.from_this_page():
             return self.send_error(403)
         if self.path == "/photos":
             size = int(self.headers.get("Content-Length", 0))
             return self.reply(*run_tool(["--web"], self.rfile.read(size), "photos.py")) if 0 < size <= 1024**2 else self.send_error(413)
+        if self.path == "/import/library":
+            size = int(self.headers.get("Content-Length", 0))
+            return self.reply(*run_tool(["--web"], self.rfile.read(size), "library_file.py")) if 0 < size <= MAX_FILE else self.send_error(413)
         category = self.path.removeprefix("/import/")
         if not self.path.startswith("/import/") or "/" in category:
             return self.send_error(404)
