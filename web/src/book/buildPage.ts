@@ -38,8 +38,9 @@ export type PageSource = {
   label: (category: string) => string;
   /** The gallery only shows stamps that use this block. */
   filtering: (blockId: string) => boolean;
-  search: () => string;
-  /** Show the stamps with a tag, or all again. */
+  /** The gallery only shows stamps with this tag. */
+  tagged: (tag: string) => boolean;
+  /** Show only the stamps with a tag, or the others again. */
   toggleTag: (tag: string) => void;
   rename: (id: string, name: string) => Promise<void>;
   describeAs: (id: string, text: string) => Promise<void>;
@@ -210,7 +211,7 @@ export function mountBuildPage(source: PageSource, actions: PageActions): BuildP
     const box = $(".page-tags");
     box.hidden = !tags.length;
     box.innerHTML = (all ? tags : tags.slice(0, TAGS))
-      .map((tag) => `<button type="button" class="page-tag" data-tag="${esc(tag)}" aria-pressed="${source.search().trim().toLowerCase() === tag.toLowerCase()}" title="Show stamps tagged ${esc(tag)}">${esc(tag)}</button>`)
+      .map((tag) => `<button type="button" class="page-tag" data-tag="${esc(tag)}" aria-pressed="${source.tagged(tag)}" title="Show stamps tagged ${esc(tag)}">${esc(tag)}</button>`)
       .join("") + (tags.length > TAGS ? more("tags") : "");
     paintMore("tags", tags.length > TAGS);
     const facts = $(".stamp-facts");

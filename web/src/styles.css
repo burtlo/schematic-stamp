@@ -2019,6 +2019,8 @@ kbd {
 }
 .block-chip { gap: 0.35rem; padding: 2px 0.45rem 2px 2px; }
 .block-idea { gap: 0.4rem; padding: 2px 0.3rem 2px 2px; }
+.tag-chip { min-height: 28px; padding-left: 0.6rem; }
+.block-chip + .block-chips-label { margin-left: 0.3rem; }
 .block-chip:hover, .block-idea:hover { border-color: #6fa8ff; }
 .block-chip.on { background: rgba(29, 79, 145, 0.35); border-color: #6fa8ff; }
 .block-chip > span:not(.item-icon), .block-idea :is(b, small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -2514,8 +2516,19 @@ button.page-over:hover { background: rgba(12, 20, 38, 0.85); }
 @media (prefers-reduced-motion: reduce) { :is(.pop-head, .save-title) h3 { transition: none; } }
 .hud-save p { margin: 0; }
 /* Both lines lie in one place and keep it: the layer squares under them must stay put while someone drags over them. */
-.about-row { display: grid; align-items: center; margin-bottom: 0.5rem; }
+.about-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; margin-bottom: 0.5rem; }
 .about-row > * { grid-area: 1 / 1; min-width: 0; }
+.about-row > .save-line, .about-row > .about-text:is(.open, .typing) { grid-column: 1 / -1; }
+/* The tags end the line; with more to show, or under an opened description, they have lines of their own. */
+.about-row > .about-tags { grid-area: 1 / 2; display: flex; justify-content: end; gap: 0.25rem; padding-left: 0.4rem; overflow: hidden; }
+.about-row > .about-tags.all, .about-row:has(> .about-text.open) > .about-tags { grid-area: 3 / 1 / auto / -1; flex-wrap: wrap; justify-content: start; margin-top: 0.35rem; padding-left: 0; }
+.about-tags button { flex: none; padding: 0 0.5rem; border: 1px solid var(--line); border-radius: 999px; background: rgba(var(--fg-rgb), 0.05); color: var(--text); font: inherit; font-size: 11px; line-height: 1.45; white-space: nowrap; cursor: pointer; }
+.about-tags button:hover { border-color: rgba(var(--fg-rgb), 0.4); }
+.about-tags button[aria-pressed="true"] { border-color: var(--gold); color: var(--gold); }
+.about-tags .more { padding-inline: 0.3rem; border-color: transparent; background: none; color: var(--muted); }
+.about-tags:not(#_)[hidden], .about-tags [hidden], .about-row:has(> .about-text.typing) > .about-tags { display: none; }
+.about-row.changed > .about-tags:not(.all) { visibility: hidden; }
+:root[data-phone] .about-tags button { font-size: 12px; line-height: 2; }
 /* What changed takes the place of the first line, so nothing below it moves: who made it, or without that the description. */
 .about-row:has(> .about-line > :not([hidden])) > .about-text, .about-row.changed > .about-text:is(.open, .typing) { grid-row: 2; }
 .about-row:not(.changed) > .save-line, .about-row.changed > .about-line,

@@ -31,7 +31,7 @@ export type SlicesPanelHandle = {
   /** The view turned; (x, z) is its right on the ground. */
   look: (x: number, z: number) => void;
   state: () => SliceState | null;
-  /** Switch to the next axis: Y, X, Z. */
+  /** Switch to the next axis, as the buttons go. */
   toggleAxis: () => void;
   /** Mark the layers a block is in, one on each axis; null for none. `held` for the selected block, not one only pointed at. */
   mark: (block: Record<SliceAxis, number> | null, held: boolean) => void;

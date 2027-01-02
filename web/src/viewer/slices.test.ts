@@ -36,10 +36,10 @@ describe("slices", () => {
     assert.deepEqual(sliceIndices(state), [0, 1]);
   });
 
-  it("labels layers with schematic coordinates and cycles Y, X, Z", () => {
+  it("labels layers with schematic coordinates and cycles as the buttons go, X, Y, Z", () => {
     assert.equal(sliceLabel("y", 4), "Y 4");
     assert.equal(sliceLabel("z", 0), "Z 0");
-    assert.deepEqual([nextAxis("y"), nextAxis("x"), nextAxis("z")], ["x", "z", "y"]);
+    assert.deepEqual([nextAxis("x"), nextAxis("y"), nextAxis("z")], ["y", "z", "x"]);
   });
 
   it("keeps hidden layers for the next stamp, and for taller ones after a short one", () => {
