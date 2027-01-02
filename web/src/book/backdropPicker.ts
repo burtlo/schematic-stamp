@@ -6,7 +6,7 @@ export type BackdropPickerOptions = {
   /** The swatch now on screen: the stamps panel's, or the full-screen book's. */
   button: () => HTMLButtonElement;
   backdrops: () => Backdrops;
-  /** What the colour would be for: the tag searched for, the category or collection open, or everything. */
+  /** What the colour would be for: the tag chosen or searched for, Favorites or a collection, or everything. */
   place: () => string;
   name: (place: string) => string;
   /** Null: no colour of its own. */

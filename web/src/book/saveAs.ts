@@ -12,8 +12,6 @@ export type SaveAsOptions = {
 
 /** What the form and the message after saving need from the stamp book. */
 export type SaveAsBook = {
-  /** Name of the category the open stamp is in; a new one goes there too. */
-  place: () => string;
   /** How many palettes the open stamp's build has. */
   palettes: () => number;
   open: (stampId: string) => void;
@@ -135,7 +133,7 @@ export function mountSaveAs({ row, undo: undoButton, save: saveButton }: SaveAsP
     suggested = suggestedName(changes, cuts()).slice(0, nameBox.maxLength);
     if (untouched) nameBox.value = suggested;
     cutRow.hidden = layerChoice(changes) !== "ask";
-    $(".save-where").textContent = `Goes in ${book.place()}. ${changes.stampName} stays as it is.`;
+    $(".save-where").textContent = `${changes.stampName} stays as it is.`;
     $(".save-note").textContent = saveNote(changes, cuts());
   }
 
@@ -179,7 +177,7 @@ export function mountSaveAs({ row, undo: undoButton, save: saveButton }: SaveAsP
 
   function showSaved(saved: SavedStamp): void {
     const palettes = book.palettes();
-    $(".saved-where").textContent = `This is your new stamp, in ${book.place()}.${palettes > 1 ? ` It is also one of this build's ${palettes} palettes, under Design.` : ""}`;
+    $(".saved-where").textContent = `This is your new stamp.${palettes > 1 ? ` It is also one of this build's ${palettes} palettes, under Design.` : ""}`;
     $(".saved-game").textContent = saved.say ? `It is in your game too. Say “show me ${saved.say}”.` : saved.gameProblem ? `It could not be copied to your game: ${saved.gameProblem}` : "";
     $(".saved-game").classList.toggle("save-problem", Boolean(saved.gameProblem));
     $("[data-original]").textContent = `Back to ${saved.from.name}`;

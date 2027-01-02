@@ -5,7 +5,7 @@ import { mountKeepIn, paintKeepButton, type KeepIn } from "./keepIn";
 import { mountRenameTitle } from "./renameTitle";
 import { createStampHistory, mountBackForward } from "./stampHistory";
 import { mountDescription, mountSetupSteps, stepsHtml } from "./stampNotes";
-import { createCategory, describeStamp, hasGame, mountImport, putInGame, renameStamp, reopenAt, saveSwapped, type KeptLayers } from "./importStamps";
+import { describeStamp, hasGame, mountImport, putInGame, renameStamp, reopenAt, saveSwapped, type KeptLayers } from "./importStamps";
 import { ITEM_ICON_DISPLAY, itemSpriteHtml, loadItemAtlas, loadItemSheet, paintItemIcon, reloadItems, type ItemAtlas } from "./itemIcons";
 import { createThumbLoader } from "./thumbLoader";
 import { swapTile } from "./pictureFade";
@@ -57,7 +57,7 @@ import { mountBackdropPicker, type BackdropPicker } from "./backdropPicker";
 import { bindPull } from "../viewer/drawerMotion";
 import { nameRank, readSearch, writeSearch, type Known, type Term, type TypedSearch } from "./searchTerms";
 import { mountAboutTags } from "./aboutTags";
-import { mountPlaceMenu } from "./placeMenu";
+import { mountPlaceMenu, placeNameHtml, type MenuTag } from "./placeMenu";
 import { commonTags, searchText, type TagCount } from "./tags";
 import { backdropAttrs, EVERYWHERE, mountBackdrops, placeBackdrop, placeBackdropAttrs, readBackdrops, repaintBackdrops, setBackdrop, stampBackdrop, tagPlace, writeBackdrops, type Backdrops } from "./backdrops";
 import { rowTagsHtml } from "./rowTags";
@@ -247,7 +247,7 @@ export function hydrateCatalog(raw: { categories: string[]; stamps: CatalogEntry
       const base = `/library/${encodeURIComponent(entry.category)}/${encodeURIComponent(entry.id)}`;
       return {
         ...entry,
-        tags: entry.tags ?? [entry.category],
+        tags: entry.tags ?? [],
         ...picturesOf(base, PREVIEW_COUNT, entry.photos, entry.front),
         schem: `${base}/schematic.schem`,
         materials: [],
@@ -477,7 +477,7 @@ export type StampHudHandle = {
   focusSearch: () => void;
   /** Switch the stamps between pictures and a list with names. */
   toggleLayout: () => void;
-  /** Leave the open category for the category list; false when already there. */
+  /** Every stamp again; false when they all show already. */
   back: () => boolean;
   /** Back (-1) or forward (1) through the stamps that were opened. */
   step: (way: -1 | 1) => void;
@@ -504,7 +504,6 @@ export type StampHudHandle = {
 export type LibraryLayout = "grid" | "list";
 
 type HudState = {
-  tab: string;
   search: string;
   selectedId: string;
   favorites: string[];
@@ -521,21 +520,21 @@ type HudState = {
 const STORE = "schematic-stamp-book";
 export const LIBRARY_COLUMNS = 4;
 
-/** The sizes on the slider under the stamps, smallest first. Categories stop at four across, where their names still fit; `sharp` ones outgrow the 128px thumbnail. */
-export const LIBRARY_SIZES: Record<LibraryLayout, { columns: number; categoryColumns: number; picture: number; lines: number; tagRows?: number; sharp?: boolean }[]> = {
+/** The sizes on the slider under the stamps, smallest first; `sharp` ones outgrow the 128px thumbnail. */
+export const LIBRARY_SIZES: Record<LibraryLayout, { columns: number; picture: number; lines: number; tagRows?: number; sharp?: boolean }[]> = {
   grid: [
-    { columns: 8, categoryColumns: 4, picture: 0, lines: 0 },
-    { columns: 6, categoryColumns: 4, picture: 0, lines: 0 },
-    { columns: LIBRARY_COLUMNS, categoryColumns: 3, picture: 0, lines: 0 },
-    { columns: 3, categoryColumns: 2, picture: 0, lines: 0, sharp: true },
-    { columns: 2, categoryColumns: 1, picture: 0, lines: 0, sharp: true },
+    { columns: 8, picture: 0, lines: 0 },
+    { columns: 6, picture: 0, lines: 0 },
+    { columns: LIBRARY_COLUMNS, picture: 0, lines: 0 },
+    { columns: 3, picture: 0, lines: 0, sharp: true },
+    { columns: 2, picture: 0, lines: 0, sharp: true },
   ],
   list: [
-    { columns: 1, categoryColumns: 1, picture: 28, lines: 0 },
-    { columns: 1, categoryColumns: 1, picture: 40, lines: 0 },
-    { columns: 1, categoryColumns: 1, picture: 52, lines: 1 },
-    { columns: 1, categoryColumns: 1, picture: 80, lines: 1, tagRows: 2, sharp: true },
-    { columns: 1, categoryColumns: 1, picture: 120, lines: 2, tagRows: 3, sharp: true },
+    { columns: 1, picture: 28, lines: 0 },
+    { columns: 1, picture: 40, lines: 0 },
+    { columns: 1, picture: 52, lines: 1 },
+    { columns: 1, picture: 80, lines: 1, tagRows: 2, sharp: true },
+    { columns: 1, picture: 120, lines: 2, tagRows: 3, sharp: true },
   ],
 };
 const USUAL_SIZE = 2;
@@ -545,6 +544,9 @@ const LIST_ROW_EXTRA = 12;
 const FEW_IDEAS = 4;
 /** Tags are short, so more of them fit in as much room. */
 const FEW_TAGS = 10;
+/** Tags in the menu before anything is typed, and how many of them have a picture. */
+const MENU_TAGS = 70;
+const MENU_PICTURES = 24;
 /** Room under the selected stamp for the cards behind it and its glow. */
 const SELECTED_MARGIN = 12;
 
@@ -570,7 +572,7 @@ function esc(value: string): string {
 }
 
 export type FilterOptions = {
-  /** The stamps in the collection when the place is one ("c:<id>"). */
+  /** The stamps in the collection when the group is one ("c:<id>"). */
   members?: string[];
   /** Only these stamps (from the block filter); null or absent means no block filter. */
   withBlocks?: Set<string> | null;
@@ -581,18 +583,14 @@ export type FilterOptions = {
 };
 
 /**
- * Stamps shown for a place in the navigation: "" is the top level (every category), otherwise one
- * category, "favorites" or a collection. The search and block filter only look inside that place.
+ * The stamps in a group you put together, "favorites" or a collection, or with "" all of them, that answer to the search
+ * and to the tags and blocks chosen.
  */
-export function filterStamps(stamps: Stamp[], tab: string, search: string, favorites: string[], options: FilterOptions = {}): Stamp[] {
+export function filterStamps(stamps: Stamp[], group: string, search: string, favorites: string[], options: FilterOptions = {}): Stamp[] {
   const q = search.trim().toLowerCase();
-  const members = tab === "favorites" ? new Set(favorites) : collectionIdOf(tab) !== null ? new Set(options.members ?? []) : null;
+  const members = group === "favorites" ? new Set(favorites) : collectionIdOf(group) !== null ? new Set(options.members ?? []) : null;
   return stamps.filter((stamp) => {
-    if (members) {
-      if (!members.has(stamp.id)) return false;
-    } else if (tab && stamp.category !== tab) {
-      return false;
-    }
+    if (members && !members.has(stamp.id)) return false;
     if (options.withBlocks && !options.withBlocks.has(stamp.id)) return false;
     if (options.withTags?.some((tag) => !stamp.tags?.includes(tag))) return false;
     if (options.also && !options.also(stamp)) return false;
@@ -702,8 +700,6 @@ export function mountStampHud(
   let floorOnly = true;
   let floorList: FloorList | null = null;
   let hiddenLayers = 0;
-  /** The top-level search, put back when returning from a category. */
-  let homeSearch = "";
   /** Copies of each stamp to gather for, by stamp id (absent means 1). */
   const builds = readMap<number>(BUILDS_KEY);
   /** Rows ticked off as gathered or set, by stamp id: "m:<item id>", "r:<item id>" for raw resources, and "s:<setting>". */
@@ -716,7 +712,6 @@ export function mountStampHud(
   const tick = (kind: "m" | "r", id: string) => `${floorList ? `f${floorList.key}|` : ""}${kind}:${id}`;
   const isDone = (stamp: Stamp, key: string) => (gathered[stamp.id] ?? []).includes(key);
   const state: HudState = {
-    tab: "",
     search: "",
     selectedId: "",
     favorites: [],
@@ -729,18 +724,21 @@ export function mountStampHud(
   const byId = new Map(catalog.stamps.map((stamp) => [stamp.id, stamp]));
   const shapes = indexShapes(catalog.stamps);
   /** Favorites and collections were put together stamp by stamp, so there every palette keeps its own place. */
-  const grouped = () => state.tab !== "favorites" && !collectionOf(state.tab);
+  const grouped = () => !group();
+  /** Favorites and collections are chosen like tags: "favorites", or "c:" and the collection's id. */
+  const isGroup = (key: string) => key === "favorites" || collectionIdOf(key) !== null;
+  const group = () => state.tags.find(isGroup) ?? "";
   let collections: Collection[] = readCollections();
   const collectionOf = (tab: string): Collection | null => {
     const id = collectionIdOf(tab);
     return id === null ? null : collections.find((item) => item.id === id) ?? null;
   };
-  /** A place's name: a collection's own name, else the category's. */
-  const placeLabel = (tab: string) => collectionOf(tab)?.name ?? (tab ? label(tab) : "All stamps");
+  /** What a tag, Favorites or a collection is called. */
+  const tagName = (key: string) => (key === "favorites" ? "Favorites" : collectionOf(key)?.name ?? key);
   function saveCollections(next: Collection[]): void {
     collections = next;
     writeCollections(collections);
-    gridKey = "";
+    dropLostCollections();
   }
   /** The arrow keys are on their way through the stamps. */
   let passing = false;
@@ -768,11 +766,18 @@ export function mountStampHud(
       render();
     });
   }
+  /** With more than one of Favorites and the collections chosen, a stamp is in all of them. */
+  function inOtherGroups(): FilterOptions["also"] {
+    const others = state.tags.filter((key) => isGroup(key) && key !== group()).map((key) => new Set(membersOf(key)));
+    return others.length ? ({ id }) => others.every((ids) => ids.has(id)) : undefined;
+  }
+
   function filterOptions(): FilterOptions {
     return {
-      members: collectionOf(state.tab)?.ids,
+      members: collectionOf(group())?.ids,
       withBlocks: state.blocks.length ? (blockIndex ? stampsUsingAll(blockIndex, state.blocks) : new Set<string>()) : null,
-      withTags: state.tags,
+      withTags: state.tags.filter((tag) => !isGroup(tag)),
+      also: inOtherGroups(),
     };
   }
 
@@ -786,8 +791,11 @@ export function mountStampHud(
   if (!Array.isArray(state.blocks)) state.blocks = [];
   // Tags come and go as the library is tidied.
   const tagsInUse = new Set(catalog.stamps.flatMap((stamp) => stamp.tags ?? []));
-  state.tags = Array.isArray(state.tags) ? state.tags.filter((tag) => tagsInUse.has(tag)) : [];
-  if (state.tab && state.tab !== "favorites" && !catalog.categories.includes(state.tab) && !collectionOf(state.tab)) state.tab = "";
+  state.tags = Array.isArray(state.tags) ? state.tags.filter((tag) => tagsInUse.has(tag) || tag === "favorites" || collectionOf(tag)) : [];
+  // From before Favorites and collections were chosen like tags.
+  const { tab: oldPlace = "" } = state as { tab?: string };
+  delete (state as { tab?: string }).tab;
+  if (!state.tags.length && (oldPlace === "favorites" || collectionOf(oldPlace))) state.tags = [oldPlace];
   if (state.selectedId && !catalog.stamps.some((stamp) => stamp.id === state.selectedId)) state.selectedId = "";
   if (!LIBRARY_SORTS.some((option) => option.value === state.sort)) state.sort = "catalog";
 
@@ -802,7 +810,6 @@ export function mountStampHud(
     localStorage.setItem(
       STORE,
       JSON.stringify({
-        tab: state.tab,
         search: state.search,
         selectedId: state.selectedId,
         favorites,
@@ -814,14 +821,9 @@ export function mountStampHud(
       }),
     );
     const hash = state.selectedId
-      ? `#/${encodeURIComponent(state.tab)}/${encodeURIComponent(state.selectedId)}`
-      : `#/${encodeURIComponent(state.tab)}`;
-    trail.record({ id: state.selectedId, tab: state.tab, search: state.search }, hash, passing);
-  }
-
-  /** The category list shows at the top level until something is typed in the search box. */
-  function showingCategories(): boolean {
-    return !state.tab && !narrowed();
+      ? `#/${encodeURIComponent(group() || "all")}/${encodeURIComponent(state.selectedId)}`
+      : `#/${encodeURIComponent(group())}`;
+    trail.record({ id: state.selectedId, tab: group(), search: state.search }, hash, passing);
   }
 
   /** Blocks or tags were chosen. */
@@ -833,13 +835,15 @@ export function mountStampHud(
   const known: Known = (kind, text) => {
     if (kind === "tag") {
       const low = text.toLowerCase();
-      return allTags.has(low) ? "whole" : [...allTags.keys()].some((tag) => tag.includes(low)) ? "part" : "none";
+      return namedTag(text) ? "whole" : [...allTags.keys(), ...groups().map((each) => each.low)].some((tag) => tag.includes(low)) ? "part" : "none";
     }
     if (!blockIndex) return "part";
     const plain = plainBlock(text);
     return namedBlock(text) ? "whole" : suggestBlocks(blockIndex, plain, 1, undefined, [], undefined, 0).length ? "part" : "none";
   };
-  const namedTag = (text: string) => allTags.get(text.toLowerCase());
+  /** Favorites and the collections, by the name to type. */
+  const groups = () => ["favorites", ...collections.map(({ id }) => collectionTab(id))].map((key) => ({ key, low: tagName(key).toLowerCase() }));
+  const namedTag = (text: string) => allTags.get(text.toLowerCase()) ?? groups().find(({ low }) => low === text.toLowerCase())?.key;
   const namedBlock = (text: string) => {
     const plain = plainBlock(text);
     return blockIndex && [...blockIndex.names].find(([id, name]) => name.toLowerCase() === plain || plainBlock(id) === plain)?.[0];
@@ -860,7 +864,8 @@ export function mountStampHud(
         const low = text.toLowerCase();
         const whole = namedTag(text);
         const tags = new Set(whole ? [whole] : [...tagsInUse].filter((tag) => tag.toLowerCase().includes(low)));
-        return [(stamp) => !!stamp.tags?.some((tag) => tags.has(tag))];
+        const put = new Set(groups().filter((each) => (whole ? each.key === whole : each.low.includes(low))).flatMap(({ key }) => membersOf(key)));
+        return [(stamp) => put.has(stamp.id) || !!stamp.tags?.some((tag) => tags.has(tag))];
       }
       if (!blockIndex) return [];
       const whole = namedBlock(text);
@@ -893,14 +898,19 @@ export function mountStampHud(
     if (searchBox().value !== state.search) searchBox().value = state.search;
     render();
   }
+  /** A collection that is gone, here or in another tab, cannot be chosen any more. */
+  function dropLostCollections(): void {
+    gridKey = "";
+    state.tags = state.tags.filter((key) => collectionIdOf(key) === null || collectionOf(key));
+  }
   function dropFilters(): void {
     state.blocks = [];
     state.tags = [];
   }
 
   function visibleStamps(): Stamp[] {
-    if (showingCategories()) return [];
-    const stamps = sortStamps(filterStamps(catalog.stamps, state.tab, typed().words, state.favorites, { ...filterOptions(), also: termsMatch() }), state.sort);
+    const tests = [inOtherGroups(), termsMatch()].filter((test) => test !== undefined);
+    const stamps = sortStamps(filterStamps(catalog.stamps, group(), typed().words, state.favorites, { ...filterOptions(), also: (stamp) => tests.every((test) => test(stamp)) }), state.sort);
     return grouped() ? onePerShape(stamps, state.selectedId, shapes.covers) : stamps;
   }
 
@@ -948,18 +958,20 @@ export function mountStampHud(
   mountBackdrops(
     (id) => {
       const stamp = byId.get(id);
-      return stamp ? stampBackdrop(backdrops, stamp, { collections, favorites: state.favorites, here: state.tab }) : "sky";
+      return stamp ? stampBackdrop(backdrops, stamp, { collections, favorites: state.favorites, here: group() }) : "sky";
     },
     (place) => placeBackdrop(backdrops, place),
   );
   const allTags = new Map(catalog.stamps.flatMap((stamp) => (stamp.tags ?? []).map((tag) => [tag.toLowerCase(), tag] as const)));
   /** What the background colour is for: the tag being looked for, else the place open, else every stamp. */
   function backdropPlace(): string {
-    const tag = state.tags.at(-1)?.toLowerCase() ?? typed().words.toLowerCase();
-    return allTags.has(tag) ? tagPlace(tag) : state.tab || EVERYWHERE;
+    const last = state.tags.at(-1) ?? "";
+    if (isGroup(last)) return last;
+    const tag = (last || typed().words).toLowerCase();
+    return allTags.has(tag) ? tagPlace(tag) : EVERYWHERE;
   }
   const backdropName = (place: string) =>
-    place === EVERYWHERE ? "everything else" : place.startsWith("tag:") ? `“${allTags.get(place.slice(4)) ?? place.slice(4)}” tag` : placeLabel(place);
+    place === EVERYWHERE ? "everything else" : place.startsWith("tag:") ? `“${allTags.get(place.slice(4)) ?? place.slice(4)}” tag` : isGroup(place) ? tagName(place) : label(place);
   function changeBackdrops(next: Backdrops): void {
     backdrops = next;
     writeBackdrops(backdrops);
@@ -973,93 +985,85 @@ export function mountStampHud(
     covers: shapes.covers,
     recent: () => recent.map((id) => byId.get(id)).filter((stamp): stamp is Stamp => !!stamp),
     favorites: () => state.favorites.map((id) => byId.get(id)).filter((stamp): stamp is Stamp => !!stamp),
-    label,
     open(stamp, picture) {
       takeOff(stamp.id, picture);
       // The library opens at it too, unless it shows it already.
-      if (state.tab !== stamp.category && !gridStamps.includes(stamp)) {
-        openCategory(stamp.category);
-        dropFilters();
-      }
+      makeRoomFor(stamp);
       pickStamp(stamp);
     },
-    openFavorites: () => openCategory("favorites"),
+    openFavorites: () => openGroup("favorites"),
   });
 
-  function openCategory(tab: string): void {
-    homeSearch = state.search;
-    state.tab = tab;
-    state.search = "";
-    searchBox().value = "";
+  /** Only what is in Favorites or a collection, from wherever it was chosen. */
+  function openGroup(key: string): void {
+    dropFilters();
+    state.tags = [key];
+    setSearch("");
     render();
     scroller().scrollTop = 0;
   }
 
-  function goBack(): boolean {
-    if (!state.tab) return false;
-    state.tab = "";
-    state.search = homeSearch;
-    homeSearch = "";
-    searchBox().value = state.search;
+  /** Every stamp again; false when they all show already. */
+  function goHome(): boolean {
+    if (!filtered() && !state.search.trim()) return false;
+    dropFilters();
+    setSearch("");
     render();
+    scroller().scrollTop = 0;
     return true;
+  }
+
+  /** The stamp is among those shown, itself or as a palette of its build. */
+  const showsHere = (stamp: Stamp) => (grouped() ? shapeIndex(gridStamps, stamp) >= 0 : gridStamps.some(({ id }) => id === stamp.id));
+  /** Every stamp again when this one is not among those shown; without drawing it yet. */
+  function makeRoomFor(stamp: Stamp): void {
+    if (showsHere(stamp)) return;
+    dropFilters();
+    setSearch("");
   }
 
   const searchBox = () => root.querySelector("#hud-search") as HTMLInputElement;
   const scroller = () => root.querySelector(".hud-library-scroll") as HTMLElement;
 
-  /** The stamps put in Favorites or a collection; null for a category. */
-  const membersOf = (tab: string) => (tab === "favorites" ? state.favorites : collectionOf(tab)?.ids ?? null);
-  const placeCount = (tab: string) => membersOf(tab)?.length ?? buildCount(tab);
+  /** The stamps put in Favorites or a collection. */
+  const membersOf = (key: string) => (key === "favorites" ? state.favorites : collectionOf(key)?.ids ?? []);
 
-  /** A place's first stamp, or a sign for one that is empty. */
-  function placePicture(tab: string): string {
-    const first = membersOf(tab)?.map((id) => byId.get(id)).find(Boolean) ?? (membersOf(tab) ? undefined : stampsIn(tab)[0]);
-    return first?.thumb
-      ? `<img class="hud-cat-thumb ${outlineOf(first)}" src="${esc(pictureOf(first))}" alt="" loading="lazy" decoding="async">`
-      : `<span class="hud-cat-thumb hud-cat-thumb-empty">${tab === "favorites" ? "★" : collectionOf(tab) ? icon("folderPlus", 14) : ""}</span>`;
+  const thumbHtml = (stamp: Stamp) => `<img class="hud-cat-thumb ${outlineOf(stamp)}" src="${esc(pictureOf(stamp))}" alt="" loading="lazy" decoding="async">`;
+
+  /** The first stamp in Favorites or a collection, or a sign for one that is empty. */
+  function groupPicture(key: string): string {
+    const first = membersOf(key).map((id) => byId.get(id)).find(Boolean);
+    return first?.thumb ? thumbHtml(first) : `<span class="hud-cat-thumb hud-cat-thumb-empty">${key === "favorites" ? "★" : icon("folderPlus", 14)}</span>`;
   }
 
-  /** Head (back button, place, count, search hint) and, at the top level, the category list. */
+  let byTag: Map<string, Stamp[]> | null = null;
+  /** The same tags with a picture each, of different builds where that can be. */
+  function withPictures(tags: TagCount[]): MenuTag[] {
+    if (!byTag) {
+      byTag = new Map();
+      for (const stamp of catalog.stamps) for (const tag of stamp.tags ?? []) {
+        if (!byTag.has(tag)) byTag.set(tag, []);
+        byTag.get(tag)!.push(stamp);
+      }
+    }
+    const used = new Set<string>();
+    return tags.map((tag) => {
+      // One named after the tag shows it best, then one with little else to it.
+      const rank = ({ name, tags = [], shape, id }: Stamp) => (used.has(shape ?? id) ? 100 : 0) + (name.toLowerCase().includes(tag.tag.toLowerCase()) ? 0 : 20) + tags.length;
+      const stamp = byTag!.get(tag.tag)?.filter(({ thumb }) => thumb).reduce((best, next) => (rank(next) < rank(best) ? next : best));
+      if (stamp) used.add(stamp.shape ?? stamp.id);
+      return { ...tag, picture: stamp ? thumbHtml(stamp) : "", attrs: placeBackdropAttrs(tagPlace(tag.tag)) };
+    });
+  }
+
+  /** Everything, or what is left of it. */
+  const placeName = () => (filtered() || state.search.trim() ? "Stamps" : "All stamps");
+
+  /** Head: the home button, the name that opens the tags, and the tools of a collection. */
   function renderNav(): void {
-    (root.querySelector("#hud-home") as HTMLButtonElement).disabled = !state.tab;
-    (root.querySelector("#hud-crumb-sep") as HTMLElement).hidden = !state.tab;
-    (root.querySelector("#hud-library-title") as HTMLElement).textContent = state.tab ? placeLabel(state.tab) : "Stamps";
-    searchBox().placeholder = state.tab ? `Search ${placeLabel(state.tab)}` : "Search stamps or blocks";
+    (root.querySelector("#hud-home") as HTMLButtonElement).disabled = !filtered() && !state.search.trim();
+    root.querySelector("#hud-library-title")!.innerHTML = placeNameHtml(placeName());
     renderPlaceTools();
-    const nav = root.querySelector("#hud-categories") as HTMLElement;
-    const q = typed().words.toLowerCase();
-    (root.querySelector("#hud-library-grid") as HTMLElement).hidden = showingCategories();
-    const sorting = !showingCategories();
-    root.querySelector(".hud-library-tools")!.classList.toggle("has-sort", sorting);
-    (root.querySelector("#hud-sort") as HTMLElement).inert = !sorting;
-    // With a block or tag chosen the builds that have it come first; the categories would only push them out of sight.
-    if (state.tab || filtered() || typed().terms.some(({ text }) => text)) {
-      nav.hidden = true;
-      return;
-    }
-    const tabs = ["favorites", ...collections.map((item) => collectionTab(item.id)), ...catalog.categories].filter(
-      (tab) => !q || placeLabel(tab).toLowerCase().includes(q),
-    );
-    nav.hidden = !tabs.length;
-    nav.innerHTML = tabs
-      .map((tab) => {
-        const members = membersOf(tab);
-        const count = placeCount(tab);
-        const mine = !!collectionOf(tab);
-        const thumb = placePicture(tab);
-        const holds = selectedStamp() && (members ? members.includes(state.selectedId) : selectedStamp()!.category === tab);
-        const check = sharing ? categoryCheckHtml(tab) : "";
-        const name = placeLabel(tab);
-        return `<button type="button" class="hud-cat${holds ? " active" : ""}${mine ? " hud-cat-collection" : ""}" data-tab="${esc(tab)}"${placeBackdropAttrs(tab)} title="Open ${esc(name)}">${check}${thumb}<span class="hud-cat-name">${esc(name)}</span><span class="hud-cat-count">${count}</span><span class="hud-cat-go" aria-hidden="true">›</span></button>`;
-      })
-      .join("");
-    if (!sharing && !q) {
-      nav.insertAdjacentHTML(
-        "beforeend",
-        `<button type="button" class="hud-cat hud-cat-new" title="Make an empty category to import into"><span class="hud-cat-thumb hud-cat-thumb-empty">+</span><span class="hud-cat-name">New category</span></button>`,
-      );
-    }
   }
 
   // The grid only holds the rows near the viewport (see virtualGrid.ts); the
@@ -1085,9 +1089,11 @@ export function mountStampHud(
   /** Why a search shows no stamps, and what would: "" without a search. */
   function whyEmpty(): string {
     const { words: q, terms, open } = typed();
-    if (open?.text && ideasShown.length) return `Nothing here ${open.kind === "tag" ? "is tagged" : "uses"} “${open.text}”. Choose one above${open.kind === "tag" && state.tab ? " to look in all stamps" : ""}.`;
+    if (open?.text && ideasShown.length) return `Nothing here ${open.kind === "tag" ? "is tagged" : "uses"} “${open.text}”. Choose one above${open.kind === "tag" && filtered() ? " to look in all stamps" : ""}.`;
     const unknown = terms.find(({ kind, text }) => text && known(kind, text) === "none");
     if (unknown) return `No ${unknown.kind === "tag" ? "tag" : "block"} is called “${unknown.text}”`;
+    const empty = state.tags.find((key) => isGroup(key) && !membersOf(key).length);
+    if (empty) return `Nothing in ${tagName(empty)} yet. The plus beside a stamp’s name puts it there.`;
     if (terms.some(({ text }) => text) || (filtered() && !q)) return "No stamps here have all of that. Take something off to see more.";
     if (!q) return "";
     return blockIdeas(q).length ? `No stamp has “${q}” in its name. Choose a block above to see what uses it.` : `No stamps match “${q}”`;
@@ -1103,21 +1109,19 @@ export function mountStampHud(
       const stamp = gridStamps[i];
       const src = pictureOf(stamp);
       const selected = stamp.id === state.selectedId ? " selected" : "";
-      const where = state.tab === stamp.category ? "" : ` · ${label(stamp.category)}`;
       if (sharing) {
-        html += shareTileHtml(stamp, src, where);
+        html += shareTileHtml(stamp, src);
         continue;
       }
       if (state.layout === "list") {
         const palettes = many ? shapes.palettesOf(stamp).length : 1;
-        const tail = where ? `<span class="hud-row-cat">${esc(label(stamp.category))}</span>` : "";
-        html += `<button type="button" class="hud-thumb hud-row${selected}" data-id="${esc(stamp.id)}"${backdropAttrs(stamp)} title="${esc(cardName(stamp, palettes) + where)}"><img class="${outlineOf(stamp)}" ${imgSrc(src)} alt="" decoding="async"><span class="hud-row-text"><span class="hud-row-name">${esc(cardName(stamp, palettes))}${tail}</span>${rowFactsHtml(stamp, palettes)}</span></button>`;
+        html += `<button type="button" class="hud-thumb hud-row${selected}" data-id="${esc(stamp.id)}"${backdropAttrs(stamp)} title="${esc(cardName(stamp, palettes))}"><img class="${outlineOf(stamp)}" ${imgSrc(src)} alt="" decoding="async"><span class="hud-row-text"><span class="hud-row-name">${esc(cardName(stamp, palettes))}</span>${rowFactsHtml(stamp, palettes)}</span></button>`;
         continue;
       }
       const palettes = many ? shapes.palettesOf(stamp).length : 1;
       const card = cardTile(stamp, palettes);
       const also = palettes > 1 ? `, ${palettes} palettes` : "";
-      html += `<button type="button" class="hud-thumb ${card.cls}${selected}" style="${card.style}" data-id="${esc(stamp.id)}"${backdropAttrs(stamp)} title="${esc(cardName(stamp, palettes) + also + where)}" aria-label="${esc(cardName(stamp, palettes) + also)}"><span class="card"><img ${imgSrc(src)} alt="" decoding="async">${countHtml(palettes)}</span></button>`;
+      html += `<button type="button" class="hud-thumb ${card.cls}${selected}" style="${card.style}" data-id="${esc(stamp.id)}"${backdropAttrs(stamp)} title="${esc(cardName(stamp, palettes) + also)}" aria-label="${esc(cardName(stamp, palettes) + also)}"><span class="card"><img ${imgSrc(src)} alt="" decoding="async">${countHtml(palettes)}</span></button>`;
     }
     return html;
   }
@@ -1132,12 +1136,11 @@ export function mountStampHud(
 
   /** Switch the stamps between thumbnails and a list with names; the scroll stays on the selection. */
   function setLayout(layout: LibraryLayout): void {
-    state.layout = layout;
+    libraryGrid().rescale(() => {
+      state.layout = layout;
+      applyLayout();
+    }, gridStamps.findIndex((s) => s.id === state.selectedId));
     save();
-    applyLayout();
-    const index = state.selectedId ? gridStamps.findIndex((s) => s.id === state.selectedId) : -1;
-    if (index >= 0) libraryGrid().reveal(index);
-    else libraryGrid().refresh();
     renderNav();
   }
 
@@ -1155,11 +1158,9 @@ export function mountStampHud(
   }
 
   function applyLayout(): void {
-    const { columns, categoryColumns, picture, lines, tagRows = 1 } = sizeNow();
+    const { columns, picture, lines, tagRows = 1 } = sizeNow();
     const panel = root.querySelector(".hud-library") as HTMLElement;
     panel.style.setProperty("--lib-columns", String(columns));
-    panel.style.setProperty("--cat-columns", String(categoryColumns));
-    panel.style.setProperty("--cat-font", categoryColumns > 3 ? "0.6rem" : "0.72rem");
     panel.style.setProperty("--row-pic", `${picture}px`);
     panel.style.setProperty("--row-lines", String(lines));
     panel.style.setProperty("--tag-rows", String(tagRows));
@@ -1171,7 +1172,6 @@ export function mountStampHud(
     const grid = root.querySelector("#hud-library-grid") as HTMLElement;
     grid.classList.toggle("as-list", state.layout === "list");
     grid.dataset.size = String(size);
-    (root.querySelector("#hud-categories") as HTMLElement).classList.toggle("as-grid", state.layout === "grid");
     for (const btn of root.querySelectorAll<HTMLButtonElement>(".hud-layout [data-layout]")) {
       btn.setAttribute("aria-pressed", String(btn.dataset.layout === state.layout));
     }
@@ -1224,17 +1224,15 @@ export function mountStampHud(
 
   function renderLibrary(): void {
     const grid = libraryGrid();
-    const memberKey = state.tab === "favorites" ? state.favorites.join(",") : collectionOf(state.tab)?.ids.join(",") ?? "";
-    const key = `${state.tab}\n${state.search}\n${memberKey}\n${state.sort}\n${state.blocks.join(",")}\n${state.tags.join(",")}\n${blockIndex ? 1 : 0}`;
+    const memberKey = state.tags.filter(isGroup).map((each) => membersOf(each).join(",")).join("|");
+    const key = `${state.search}\n${memberKey}\n${state.sort}\n${state.blocks.join(",")}\n${state.tags.join(",")}\n${blockIndex ? 1 : 0}`;
     if (key !== gridKey) {
       gridKey = key;
       gridStamps = visibleStamps();
       lastRevealedId = "";
       const count = root.querySelector("#hud-library-count") as HTMLElement;
       count.classList.toggle("found", narrowed());
-      count.textContent = showingCategories()
-        ? `${catalog.categories.length} categories`
-        : narrowed() ? `${gridStamps.length} found` : String(gridStamps.length);
+      count.textContent = `${gridStamps.length.toLocaleString("en-US")}${narrowed() ? " found" : ""}`;
       grid.setItems(gridStamps.length);
     }
     const open = selectedStamp();
@@ -1758,40 +1756,11 @@ export function mountStampHud(
   const picked = new Set<string>();
   const libraryPanel = () => root.querySelector(".hud-library") as HTMLElement;
 
-  const buildCounts = new Map<string, number>();
-  /** Different builds in a category, however many palettes each has. */
-  function buildCount(tab: string): number {
-    if (!buildCounts.has(tab)) buildCounts.set(tab, shapes.count(stampsIn(tab)));
-    return buildCounts.get(tab)!;
-  }
-
-  const byCategory = new Map<string, Stamp[]>();
-  function stampsIn(tab: string): Stamp[] {
-    if (tab === "favorites") return filterStamps(catalog.stamps, tab, "", state.favorites);
-    const mine = collectionOf(tab);
-    if (mine) return filterStamps(catalog.stamps, tab, "", [], { members: mine.ids });
-    if (!byCategory.size) {
-      for (const stamp of catalog.stamps) {
-        if (!byCategory.has(stamp.category)) byCategory.set(stamp.category, []);
-        byCategory.get(stamp.category)!.push(stamp);
-      }
-    }
-    return byCategory.get(tab) ?? [];
-  }
-
-  function categoryCheckHtml(tab: string): string {
-    const ids = stampsIn(tab).map((stamp) => stamp.id);
-    const count = ids.filter((id) => picked.has(id)).length;
-    const mark = count && count === ids.length ? "all" : count ? "some" : "none";
-    const text = count ? `${count} of ${ids.length} picked` : `Pick all ${ids.length}`;
-    return `<span class="cat-check ${mark}" data-cat-check role="checkbox" aria-checked="${mark === "all" ? "true" : mark === "some" ? "mixed" : "false"}" title="${esc(text)}"></span>`;
-  }
-
-  function shareTileHtml(stamp: Stamp, src: string, where: string): string {
+  function shareTileHtml(stamp: Stamp, src: string): string {
     const lic = licenceOf(stamp.src, catalog.sources);
     const on = picked.has(stamp.id) ? " picked" : "";
     const badge = (text: string) => `<span class="lic lic-${lic.kind}" title="${esc(lic.title)}">${esc(text)}</span>`;
-    const tip = esc(`${stamp.name}${where} · ${lic.short}`);
+    const tip = esc(`${stamp.name} · ${lic.short}`);
     const pic = `<img class="${outlineOf(stamp)}" ${imgSrc(src)} alt="" decoding="async" draggable="false">`;
     const pickBox = `<span class="pick-box" aria-hidden="true"></span>`;
     if (state.layout === "list") {
@@ -1813,7 +1782,7 @@ export function mountStampHud(
     renderShareBar();
   }
 
-  /** After many picks at once: redraw the visible tiles, the category checks and the bar. */
+  /** After many picks at once: redraw the visible tiles, and the bar. */
   function afterPicking(): void {
     renderNav();
     libraryGrid().refresh();
@@ -1825,18 +1794,17 @@ export function mountStampHud(
     const chosen = catalog.stamps.filter((stamp) => picked.has(stamp.id));
     (root.querySelector("#hud-share-count") as HTMLElement).textContent = packing
       ? (root.querySelector("#hud-share-count") as HTMLElement).textContent
-      : chosen.length ? `${chosen.length} picked` : "";
+      : chosen.length ? `${chosen.length.toLocaleString("en-US")} picked` : "";
     const mix = licenceMix(chosen.map((stamp) => stamp.src), catalog.sources);
     (root.querySelector("#hud-share-mix") as HTMLElement).innerHTML = [...mix]
       .map(([name, count]) => `<span>${count} ${esc(name)}</span>`)
       .join("");
-    const here = showingCategories() ? [] : gridStamps;
+    const here = gridStamps;
     const all = root.querySelector("#hud-share-all") as HTMLButtonElement;
     const allPicked = here.length > 0 && here.every((stamp) => picked.has(stamp.id));
     all.hidden = !here.length;
     all.textContent = allPicked ? `Unpick these ${here.length}` : `Pick all ${here.length} here`;
     (root.querySelector("#hud-share-go") as HTMLButtonElement).disabled = !chosen.length || packing;
-    if (!state.tab) renderNav();
     showShareBar(true);
     book?.refreshShare();
   }
@@ -1867,7 +1835,7 @@ export function mountStampHud(
       if (first) picked.add(first);
       renderShareBar();
       const index = state.selectedId ? gridStamps.findIndex((stamp) => stamp.id === state.selectedId) : -1;
-      if (index >= 0 && !showingCategories()) {
+      if (index >= 0) {
         libraryGrid().reveal(index);
         root.querySelector(`#hud-library-grid .hud-thumb[data-id="${CSS.escape(state.selectedId)}"]`)?.scrollIntoView({ block: "center" });
       } else libraryGrid().refresh();
@@ -1928,8 +1896,8 @@ export function mountStampHud(
 
   /** Stamps in the place and with the blocks and tags chosen, ignoring the typed search; undefined is every stamp. */
   function scopeIds(words = ""): Set<string> | undefined {
-    if (!state.tab && !filtered() && !words) return undefined;
-    return new Set(filterStamps(catalog.stamps, state.tab, words, state.favorites, filterOptions()).map((stamp) => stamp.id));
+    if (!filtered() && !words) return undefined;
+    return new Set(filterStamps(catalog.stamps, group(), words, state.favorites, filterOptions()).map((stamp) => stamp.id));
   }
 
   const blockName = (id: string) => blockIndex?.names.get(id) ?? id.replace(/^minecraft:/, "").replaceAll("_", " ");
@@ -1942,7 +1910,7 @@ export function mountStampHud(
     if (q.length < least) return [];
     needBlocks();
     if (!blockIndex) return [];
-    const key = JSON.stringify([q, words, state.tab, state.blocks, state.tags, state.tab === "favorites" ? state.favorites : collectionOf(state.tab)?.ids]);
+    const key = JSON.stringify([q, words, state.blocks, state.tags, state.tags.filter(isGroup).map(membersOf)]);
     // As many as there will be cards: a build's palettes share one, except where each is shown on its own.
     const buildOf = grouped() ? (id: string) => byId.get(id)?.shape ?? id : undefined;
     if (ideas.key !== key) ideas = { key, found: suggestBlocks(blockIndex, q, Infinity, scopeIds(words), state.blocks, buildOf, least) };
@@ -1951,10 +1919,16 @@ export function mountStampHud(
 
   /** The tags answering to `tag:`, the closest name first; without a name the ones on most builds here. */
   function tagIdeas(q: string, words: string): TagCount[] {
-    const here = state.tab || filtered() || words ? inScope(words) : catalog.stamps;
-    return commonTags(here, catalog.stamps, q, Infinity, grouped() ? undefined : (stamp) => stamp.id, state.tags)
+    const here = filtered() || words ? inScope(words) : catalog.stamps;
+    const buildOf = grouped() ? (stamp: Stamp) => stamp.shape ?? stamp.id : (stamp: Stamp) => stamp.id;
+    const mine = groups().filter(({ low }) => low.includes(q.toLowerCase())).map(({ key }) => {
+      const ids = new Set(membersOf(key));
+      const count = new Set(here.filter(({ id }) => ids.has(id)).map(({ id }) => id)).size;
+      return { tag: key, count: count > 1 ? count : ids.size };
+    });
+    return [...mine.filter(({ count }) => count), ...commonTags(here, catalog.stamps, q, Infinity, buildOf, state.tags)]
       .filter(({ tag }) => !state.tags.includes(tag))
-      .sort((a, b) => (q ? nameRank(a.tag, q) - nameRank(b.tag, q) : 0));
+      .sort((a, b) => (q ? nameRank(tagName(a.tag), q) - nameRank(tagName(b.tag), q) : 0));
   }
 
   /** The suggestions for the term being typed, as they were last drawn, and which of them Enter takes. */
@@ -1971,7 +1945,7 @@ export function mountStampHud(
     if (kind === "tag" && shapes.count(inScope(words)) < 2) {
       dropFilters();
       setSearch("");
-      Object.assign(state, { tab: "", tags: [text] });
+      state.tags = [text];
     }
     atIdea = 0;
     render();
@@ -2000,7 +1974,7 @@ export function mountStampHud(
         `<button type="button" class="block-chip on" data-unblock="${esc(id)}" title="Stop filtering by ${esc(blockName(id))}">${listIconHtml(id)}<span>${esc(blockName(id))}</span><span class="x" aria-hidden="true">×</span></button>`,
     );
     const tagChips = state.tags.map(
-      (tag) => `<button type="button" class="block-chip tag-chip on" data-untag="${esc(tag)}" title="Stop showing only stamps tagged ${esc(tag)}"><span>${esc(tag)}</span><span class="x" aria-hidden="true">×</span></button>`,
+      (tag) => `<button type="button" class="block-chip tag-chip on" data-untag="${esc(tag)}" title="Stop showing only stamps tagged ${esc(tagName(tag))}"><span>${esc(tagName(tag))}</span><span class="x" aria-hidden="true">×</span></button>`,
     );
     const group = (name: string, some: string[]) => (some.length ? `<span class="block-chips-label">${name}</span>${some.join("")}` : "");
     const { words, open } = typed();
@@ -2016,7 +1990,7 @@ export function mountStampHud(
     const now = Math.min(atIdea, ideasShown.length - 1);
     const users = (count: number) => `${count.toLocaleString("en-US")} ${noun}${count === 1 ? "" : "s"}`;
     const addTags = shownTags.map(
-      ({ tag, count }, at) => `<button type="button" class="block-idea tag-idea${at === now ? " now" : ""}" data-take-tag="${esc(tag)}" title="Show only the ${esc(users(count))} tagged ${esc(tag)}"><b>${esc(tag)}</b><small>${count.toLocaleString("en-US")}</small></button>`,
+      ({ tag, count }, at) => `<button type="button" class="block-idea tag-idea${at === now ? " now" : ""}" data-take-tag="${esc(tag)}" title="Show only the ${esc(users(count))} tagged ${esc(tagName(tag))}"><b>${esc(tagName(tag))}</b><small>${count.toLocaleString("en-US")}</small></button>`,
     );
     const add = shown.map(({ id, name, count }, at) => {
       return `<button type="button" class="block-idea${open && at === now ? " now" : ""}" data-block="${esc(id)}" title="${esc(`${name}: show only the ${users(count)} that ${count === 1 ? "uses" : "use"} it${chips.length ? " too" : ""}`)}">${listIconHtml(id)}<span><b>${esc(name)}</b><small>${users(count)}</small></span></button>`;
@@ -2074,7 +2048,7 @@ export function mountStampHud(
   /** Under the title of a collection: rename or delete it. */
   function renderPlaceTools(): void {
     const tools = root.querySelector("#hud-place-tools") as HTMLElement;
-    const mine = collectionOf(state.tab);
+    const mine = collectionOf(group());
     if (!mine) {
       tools.hidden = true;
       tools.innerHTML = "";
@@ -2090,7 +2064,7 @@ export function mountStampHud(
   function onPlaceToolsClick(event: Event): void {
     const tools = event.currentTarget as HTMLElement;
     const target = event.target as HTMLElement;
-    const mine = collectionOf(state.tab);
+    const mine = collectionOf(group());
     if (!mine) return;
     const reset = () => {
       tools.innerHTML = "";
@@ -2130,7 +2104,7 @@ export function mountStampHud(
       saveCollections(removeCollection(collections, mine.id));
       kept?.send({ do: "delete", id: mine.id });
       reset();
-      goBack();
+      render();
       return;
     }
     if (target.closest("[data-col-cancel]")) reset();
@@ -2150,10 +2124,8 @@ export function mountStampHud(
   /** Show favorites and collections as the book's server has them. */
   function adoptKept(next: Kept): void {
     if (JSON.stringify(next) === JSON.stringify({ favorites: keptFavorites(), collections: readCollections() })) return;
-    const away = collectionIdOf(state.tab) !== null && !next.collections.some((item) => collectionTab(item.id) === state.tab);
     saveCollections(next.collections);
     state.favorites = next.favorites;
-    if (away) state.tab = "";
     save(state.favorites);
     render();
   }
@@ -2166,7 +2138,7 @@ export function mountStampHud(
       state.favorites = kept;
     } else if (key === COLLECTIONS_KEY) {
       collections = readCollections();
-      gridKey = "";
+      dropLostCollections();
     } else if (key === GATHERED_KEY) refill(gathered, GATHERED_KEY);
     else if (key === BUILDS_KEY) refill(builds, BUILDS_KEY);
     else return;
@@ -2182,14 +2154,13 @@ export function mountStampHud(
     <aside class="hud-library" aria-label="Stamps">
       <div class="hud-library-head">
         <div class="hud-nav">
-          <button type="button" class="hud-home" id="hud-home" title="All categories (Backspace)" aria-label="All categories">${icon("bookOpen", 18)}</button>
-          <span class="hud-crumb-sep" id="hud-crumb-sep" aria-hidden="true" hidden>/</span>
-          <h2 id="hud-library-title">Stamps</h2>
+          <button type="button" class="hud-home" id="hud-home" title="All stamps (Backspace)" aria-label="All stamps">${icon("bookOpen", 18)}</button>
+          <h2><button type="button" class="hud-place" id="hud-library-title" title="Tags, Favorites and collections" aria-haspopup="dialog"></button></h2>
           <span class="hud-nav-count" id="hud-library-count"></span>
         </div>
         <input id="hud-search" type="search" placeholder="Search stamps or blocks" title="Type tag: for a tag or has: for a block" autocomplete="off">
         <div class="hud-block-filter" id="hud-block-filter" hidden></div>
-        <div class="hud-library-tools">
+        <div class="hud-library-tools has-sort">
           <span class="hud-layout" role="group" aria-label="Show as">
             <button type="button" data-layout="grid" title="Show as pictures (B switches)" aria-label="Pictures">${icon("grid", 15)}<b>Pictures</b></button>
             <button type="button" data-layout="list" title="Show as a list with names (B switches)" aria-label="List">${icon("rows", 15)}<b>List</b></button>
@@ -2202,7 +2173,6 @@ export function mountStampHud(
         <div class="hud-place-tools" id="hud-place-tools" hidden></div>
       </div>
       <div class="hud-library-scroll">
-        <nav id="hud-categories" class="hud-cat-list" aria-label="Categories"></nav>
         <div id="hud-library-grid" class="hud-library-grid"></div>
       </div>
       <button type="button" class="hud-pull" id="hud-pull" title="Pull out into the gallery (O)" aria-label="Open the gallery" tabindex="-1"></button>
@@ -2394,7 +2364,6 @@ export function mountStampHud(
     undo: root.querySelector("#hud-save-undo")!,
     save: root.querySelector("#hud-save-new")!,
   }, saving, {
-    place: () => label(selectedStamp()?.category ?? ""),
     palettes: () => {
       const stamp = selectedStamp();
       return stamp ? shapes.palettesOf(stamp).length : 1;
@@ -2409,7 +2378,7 @@ export function mountStampHud(
     if (!stamp) return;
     const { id, ...game } = await saveSwapped({ category: stamp.category, id: stamp.id, name, swaps: swapping.cells(), furniture: swapping.furniture(), layers });
     keepSaved({ id, name, from: { id: stamp.id, name: stamp.name }, ...game });
-    reopenAt(STORE, stamp.category, id);
+    reopenAt(STORE, id);
   }
   /** What the picker shows for the open stamp, kept to draw again once the block pictures arrive. */
   let swapInfo: SwapInfo | null = null;
@@ -2492,7 +2461,7 @@ export function mountStampHud(
   });
   root.querySelector("#hud-backdrop")!.addEventListener("click", () => backdropPicker!.press());
   /** The stamps of this place with the blocks and tags chosen, whatever else is typed. */
-  const inScope = (words = "") => filterStamps(catalog.stamps, state.tab, words, state.favorites, filterOptions());
+  const inScope = (words = "") => filterStamps(catalog.stamps, group(), words, state.favorites, filterOptions());
   /** Show only the stamps with a tag, among those shown already, or stop that. */
   function toggleTag(tag: string): void {
     if (state.tags.includes(tag)) state.tags = state.tags.filter((other) => other !== tag);
@@ -2502,39 +2471,30 @@ export function mountStampHud(
       // Next to alone here: look everywhere.
       if (shapes.count(inScope()) < 2) {
         dropFilters();
-        Object.assign(state, { tab: "", tags: [tag] });
+        state.tags = [tag];
       }
     }
     render();
     scroller().scrollTop = 0;
   }
-  /** All of a place, as its count says. */
+  /** Every stamp, or those in Favorites or a collection among the ones shown already. */
   function goTo(tab: string): void {
-    dropFilters();
-    if (tab) openCategory(tab);
-    else if (!goBack()) {
-      state.search = searchBox().value = "";
-      render();
-    }
+    if (tab) toggleTag(tab);
+    else goHome();
     book?.toStart();
   }
-  // Only the open book has the button.
-  const noPlace = document.createElement("button");
+  const placeButton = root.querySelector<HTMLButtonElement>("#hud-library-title")!;
+  placeButton.addEventListener("click", () => placeMenu.press());
   const placeMenu = mountPlaceMenu({
-    button: () => document.querySelector<HTMLButtonElement>(".book-view .book-place") ?? noPlace,
+    button: () => document.querySelector<HTMLButtonElement>(".book-view .book-place") ?? placeButton,
     places: () => [
       { tab: "", label: "All stamps", count: shapes.count(catalog.stamps), unit: "build", picture: `<span class="hud-cat-thumb hud-cat-thumb-empty">${icon("bookOpen", 18)}</span>`, attrs: "" },
-      ...["favorites", ...collections.map((item) => collectionTab(item.id)), ...catalog.categories].map((tab) => ({
-        tab,
-        label: placeLabel(tab),
-        count: placeCount(tab),
-        unit: membersOf(tab) ? "stamp" : "build",
-        picture: placePicture(tab),
-        attrs: placeBackdropAttrs(tab),
-      })),
+      ...groups().map(({ key }) => ({ tab: key, label: tagName(key), count: membersOf(key).length, unit: "stamp", picture: groupPicture(key), attrs: placeBackdropAttrs(key) })),
     ],
-    tab: () => state.tab,
-    tags: (query) => commonTags(state.tab || filtered() ? inScope() : catalog.stamps, catalog.stamps, query, 24, grouped() ? undefined : (stamp) => stamp.id, state.tags),
+    tags(query) {
+      const found = commonTags(filtered() ? inScope() : catalog.stamps, catalog.stamps, query, MENU_TAGS, grouped() ? undefined : (stamp) => stamp.id, state.tags);
+      return [...withPictures(found.slice(0, MENU_PICTURES)), ...found.slice(MENU_PICTURES)];
+    },
     tagsOn: () => state.tags,
     goTo,
     toggleTag(tag) {
@@ -2544,10 +2504,9 @@ export function mountStampHud(
   });
   const corner = root.querySelector<HTMLElement>(".hud-corner")!;
   book = mountBookView({
-    stamps: () => (showingCategories() ? onePerShape(sortStamps(catalog.stamps, state.sort), state.selectedId, shapes.covers) : gridStamps),
-    place: () => placeLabel(state.tab),
+    stamps: () => gridStamps,
+    place: placeName,
     placeMenu,
-    tab: () => state.tab,
     goTo,
     search: () => state.search,
     setSearch: typeSearch,
@@ -2560,9 +2519,7 @@ export function mountStampHud(
     palettes: (stamp) => (grouped() ? shapes.palettesOf(stamp).length : 1),
     open: (stamp, picture) => {
       takeOff(stamp.id, picture);
-      const here = grouped() ? shapeIndex(gridStamps, stamp) >= 0 : gridStamps.some((item) => item.id === stamp.id);
-      // One stop on the way back, not one for the category and one for the stamp.
-      if (!here) Object.assign(state, { tab: stamp.category, search: (searchBox().value = ""), blocks: [], tags: [] });
+      makeRoomFor(stamp);
       pickStamp(stamp);
     },
     all: () => catalog.stamps,
@@ -2576,10 +2533,7 @@ export function mountStampHud(
     rename,
     describeAs: (id, text) => describe(id, "description", text),
     game: gameMenu,
-    toCategories() {
-      goBack();
-      book?.leave();
-    },
+    toPanel: () => book?.leave(),
     sorts: () => LIBRARY_SORTS,
     sort: () => state.sort,
     setSort(value) {
@@ -2633,7 +2587,6 @@ export function mountStampHud(
     details: loadMaterials,
     paintIcons: (el) => paintMaterialIcons(el),
     iconHtml: listIconHtml,
-    label,
   });
   shadeEdges(root.querySelector<HTMLElement>(".hud-library-scroll")!);
   root.querySelector("#hud-book-open")!.addEventListener("click", () => book?.open());
@@ -2646,7 +2599,7 @@ export function mountStampHud(
   fold(".hud-library", ".hud-library-head", "library", "stamps");
   fold("#hud-palettes", "#hud-palettes h2", "palettes", "palettes");
   fold("#hud-mix", "#hud-mix h2", "mix", "composition");
-  root.querySelector("#hud-home")!.addEventListener("click", () => goBack());
+  root.querySelector("#hud-home")!.addEventListener("click", () => goHome());
   root.querySelector(".hud-layout")!.addEventListener("click", (event) => {
     const btn = (event.target as HTMLElement).closest<HTMLButtonElement>("[data-layout]");
     if (btn) setLayout(btn.dataset.layout as LibraryLayout);
@@ -2659,53 +2612,6 @@ export function mountStampHud(
     scroller().scrollTop = 0;
   });
   applyLayout();
-  /** Swap the New category row for a name box; Enter makes the category and opens it. */
-  function startNewCategory(row: HTMLElement): void {
-    const form = document.createElement("form");
-    form.className = "hud-cat hud-cat-form";
-    form.innerHTML = `<input type="text" maxlength="40" placeholder="Category name" aria-label="New category name" required><button type="submit">Create</button><span class="hud-cat-error" role="status"></span>`;
-    row.replaceWith(form);
-    const input = form.querySelector("input")!;
-    const error = form.querySelector<HTMLElement>(".hud-cat-error")!;
-    input.focus();
-    input.addEventListener("keydown", (event) => {
-      if (event.key === "Escape") {
-        event.stopPropagation();
-        render();
-      }
-    });
-    form.addEventListener("submit", async (event) => {
-      event.preventDefault();
-      form.classList.add("busy");
-      error.textContent = "";
-      try {
-        reopenAt(STORE, await createCategory(input.value));
-      } catch (problem) {
-        error.textContent = problem instanceof Error ? problem.message : String(problem);
-        form.classList.remove("busy");
-      }
-    });
-  }
-
-  root.querySelector("#hud-categories")!.addEventListener("click", (event) => {
-    const add = (event.target as HTMLElement).closest<HTMLElement>(".hud-cat-new");
-    if (add) {
-      startNewCategory(add);
-      return;
-    }
-    const btn = (event.target as HTMLElement).closest<HTMLButtonElement>(".hud-cat[data-tab]");
-    if (!btn) return;
-    if (sharing && (event.target as HTMLElement).closest("[data-cat-check]")) {
-      const ids = stampsIn(btn.dataset.tab!).map((stamp) => stamp.id);
-      const all = ids.length > 0 && ids.every((id) => picked.has(id));
-      for (const id of ids) setPicked(id, !all, false);
-      afterPicking();
-      return;
-    }
-    openCategory(btn.dataset.tab!);
-    // A phone shows them in the gallery, except while picking some to share.
-    if (!sharing && document.documentElement.hasAttribute("data-phone")) book?.open();
-  });
   fold(".hud-materials", ".hud-materials-head", "materials", "materials");
   fold(".hud-info", ".hud-info-head", "block-info", "block info");
   root.querySelectorAll<HTMLButtonElement>("[data-list]").forEach((tab) =>
@@ -2747,7 +2653,7 @@ export function mountStampHud(
     if (!stamp) return;
     const go = target.closest<HTMLElement>("[data-open-tab]");
     if (go) {
-      openCategory(go.dataset.openTab!);
+      openGroup(go.dataset.openTab!);
       return;
     }
     const gather = target.closest<HTMLElement>("[data-gather]")?.dataset.gather;
@@ -2846,29 +2752,31 @@ export function mountStampHud(
     const hash = location.hash.replace(/^#\/?/, "");
     if (!hash) return null;
     const [tab, id] = hash.split("/");
-    return { tab: tab ? decodeURIComponent(tab) : "", id: id ? decodeURIComponent(id) : "" };
+    // Links from when the folders were places to go still open their stamp.
+    const place = tab ? decodeURIComponent(tab) : "";
+    return { tab: place === "favorites" || collectionOf(place) ? place : "", id: id ? decodeURIComponent(id) : "" };
   };
   const opened = parseHash();
-  if (opened) state.tab = opened.tab;
+  if (opened?.tab && !state.tags.includes(opened.tab)) state.tags = [opened.tab];
   // Only an address opens a stamp; without one the start page offers the last.
   state.selectedId = opened && byId.has(opened.id) ? opened.id : "";
   /** Back at a stamp that was open before. The library stays where it is when it shows that stamp, else it goes back too. */
   function returnTo(stamp: Stamp, tab: string, search: string): void {
-    const shows = () => (grouped() ? shapeIndex(gridStamps, stamp) >= 0 : gridStamps.includes(stamp));
     const go = (place: string, words: string) => {
-      state.tab = place;
-      state.search = searchBox().value = words;
+      dropFilters();
+      if (place === "favorites" || collectionOf(place)) state.tags = [place];
+      setSearch(words);
     };
     state.selectedId = stamp.id;
-    if (!shows()) {
-      dropFilters();
-      go(tab === "favorites" || catalog.categories.includes(tab) || collectionOf(tab) ? tab : "", search);
-      if (!visibleStamps().some((item) => item.id === stamp.id)) go(stamp.category, "");
+    if (!showsHere(stamp)) {
+      go(tab, search);
+      const found = visibleStamps();
+      if (grouped() ? shapeIndex(found, stamp) < 0 : !found.includes(stamp)) go("", "");
     }
     render();
     show(stamp);
   }
-  // Back and Forward, and a link pasted into an open tab (or typed in the address bar), which opens that category and stamp.
+  // Back and Forward, and a link pasted into an open tab (or typed in the address bar), which opens that stamp.
   window.addEventListener("popstate", () => {
     const stop = trail.arrived();
     if (sharing) setSharing(false);
@@ -2884,7 +2792,8 @@ export function mountStampHud(
     const another = stamp && stamp.id !== state.selectedId;
     // Both at once, so it is one stop.
     if (another) state.selectedId = stamp.id;
-    if (next.tab !== state.tab) openCategory(next.tab);
+    if (next.tab && next.tab !== group()) openGroup(next.tab);
+    if (another) makeRoomFor(stamp);
     if (another) pickStamp(stamp);
   });
 
@@ -2917,9 +2826,7 @@ export function mountStampHud(
     search,
     store: STORE,
     known: new Set(catalog.stamps.map((s) => s.id)),
-    categories: catalog.categories,
-    label,
-    currentCategory: () => (state.tab === "favorites" ? "" : state.tab),
+    folders: catalog.categories,
     onCatalog: (entries) => {
       const names = new Map(entries.map((entry) => [entry.id, entry.name]));
       const renamed = catalog.stamps.filter((stamp) => (names.get(stamp.id) ?? stamp.name) !== stamp.name);
@@ -2989,7 +2896,7 @@ export function mountStampHud(
         const stamp = catalog.stamps.find((item) => item.id === stampId);
         if (stamp) {
           state.selectedId = stamp.id;
-          if (!gridStamps.some((item) => item.id === stamp.id)) state.tab = stamp.category;
+          makeRoomFor(stamp);
         }
       }
       render();
@@ -2997,7 +2904,7 @@ export function mountStampHud(
     selected: selectedStamp,
     pick(stampId) {
       const stamp = byId.get(stampId);
-      if (!stamp || (grouped() ? shapeIndex(gridStamps, stamp) < 0 : !gridStamps.includes(stamp))) return false;
+      if (!stamp || !showsHere(stamp)) return false;
       pickStamp(stamp);
       return true;
     },
@@ -3011,7 +2918,7 @@ export function mountStampHud(
       search.focus();
       search.select();
     },
-    back: goBack,
+    back: goHome,
     start: goToStart,
     gallery: { home: goToStart, open: () => book?.open(), leave: () => book?.leave(), isOpen: () => Boolean(book?.isOpen()) },
     surprise: () => startPage.surprise(),

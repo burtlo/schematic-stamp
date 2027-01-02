@@ -15,7 +15,7 @@ describe("similar builds", () => {
     assert.deepEqual(similarBuilds(cozy, all).map(({ id }) => id), ["twin", "lodge-2", "near"]);
     assert.deepEqual(similarBuilds(cozy, all, 1).map(({ id }) => id), ["twin"]);
   });
-  it("leaves out tags that only repeat the name or the category", () => {
-    assert.deepEqual(tellingTags({ ...build("x"), name: "Silver Brewer", category: "redstone", tags: ["silver brewer", "redstone", "brew", "wireless", "wireless"] }), ["brew", "wireless"]);
+  it("leaves out tags that only repeat the name", () => {
+    assert.deepEqual(tellingTags({ ...build("x"), name: "Silver Brewer", category: "redstone", tags: ["silver brewer", "redstone", "brew", "wireless", "wireless"] }), ["redstone", "brew", "wireless"]);
   });
 });

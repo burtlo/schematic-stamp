@@ -203,6 +203,13 @@ class ListViewDetailTests(unittest.TestCase):
         self.assertEqual((row["tags"], row["words"]), (["sofa"], ["couch"]))
         self.assertNotIn("words", slim_record(record))
 
+    def test_a_folder_name_is_a_tag_only_when_it_says_what_the_stamp_is(self) -> None:
+        from shopping_list import slim_record
+
+        circuit = {"id": "a", "category": "redstone", "name": "A", "size": "1×1×1", "tags": ["redstone", "clock"]}
+        self.assertEqual(slim_record(circuit)["tags"], ["redstone", "clock"])
+        self.assertEqual(slim_record({**circuit, "category": "others", "tags": ["others", "clock"]})["tags"], ["clock"])
+
     def test_blocks_index_follows_catalog_order(self) -> None:
         from shopping_list import write_blocks_json
         stamps = [

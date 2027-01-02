@@ -93,28 +93,6 @@ input, textarea, .stamp-about {
   text-transform: uppercase;
   color: var(--gold);
 }
-.hud-cat {
-  display: flex;
-  width: 100%;
-  justify-content: space-between;
-  align-items: center;
-  text-align: left;
-  padding: 0.35rem 0.5rem;
-  border-radius: 6px;
-  border: 1px solid rgba(var(--fg-rgb), 0.2);
-  background: rgba(var(--fg-rgb), 0.06);
-  color: var(--text);
-  font: inherit;
-  cursor: pointer;
-}
-.hud-cat span { color: var(--muted); }
-.hud-cat:hover { background: rgba(var(--fg-rgb), 0.12); }
-.hud-cat.active {
-  background: rgba(var(--accent-rgb), 0.18);
-  border-color: var(--gold);
-  color: var(--gold);
-}
-
 .hud-library {
   top: 0.75rem;
   right: 0.75rem;
@@ -865,7 +843,7 @@ h2.collapsible-head { display: flex; align-items: center; min-height: var(--hud-
 /* Block info stays pinned to the bottom right, whatever sits above it. */
 .hud-col > .hud-info { margin-top: auto; }
 
-/* Stamps panel: one place that pushes from the category list into a category and back. */
+/* Stamps panel: every stamp, narrowed by tags, blocks and words. */
 .hud-nav {
   display: flex;
   align-items: center;
@@ -881,6 +859,11 @@ h2.collapsible-head { display: flex; align-items: center; min-height: var(--hud-
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* The name opens the tags, like the one in the gallery. */
+.hud-nav h2:has(> .hud-place) { min-width: 0; flex: 0 1 auto; }
+.hud-place { display: inline-flex; align-items: center; gap: 0.3rem; max-width: 100%; min-height: 2rem; padding: 0.15rem 0.35rem; border: 1px solid transparent; border-radius: 8px; background: none; color: inherit; font: inherit; cursor: pointer; }
+.hud-place:hover { border-color: var(--gold); background: rgba(var(--fg-rgb), 0.06); }
+.hud-place svg { flex: none; opacity: 0.8; }
 .hud-nav-count { color: var(--muted); font-size: 0.75rem; white-space: nowrap; }
 /* How many a search or a block left. */
 .hud-nav-count.found { color: var(--text); font-weight: 600; }
@@ -899,7 +882,7 @@ h2.collapsible-head { display: flex; align-items: center; min-height: var(--hud-
 .hud-library.sharing .hud-book-open { display: none; }
 .hud-library .hud-book-open:hover svg { transform: scale(1.15); }
 .hud-library .hud-book-open svg { transition: transform 0.15s ease; }
-/* Categories: Pictures / List fill the row. Inside a category they slide left to make room for the sort menu. */
+/* Pictures / List, and the sort menu beside them. */
 .hud-library-tools {
   --tools-ease: cubic-bezier(0.16, 1, 0.3, 1);
   gap: 0;
@@ -993,42 +976,6 @@ h2.collapsible-head { display: flex; align-items: center; min-height: var(--hud-
   .hud-layout, .hud-sort, .has-sort .hud-sort { transition: none; }
 }
 
-/* Categories as pictures: tiles with the name under the picture. */
-.hud-cat-list.as-grid {
-  display: grid;
-  grid-template-columns: repeat(var(--cat-columns, 3), minmax(0, 1fr));
-  gap: 0.45rem;
-}
-.hud-cat-list.as-grid .hud-cat {
-  flex-direction: column;
-  align-items: stretch;
-  gap: 0.25rem;
-  padding: 4px 4px 0.35rem;
-  transition: background 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
-}
-.hud-cat-list.as-grid .hud-cat:hover { transform: translateY(-1px); }
-.hud-cat-list.as-grid .hud-cat-thumb {
-  flex: none;
-  width: 100%;
-  height: auto;
-  aspect-ratio: 1;
-}
-.hud-cat-list.as-grid .hud-cat-name {
-  font-size: var(--cat-font, 0.72rem);
-  font-weight: 600;
-  text-align: center;
-  white-space: normal;
-  overflow-wrap: anywhere;
-  hyphens: auto;
-  line-height: 1.15;
-  min-height: 2.3em;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-.hud-cat-list.as-grid .hud-cat-count { font-size: 0.68rem; text-align: center; }
-.hud-cat-list.as-grid .hud-cat-go { display: none; }
-
 /* List view: one row per stamp, picture on the left, name and a line of details beside it. */
 .hud-library-grid.as-list { grid-template-columns: 1fr; gap: 4px; }
 .hud-library-grid.as-list .hud-row {
@@ -1057,7 +1004,6 @@ h2.collapsible-head { display: flex; align-items: center; min-height: var(--hud-
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.hud-row-cat { margin-left: 0.4rem; font-weight: 400; color: var(--muted); font-size: 0.7rem; }
 .hud-row-detail {
   font-size: 0.72rem;
   color: var(--muted);
@@ -1067,7 +1013,7 @@ h2.collapsible-head { display: flex; align-items: center; min-height: var(--hud-
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
-/* Breadcrumb: the book is the home of every category; it reads "you are here" until a category opens. */
+/* The book leads back to every stamp; it reads "you are here" while they all show. */
 .hud-home {
   flex: 0 0 auto;
   display: flex;
@@ -1085,32 +1031,7 @@ h2.collapsible-head { display: flex; align-items: center; min-height: var(--hud-
 }
 .hud-home:not(:disabled):hover { background: rgba(var(--fg-rgb), 0.12); border-color: var(--gold); color: var(--gold); }
 .hud-home:disabled { color: var(--gold); border-color: transparent; background: transparent; cursor: default; }
-.hud-crumb-sep {
-  flex: 0 0 auto;
-  margin: 0 -0.1rem;
-  color: var(--muted);
-  opacity: 0.55;
-  font-size: 1.2rem;
-  font-weight: 300;
-  line-height: 1;
-}
-.hud-crumb-sep[hidden] { display: none; }
-.hud-cat-list {
-  display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
-  padding-right: 0.45rem;
-}
-.hud-cat-list[hidden], .hud-library-grid[hidden] { display: none; }
-.hud-cat-list:not([hidden]) + .hud-library-grid:not([hidden]) {
-  margin-top: 0.6rem;
-  border-top: 1px solid var(--line);
-}
-.hud-cat-list .hud-cat {
-  gap: 0.6rem;
-  padding: 0.3rem 0.45rem 0.3rem 0.3rem;
-  justify-content: flex-start;
-}
+.hud-library-grid[hidden] { display: none; }
 .hud-cat-thumb {
   --cat-pic: calc(var(--row-pic, 52px) - 8px);
   flex: 0 0 var(--cat-pic);
@@ -1127,9 +1048,6 @@ h2.collapsible-head { display: flex; align-items: center; min-height: var(--hud-
   color: var(--gold);
   font-size: 1.2rem;
 }
-.hud-cat-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.hud-cat-list .hud-cat span.hud-cat-name { color: inherit; }
-.hud-cat-go { color: var(--muted); font-size: 1.1rem; }
 
 /* Camera toolbar: icon + label buttons in the character editor's style. */
 .camera-toolbar {
@@ -1714,24 +1632,6 @@ kbd {
 .hud-library-grid.as-list .share-row .share-pic img { width: 100%; height: 100%; border-radius: 0; }
 .hud-library-grid.as-list .share-row .lic { position: static; }
 
-.cat-check {
-  flex: 0 0 18px;
-  width: 18px;
-  height: 18px;
-  border-radius: 4px;
-  border: 1.5px solid rgba(var(--fg-rgb), 0.5);
-  display: grid;
-  place-items: center;
-  font-size: 12px;
-  font-weight: 800;
-  line-height: 1;
-}
-.cat-check:hover { border-color: var(--gold); }
-.hud-cat-list .hud-cat .cat-check.all,
-.hud-cat-list .hud-cat .cat-check.some { background: var(--gold); border-color: var(--gold); color: #1a1405; }
-.cat-check.all::after { content: "✓"; }
-.cat-check.some::after { content: "–"; }
-
 .hud-share-bar {
   display: flex;
   flex-direction: column;
@@ -1814,20 +1714,10 @@ kbd {
   font: inherit; font-size: 0.8rem; font-weight: 600; padding: 4px 8px; text-align: left;
 }
 .stamp-import-pop .pop-title svg { width: 14px; height: 14px; flex: none; }
-.stamp-import-pop .pop-title .into { color: var(--text); opacity: 0; transition: opacity 140ms 60ms; }
-.stamp-import-pop.open .pop-title .into { opacity: 1; }
-.stamp-import-pop .pop-title .where { color: var(--accent); }
 .stamp-import-pop .pop-title .caret { margin-left: auto; font-size: 0.65rem; opacity: 0.8; }
-.stamp-import-pop .pick-category { display: flex; align-items: center; gap: 8px; padding: 0 14px 10px; color: var(--muted); }
 @media (prefers-reduced-motion: reduce) {
-  .pop-out, .stamp-import-pop .pop-title .into { transition: none; }
+  .pop-out { transition: none; }
 }
-.stamp-import-pop .pick-category[hidden] { display: none; }
-.stamp-import-pop select {
-  flex: 1; background: var(--input-bg); color: var(--text); border: 1px solid var(--line);
-  border-radius: 6px; font: inherit; padding: 4px 6px;
-}
-.stamp-import-pop select option { background: rgb(var(--panel-rgb)); }
 .stamp-import-pop .way { padding: 12px 14px; border-bottom: 1px solid var(--line); }
 .stamp-import-pop h3 {
   display: flex; align-items: center; gap: 6px; margin: 0 0 8px;
@@ -1877,18 +1767,6 @@ kbd {
 }
 .stamp-import-pop.busy .way { opacity: 0.5; pointer-events: none; }
 
-.hud-cat-new { border-style: dashed; }
-.hud-cat-new .hud-cat-thumb { display: grid; place-items: center; font-size: 1.2rem; color: var(--accent); }
-.hud-cat-form { display: flex; flex-wrap: wrap; gap: 6px; padding: 0.35rem 0.45rem; }
-.hud-cat-form input {
-  flex: 1; min-width: 0; background: var(--input-bg); color: var(--text);
-  border: 1px solid var(--line); border-radius: 6px; font: inherit; padding: 4px 6px;
-}
-.hud-cat-form button {
-  background: rgba(var(--accent-rgb), 0.14); color: var(--accent); border: 1px solid rgba(var(--accent-rgb), 0.45);
-  border-radius: 6px; font: inherit; padding: 4px 8px; cursor: pointer;
-}
-.hud-cat-form.busy { opacity: 0.6; pointer-events: none; }
 .hud-cat-error { flex-basis: 100%; color: #e07a7a; font-size: 0.75rem; }
 .hud-cat-error:empty { display: none; }
 
@@ -2072,7 +1950,6 @@ kbd {
 .book-frame { position: absolute; z-index: -1; inset: -1px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
 .book-nav, .book-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
 .book-nav { min-height: var(--hud-btn); }
-.book-nav .hud-crumb-sep[hidden] { display: none; }
 .book-foot { display: flex; align-items: center; min-height: 2rem; margin: 0.45rem 0.45rem 0 0; padding-left: 7.1rem; }
 .book-foot .hud-corner { left: 0.75rem; bottom: 0.5rem; }
 /* On the panel's edge where the gallery has its own: pull it, or click. */
@@ -2108,7 +1985,7 @@ kbd {
 .book-head .book-place:hover { border-color: var(--gold); background: rgba(var(--fg-rgb), 0.06); }
 .place-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .book-place svg, .place-menu .pop-head svg { position: static; flex: none; opacity: 0.8; }
-/* The categories with their pictures, and the tags, see placeMenu.ts. Its top is the button, name and all. */
+/* Favorites, the collections and the tags with their pictures, see placeMenu.ts. Its top is the button, name and all. */
 .place-menu { z-index: 300; border-color: var(--gold); font-size: 0.85rem; }
 .place-menu:not([hidden]) { display: flex; flex-direction: column; }
 .place-menu > * { flex: none; }
@@ -2124,18 +2001,19 @@ kbd {
 .place-list button[data-backdrop] img, .place-list img { background: var(--backdrop, var(--thumb-bg)); }
 .place-list small { display: block; color: var(--muted); font-size: 0.75rem; font-weight: 400; }
 .place-list button:hover { background: rgba(var(--fg-rgb), 0.07); }
-.place-list [aria-current] { border-color: var(--gold); color: var(--gold); }
+.place-list button[aria-pressed="true"] { border-color: var(--gold); color: var(--gold); }
 .place-tags { margin-top: 0.6rem; padding-top: 0.55rem; border-top: 1px solid var(--line); }
 .place-list[hidden] + .place-tags { margin-top: 0; padding-top: 0.2rem; border-top: 0; }
+.place-tags .place-list + .place-chips:not(:empty) { margin-top: 0.5rem; }
 .place-tags h3 { margin: 0 0 0.4rem; color: var(--muted); font-size: 0.8rem; font-weight: 400; }
-.place-tags div { display: flex; flex-wrap: wrap; gap: 0.3rem; }
-.place-tags button { display: inline-flex; align-items: baseline; gap: 0.35rem; padding: 0.25rem 0.55rem; border: 1px solid var(--line); border-radius: 8px; background: rgba(var(--fg-rgb), 0.05); color: var(--text); font: inherit; font-size: 0.8rem; cursor: pointer; }
-.place-tags button:hover { border-color: rgba(var(--fg-rgb), 0.4); }
-.place-tags button[aria-pressed="true"] { border-color: var(--gold); color: var(--gold); }
-.place-tags small { color: var(--muted); font-size: 0.72rem; }
+.place-chips { display: flex; flex-wrap: wrap; gap: 0.3rem; }
+.place-chips button { display: inline-flex; align-items: baseline; gap: 0.35rem; padding: 0.25rem 0.55rem; border: 1px solid var(--line); border-radius: 8px; background: rgba(var(--fg-rgb), 0.05); color: var(--text); font: inherit; font-size: 0.8rem; cursor: pointer; }
+.place-chips button:hover { border-color: rgba(var(--fg-rgb), 0.4); }
+.place-chips button[aria-pressed="true"] { border-color: var(--gold); color: var(--gold); }
+.place-chips small { color: var(--muted); font-size: 0.72rem; }
 .place-menu :is(.place-list, .place-tags) button:focus-visible { outline: 2px solid var(--gold); outline-offset: -2px; }
 .place-none { margin: 0; padding: 0.3rem 0.2rem; color: var(--muted); }
-:root[data-phone] .place-tags button { min-height: 2.25rem; align-items: center; }
+:root[data-phone] .place-chips button { min-height: 2.25rem; align-items: center; }
 .book-search { flex: 1 1 12rem; min-width: 8rem; }
 .book-layout { display: inline-flex; }
 .book-layout button { display: inline-flex; align-items: center; gap: 0.35rem; border-radius: 0; }
@@ -2871,7 +2749,7 @@ button.page-over:hover { background: rgba(12, 20, 38, 0.85); }
 :root[data-phone]:not([data-pane="stamps"]) .hud-library,
 :root[data-phone]:not([data-pane="build"]) :is(.hud-materials, .hud-mix, .hud-palettes, .hud-info) { display: none; }
 :root[data-phone] :is(.hud-library, .hud-materials) .panel-fold { display: none; }
-/* The Stamps tab leads to the full-screen book; the panel behind it holds the categories. */
+/* The Stamps tab leads to the full-screen book; the panel behind it imports and shares. */
 :root[data-phone] .hud-library .hud-book-open { display: none; }
 :root[data-phone] .hud-library .hud-nav { padding-right: 0; }
 :root[data-phone] .hud-home:disabled { display: none; }
@@ -3080,7 +2958,7 @@ button.page-over:hover { background: rgba(12, 20, 38, 0.85); }
   .book-layout { order: 3; }
   .book-count, .book-sort { order: 4; }
   .book-size { order: 5; }
-  .book-nav .hud-crumb-sep, .book-frame, .book-foot, .book-home { display: none; }
+  .book-frame, .book-foot, .book-home { display: none; }
   /* What to do with the build in focus, said in full. */
   .page-open { display: none; }
   .page-go { display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; width: 100%; max-width: 20rem; min-height: 2.6rem; margin: 0.6rem 0 0.35rem; padding: 0 1rem; border: 0; border-radius: 9px; background: var(--gold); color: rgb(var(--panel-rgb)); font: inherit; font-size: 1rem; font-weight: 700; cursor: pointer; transition: transform 0.12s ease; }

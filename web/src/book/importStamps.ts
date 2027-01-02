@@ -7,14 +7,12 @@ import type { CatalogEntry } from "./stampBook";
 export type ImportOptions = {
   /** The search box; the Import button goes beside it. */
   search: HTMLInputElement;
-  /** localStorage key of the stamp book's state, used to open a stamp or category after reloading. */
+  /** localStorage key of the stamp book's state, used to open a stamp after reloading. */
   store: string;
   /** Stamp ids already in the loaded catalog. */
   known: Set<string>;
-  categories: string[];
-  label: (category: string) => string;
-  /** The category being browsed, or "" on the category list and Favorites. */
-  currentCategory: () => string;
+  /** The library's folders. Which one a stamp is in is never shown: tags say what it is. */
+  folders: string[];
   /** The catalog as it is now, each time it changes. */
   onCatalog: (entries: CatalogEntry[]) => void;
 };
@@ -52,13 +50,13 @@ function onCatalogChange(callback: () => void): void {
   };
 }
 
-/** Reload the book open on a category, or on one stamp in it. */
-export function reopenAt(store: string, category: string, id = ""): void {
+/** Reload the book with this stamp open, among all of them. */
+export function reopenAt(store: string, id: string): void {
   const state = JSON.parse(localStorage.getItem(store) || "{}");
-  localStorage.setItem(store, JSON.stringify({ ...state, search: "", tab: category, selectedId: id || state.selectedId }));
+  localStorage.setItem(store, JSON.stringify({ ...state, search: "", tags: [], blocks: [], selectedId: id }));
   // Another stamp than the open one is a new place, with a way back to this one (stampHistory.ts).
-  if (id && !location.hash.endsWith(`/${encodeURIComponent(id)}`)) history.pushState(null, "", `#/${category}/${id}`);
-  else history.replaceState(history.state, "", id ? `#/${category}/${id}` : location.pathname);
+  if (!location.hash.endsWith(`/${encodeURIComponent(id)}`)) history.pushState(null, "", `#/all/${id}`);
+  else history.replaceState(history.state, "", `#/all/${id}`);
   location.reload();
 }
 
@@ -73,12 +71,6 @@ async function post(route: string, body: BodyInit, json = false): Promise<Record
     throw new Error((result?.error as string) ?? "This needs the dev viewer or tools/open_viewer.py.");
   }
   return result;
-}
-
-/** Make an empty category from a title; returns its folder name. */
-export async function createCategory(title: string): Promise<string> {
-  const result = await post("/import/category", JSON.stringify({ title }), true);
-  return String(result.category);
 }
 
 /** The layers to keep along one axis, numbered as in the stamp they come from. */
@@ -137,7 +129,7 @@ export async function putInGame(category: string, id: string): Promise<string> {
 }
 
 export function mountImport(options: ImportOptions): void {
-  const { search, store, known, categories, label, currentCategory } = options;
+  const { search, store, known, folders } = options;
   const row = document.createElement("div");
   row.className = "stamp-import-row";
   search.before(row);
@@ -157,8 +149,7 @@ export function mountImport(options: ImportOptions): void {
   pop.setAttribute("aria-label", "Import schematics");
   pop.innerHTML = `
     <header>
-      <button type="button" class="pop-title" aria-label="Close import">${ICONS.upload}<span class="word">Import</span><span class="into">into <span class="where"></span></span><span class="caret" aria-hidden="true">▴</span></button>
-      <label class="pick-category" hidden>Category <select></select></label>
+      <button type="button" class="pop-title" aria-label="Close import">${ICONS.upload}<span class="word">Import</span><span class="caret" aria-hidden="true">▴</span></button>
     </header>
     <section class="way inbox">
       <h3>${ICONS.folder}Drop files in this folder</h3>
@@ -184,11 +175,7 @@ export function mountImport(options: ImportOptions): void {
       <p class="status" role="status"></p>
     </footer>`;
   document.body.append(pop);
-  const where = pop.querySelector<HTMLElement>(".where")!;
   const title = pop.querySelector<HTMLButtonElement>(".pop-title")!;
-  const pickCategory = pop.querySelector<HTMLElement>(".pick-category")!;
-  const select = pop.querySelector("select")!;
-  for (const name of categories) select.append(new Option(label(name), name));
   const pathBox = pop.querySelector<HTMLInputElement>(".path")!;
   const copy = pop.querySelector<HTMLButtonElement>(".copy")!;
   const inbox = pop.querySelector<HTMLElement>(".inbox")!;
@@ -201,13 +188,12 @@ export function mountImport(options: ImportOptions): void {
   const status = pop.querySelector<HTMLElement>(".status")!;
   let busy = false;
 
-  const target = () => currentCategory() || select.value;
+  const folder = folders.includes("others") ? "others" : folders[0];
 
   async function showFolder(): Promise<void> {
-    where.textContent = label(target());
     pathBox.value = "…";
     try {
-      const response = await fetch("/import/info?category=" + encodeURIComponent(target()));
+      const response = await fetch("/import/info?category=" + encodeURIComponent(folder));
       const info = response.ok ? await response.json() : {};
       pathBox.value = info.folder ?? "";
       hint.hidden = !info.watching;
@@ -233,11 +219,7 @@ export function mountImport(options: ImportOptions): void {
   const panel = popOut({ button, pop, place, mayClose: () => !busy });
 
   function open(): void {
-    const here = currentCategory();
-    pickCategory.hidden = Boolean(here);
-    if (!here && !categories.includes(select.value)) select.value = categories.includes("others") ? "others" : categories[0];
     if (!busy) status.textContent = "";
-    where.textContent = label(target());
     panel.open();
     title.focus({ preventScroll: true });
     void showFolder();
@@ -245,7 +227,6 @@ export function mountImport(options: ImportOptions): void {
 
   title.onclick = () => panel.close();
   button.onclick = () => (panel.isOpen() ? panel.close() : open());
-  select.onchange = () => void showFolder();
 
   copy.onclick = async () => {
     // The clipboard is only there on this computer or over https: at a home network address, copy what is selected.
@@ -262,19 +243,18 @@ export function mountImport(options: ImportOptions): void {
 
   async function upload(files: File[]): Promise<void> {
     if (busy || !files.length) return;
-    const category = target();
     busy = true;
     pop.classList.add("busy");
-    status.textContent = `Importing ${files.length === 1 ? files[0].name : files.length + " files"} into ${label(category)}…`;
+    status.textContent = `Importing ${files.length === 1 ? files[0].name : files.length + " files"}…`;
     try {
       if (files.length > MAX_FILES || files.reduce((n, f) => n + f.size, 0) > MAX_BYTES) {
         throw new Error("Choose up to 100 files and 128 MiB at a time.");
       }
       const batch: Record<string, Uint8Array> = {};
       for (const [i, file] of files.entries()) batch[i + "/" + file.name] = new Uint8Array(await file.arrayBuffer());
-      const result = await post("/import/" + category, new Blob([zipSync(batch, { level: 0 }) as Uint8Array<ArrayBuffer>]));
+      const result = await post("/import/" + folder, new Blob([zipSync(batch, { level: 0 }) as Uint8Array<ArrayBuffer>]));
       const failed = (result.failed ?? []) as { name: string; error: string }[];
-      const open = () => reopenAt(store, String(result.category), String(result.id));
+      const open = () => reopenAt(store, String(result.id));
       status.textContent = `Added ${result.added} · already in the library ${result.skipped}.${failed.length ? "" : " Opening…"}`;
       if (!failed.length) {
         setTimeout(open, 850);
@@ -319,7 +299,7 @@ export function mountImport(options: ImportOptions): void {
       if (!fresh.length || busy) return;
       update.hidden = false;
       update.textContent = fresh.length === 1 ? "Open new stamp · " + fresh[0].name : "Open new stamps (" + fresh.length + ")";
-      update.onclick = () => reopenAt(store, fresh[0].category, fresh[0].id);
+      update.onclick = () => reopenAt(store, fresh[0].id);
     } catch {
       // A rebuild may be writing the catalog; the next change event tries again.
     }

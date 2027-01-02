@@ -39,9 +39,9 @@ export function similarBuilds<T extends Looked>(stamp: T, all: readonly T[], mos
   return [...best.values()].sort((a, b) => b.score - a.score).slice(0, most).map(({ other }) => other);
 }
 
-/** Tags that say something its name and category do not. */
-export function tellingTags({ name, category, tags }: Looked): string[] {
-  const said = ` ${name} ${category.replaceAll("_", " ")} `.toLowerCase();
+/** Tags that say something its name does not. */
+export function tellingTags({ name, tags }: Looked): string[] {
+  const said = ` ${name} `.toLowerCase();
   return [...new Set(tags)].filter((tag) => {
     const word = tag.replaceAll("_", " ").toLowerCase();
     return word && ![` ${word} `, ` ${word}s `].some((words) => said.includes(words));

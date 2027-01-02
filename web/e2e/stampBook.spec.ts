@@ -20,6 +20,11 @@ const redstone = catalog.stamps.filter((s) => s.category === "redstone");
 const andGate = redstone.find((s) => s.id === "redstone-and-gate") ?? redstone[0];
 const withSettings = redstone.find((s) => s.id === "redstone-brewer-chest") ?? redstone.find((s) => s.id === "redstone-clock-face-12") ?? andGate;
 
+const builds = onePerShape(catalog.stamps as Stamp[]).length;
+
+/** A library of the circuits alone, for tests that count what is there. */
+const onlyCircuits = (page: Page) => page.route("**/catalog.json*", (route) => route.fulfill({ json: { ...catalog, stamps: redstone } }));
+
 const count = async (page: Page) => Number((await page.locator("#hud-library-count").innerText()).replace(/\D/g, ""));
 
 /** Fails the test on any page error or console error. */
@@ -49,48 +54,75 @@ test.beforeEach(async ({ page, context }) => {
   });
 });
 
-test("top level lists categories; push into one and back", async ({ page }) => {
+test("home shows every stamp; a tag, Favorites and a collection narrow it, add up, and come off", async ({ page }) => {
   const errors = watchErrors(page);
+  const [first, second, third] = redstone;
+  await page.addInitScript(([favorites, ids]) => {
+    if (localStorage.getItem("schematic-stamp-book")) return;
+    localStorage.setItem("schematic-stamp-book", JSON.stringify({ favorites }));
+    localStorage.setItem("stamp-book:collections", JSON.stringify([{ id: "gates", name: "Gates to try", ids }]));
+  }, [[first.id, second.id, third.id], [second.id, third.id]]);
+  const stamps = (catalog.stamps as Stamp[]).map((stamp) => ({ ...stamp, tags: [second.id, third.id, redstone[5].id].includes(stamp.id) ? ["zorb"] : stamp.tags }));
+  await page.route("**/catalog.json*", (route) => route.fulfill({ json: { ...catalog, stamps } }));
   await page.goto("/");
-  const redstoneRow = page.locator('.hud-cat[data-tab="redstone"]');
-  await expect(redstoneRow).toBeVisible();
-  await expect(page.locator("#hud-home")).toBeDisabled();
-  await expect(page.locator("#hud-search")).toHaveAttribute("placeholder", "Search stamps or blocks");
-
-  await redstoneRow.click();
-  await expect(page.locator("#hud-home")).toBeEnabled();
-  await expect(page.locator("#hud-library-title")).toHaveText(/Redstone/i);
-  await expect(page.locator("#hud-search")).toHaveAttribute("placeholder", /Search Redstone/i);
-  expect(await count(page)).toBe(redstone.length);
+  const title = page.locator("#hud-library-title");
+  const found = page.locator("#hud-library-count");
+  const home = page.locator("#hud-home");
+  const labels = page.locator("#hud-block-filter [data-untag]");
+  const menu = page.locator(".place-menu");
   await expect(page.locator("#hud-library-grid .hud-thumb").first()).toBeVisible();
+  expect(await count(page)).toBe(builds);
+  await expect(title).toHaveText("All stamps");
+  await expect(home).toBeDisabled();
+  await expect(page.locator("#hud-sort")).toBeVisible();
 
-  await page.locator("#hud-home").click();
-  await expect(page.locator("#hud-home")).toBeDisabled();
-  await redstoneRow.click();
+  await title.click();
+  await menu.locator('[data-place="favorites"]').click();
+  await expect(menu).toBeHidden();
+  await expect(labels).toHaveText(["Favorites×"]);
+  await expect(found).toHaveText("3 found");
+  await title.click();
+  await expect(menu.locator('[data-place="favorites"]')).toHaveAttribute("aria-pressed", "true");
+  await menu.locator('[data-place="c:gates"]').click();
+  await expect(found).toHaveText("2 found");
+  // Typed like any other tag.
+  const box = page.locator("#hud-search");
+  await box.fill("tag:zorb");
+  await box.press("Enter");
+  await expect(labels).toHaveText(["Favorites×", "Gates to try×", "zorb×"]);
+  await expect(found).toHaveText("2 found");
+  await reload(page);
+  await expect(labels).toHaveCount(3);
+  await expect(found).toHaveText("2 found");
+
+  await page.locator('[data-untag="favorites"]').click();
+  await page.locator('[data-untag="c:gates"]').click();
+  await expect(found).toHaveText("3 found");
+  await home.click();
+  await expect(labels).toHaveCount(0);
+  expect(await count(page)).toBe(builds);
+  await box.fill("tag:favorites");
+  await box.press("Enter");
+  await expect(labels).toHaveText(["Favorites×"]);
+  await expect(found).toHaveText("3 found");
+  await box.press("Escape");
   await page.locator("#start-page").click({ position: { x: 700, y: 20 } });
   await page.keyboard.press("Backspace");
-  await expect(page.locator("#hud-home")).toBeDisabled();
+  await expect(home).toBeDisabled();
+  expect(await count(page)).toBe(builds);
+  await expect(page.locator("body")).not.toContainText(/categor/i);
   expect(errors).toEqual([]);
 });
 
-test("search covers everything at the top and only the open category inside it", async ({ page }) => {
-  await page.goto("/");
+test("search looks through every stamp, or only those with the tags chosen", async ({ page }) => {
   const stamps = catalog.stamps as Stamp[];
-  // A word found in Redstone and elsewhere, whichever builds this copy has.
-  const found = (term: string, category: string) => filterStamps(stamps, category, term, []).length;
-  const term = ["silver", "piston", "lamp"].find((each) => found(each, "redstone") && found(each, "") > found(each, "redstone")) ?? "silver";
-  const everywhere = onePerShape(filterStamps(stamps, "", term, [])).length;
-  const inside = onePerShape(filterStamps(stamps, "redstone", term, [])).length;
-  expect(everywhere).toBeGreaterThan(inside);
-
+  const found = (term: string, tags: string[]) => onePerShape(filterStamps(stamps, "", term, [], { withTags: tags })).length;
+  const term = ["silver", "piston", "lamp"].find((each) => found(each, ["redstone"]) && found(each, []) > found(each, ["redstone"])) ?? "piston";
+  await page.goto("/");
   await page.locator("#hud-search").fill(term);
-  await expect.poll(() => count(page)).toBe(everywhere);
-
-  await page.locator("#hud-search").fill("");
-  await page.locator('.hud-cat[data-tab="redstone"]').click();
-  await page.locator("#hud-search").fill(term);
-  await expect.poll(() => count(page)).toBe(inside);
-
+  await expect.poll(() => count(page)).toBe(found(term, []));
+  await page.locator("#hud-search").fill(`tag:redstone ${term}`);
+  await expect.poll(() => count(page)).toBe(found(term, ["redstone"]));
   await page.locator("#hud-search").fill("zzzz-no-such-stamp");
   await expect.poll(() => count(page)).toBe(0);
 });
@@ -555,8 +587,9 @@ test("the 3D view draws the selected stamp", async ({ page }) => {
   expect(changed).toBeGreaterThan(0.01);
 });
 
-test("hotkeys: / searches, 1 folds stamps, Backspace goes back", async ({ page }) => {
-  await page.goto("/#/redstone");
+test("hotkeys: / searches, 1 folds stamps, Backspace shows everything", async ({ page }) => {
+  await page.goto("/");
+  await page.locator("#hud-search").fill("piston");
   await expect(page.locator("#hud-home")).toBeEnabled();
   await page.locator("#start-page").click({ position: { x: 700, y: 20 } });
   await page.keyboard.press("/");
@@ -1445,7 +1478,7 @@ test("save as: tells what it will do, how it goes and what came of it, until ano
     await route.fulfill({ json: { added: 1, skipped: 0, category: "redstone", id: andGate.id, say: "rocky gate" } });
   });
   await page.locator("#hud-save-new").click();
-  await expect(page.locator(".save-where")).toHaveText(`Goes in Redstone. ${andGate.name} stays as it is.`);
+  await expect(page.locator(".save-where")).toHaveText(`${andGate.name} stays as it is.`);
   await page.locator("#hud-save-name").fill("Rocky gate");
   await page.locator(".save-form button[type=submit]").click();
   await expect(page.locator(".save-title")).toHaveText(/^Saving…/);
@@ -1471,7 +1504,7 @@ test("import shows its folder and copies it at any address, or says the book is 
   await page.addInitScript(() => Object.defineProperty(navigator, "clipboard", { value: undefined }));
   let status = 200;
   await page.route("**/import/info?*", (route) => route.fulfill(status === 200 ? { json: { folder: "C:/stamps/inbox", watching: true } } : { status, body: "Look only" }));
-  await page.goto("/#/redstone");
+  await page.goto("/");
   const pop = page.locator(".stamp-import-pop");
   await page.locator(".stamp-import-button").click();
   await expect(pop.locator(".path")).toHaveValue("C:/stamps/inbox");
@@ -1720,7 +1753,9 @@ test("share: the gallery picks stamps too, with the same picks as the panel", as
 
   // A drag picks what it crosses, and the picks are there in the viewer's panel.
   const rows = page.locator(".book-row");
-  const [from, to] = [(await rows.nth(0).boundingBox())!, (await rows.nth(1).boundingBox())!];
+  // Rows just out of view are drawn too.
+  const inView = await rows.evaluateAll((all) => all.findIndex((row) => row.getBoundingClientRect().top >= row.closest(".book-pages")!.getBoundingClientRect().top));
+  const [from, to] = [(await rows.nth(inView).boundingBox())!, (await rows.nth(inView + 1).boundingBox())!];
   await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
   await page.mouse.down();
   await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 8 });
@@ -1774,7 +1809,6 @@ test("scroll bars are the same slim ones on the left, on the right and in the ga
   expect(right.width).toBeGreaterThan(5);
   expect(right.width).toBeLessThan(12);
   expect(await bar(".hud-library-scroll")).toEqual(right);
-  await page.locator("#hud-home").click();
   await page.locator("#hud-search").fill("stairs");
   await page.locator("#hud-block-filter [data-all-ideas]").click({ timeout: 20_000 });
   expect(await bar("#hud-block-filter .block-ideas")).toEqual(right);
@@ -1810,7 +1844,7 @@ test("book: choosing another build changes the details once, with everything the
   expect(await page.evaluate(() => (window as unknown as { seen: string[] }).seen)).toHaveLength(2);
 });
 
-test("book: the name of the place opens the categories with their pictures, and the tags", async ({ page }) => {
+test("book: the name at the top opens Favorites and the tags with their pictures", async ({ page }) => {
   const errors = watchErrors(page);
   await openLoaded(page, `/#/redstone/${andGate.id}`);
   await page.locator("#hud-book-open").click();
@@ -1823,19 +1857,16 @@ test("book: the name of the place opens the categories with their pictures, and 
   const [over, under] = await Promise.all([menu.locator(".place-name").boundingBox(), name.locator(".place-name").boundingBox()]);
   expect(Math.abs(over!.x - under!.x)).toBeLessThan(1.5);
   expect(Math.abs(over!.y - under!.y)).toBeLessThan(1.5);
-  await expect(menu.locator('[data-place="redstone"]')).toHaveAttribute("aria-current", "true");
-  await expect(menu.locator('[data-place="redstone"] img')).toBeVisible();
-  await expect(menu.locator(".place-tags h3")).toHaveText("Tags in Redstone");
+  await expect(menu.locator('[data-place="favorites"]')).toHaveAttribute("aria-pressed", "false");
+  await expect(menu.locator("[data-place-tag] img").first()).toBeVisible();
 
-  // Its corners are the button's, and the button keeps clear of the slash before it.
+  // Its corners are the button's.
   const round = (el: Element) => getComputedStyle(el).borderTopLeftRadius;
   expect(await menu.evaluate(round)).toBe(await name.evaluate(round));
-  const slash = (await page.locator(".book-nav .hud-crumb-sep").boundingBox())!;
-  expect((await name.boundingBox())!.x - slash.x - slash.width).toBeGreaterThan(3);
 
   // A tag says how many it will show.
   const tag = menu.locator("[data-place-tag]").first();
-  const count = (await tag.locator("small").textContent())!;
+  const count = (await tag.locator("small").textContent())!.replace(/\D/g, "");
   const word = (await tag.getAttribute("data-place-tag"))!;
   await tag.click();
   await expect(menu).toBeHidden();
@@ -1843,24 +1874,26 @@ test("book: the name of the place opens the categories with their pictures, and 
   const chip = page.locator(`.book-filters [data-untag="${word}"]`);
   await expect(chip).toBeVisible();
   await expect(page.locator(".book-search")).toHaveValue("");
-  const have = new Set((catalog.stamps as Stamp[]).filter((stamp) => stamp.category === "redstone" && stamp.tags?.includes(word)).map((stamp) => stamp.shape ?? stamp.id));
+  const have = new Set((catalog.stamps as Stamp[]).filter((stamp) => stamp.tags?.includes(word)).map((stamp) => stamp.shape ?? stamp.id));
   expect(Number(count)).toBe(have.size);
   // Its label takes it off again.
   await chip.click();
   await expect(chip).toHaveCount(0);
-  await expect(page.locator(".book-count")).toHaveText(`${redstone.length} stamps`);
+  await expect(page.locator(".book-count")).toHaveText(`${builds.toLocaleString("en-US")} stamps`);
   await name.click();
   await menu.locator(`[data-place-tag="${word}"]`).click();
   await name.click();
   await expect(menu.locator(`[data-place-tag="${word}"]`)).toHaveAttribute("aria-pressed", "true");
 
-  // Typing finds a category or a tag; Enter takes the first, and Esc only closes the menu.
-  await page.keyboard.type("banner");
+  // Typing finds Favorites, a collection or a tag; Enter takes the first, and Esc only closes the menu.
+  await page.keyboard.type("favor");
   await expect(menu.locator("[data-place]")).toHaveCount(1);
-  await expect(menu.locator("[data-place-tag]").first()).toBeVisible();
   await page.keyboard.press("Enter");
-  await expect(name).toHaveText("Banners");
+  await expect(page.locator('.book-filters [data-untag="favorites"]')).toBeVisible();
+  // None of them is a favorite, so it looks everywhere, as with any tag.
   await expect(chip).toHaveCount(0);
+  await page.locator(".book-home").click();
+  await expect(page.locator(".book-filters [data-untag]")).toHaveCount(0);
   await expect(page.locator(".book-search")).toHaveValue("");
   await name.click();
   await page.keyboard.press("ArrowDown");
@@ -1875,7 +1908,7 @@ test("book: the name of the place opens the categories with their pictures, and 
 test("tags: beside the description in the viewer too, without taking any height, and one shows only what has it", async ({ page }) => {
   const errors = watchErrors(page);
   const tags = ["zorb lamp", "quite a long tag", "another long tag", "one more tag", "the last tag"];
-  const stamps = (catalog.stamps as Stamp[]).map((stamp) => (stamp.id === andGate.id ? { ...stamp, tags } : stamp.id === redstone[3].id ? { ...stamp, tags: ["zorb lamp"] } : { ...stamp, tags: [], words: [...(stamp.words ?? []), "zorb lamp"] }));
+  const stamps = (redstone as Stamp[]).map((stamp) => (stamp.id === andGate.id ? { ...stamp, tags } : stamp.id === redstone[3].id ? { ...stamp, tags: ["zorb lamp"] } : { ...stamp, tags: [], words: [...(stamp.words ?? []), "zorb lamp"] }));
   await page.route("**/catalog.json*", (route) => route.fulfill({ json: { ...catalog, stamps } }));
   await page.route(`**/${andGate.id}/stamp.json`, (route) => route.fulfill({ json: { id: andGate.id, tags } }));
   await openLoaded(page, `/#/redstone/${andGate.id}`);
@@ -1904,12 +1937,10 @@ test("tags: beside the description in the viewer too, without taking any height,
   expect(errors).toEqual([]);
 });
 
-test("dropdowns: the arrow has as much room as the text, and the hidden one takes none", async ({ page }) => {
+test("dropdowns: the arrow has as much room as the text", async ({ page }) => {
   await openLoaded(page, `/#/redstone/${withSettings.id}`);
   const room = (list: string) => page.locator(list).evaluate((el) => [getComputedStyle(el).appearance, parseFloat(getComputedStyle(el).paddingRight)]);
   await expect.poll(() => room("#hud-sort")).toEqual(["none", 28]);
-  await page.locator("#hud-home").click();
-  await expect.poll(async () => (await page.locator("#hud-sort").boundingBox())!.width).toBeLessThan(1);
   await page.locator("#hud-book-open").click();
   expect((await room(".book-sort"))[0]).toBe("none");
 });
@@ -1959,7 +1990,7 @@ test("typed search: tag: and has: suggest, narrow as they are typed, and become 
   // Before a name it offers the tags here, and nothing is narrowed yet.
   await box.pressSequentially("tag:");
   await expect(tags).toHaveText(["zorb4", "big zorb gate2"]);
-  await expect(count).toHaveText(String(redstone.length));
+  await expect(count).toHaveText(stamps.length.toLocaleString("en-US"));
   await box.pressSequentially("zo");
   await expect(count).toHaveText("6 found");
   await box.pressSequentially("rb");
@@ -2010,7 +2041,6 @@ test("typed search: tag: and has: suggest, narrow as they are typed, and become 
 test("block search: says how many builds use a block, shows the rest on request, and has room in the gallery", async ({ page }) => {
   test.skip(!fs.existsSync(path.join(web, "public/blocks.json")), "No blocks.json: run npm run generate-guides");
   await openLoaded(page, `/#/redstone/${andGate.id}`);
-  await page.locator("#hud-home").click();
   await page.locator("#hud-search").fill("stairs");
   const ideas = page.locator("#hud-block-filter .block-idea");
   const all = page.locator("#hud-block-filter [data-all-ideas]");
@@ -2034,13 +2064,10 @@ test("block search: says how many builds use a block, shows the rest on request,
   const said = (await ideas.first().locator("small").innerText()).replace(/\D/g, "");
   await ideas.first().click();
   await expect.poll(() => count(page)).toBe(Number(said));
-  // They come first, without the categories above them, which are back once the block is off.
-  await expect(page.locator("#hud-categories")).toBeHidden();
+  // They begin at the top of the list.
   const [list, card] = await Promise.all([page.locator(".hud-library-scroll").boundingBox(), page.locator("#hud-library-grid .hud-thumb").first().boundingBox()]);
   expect(card!.y - list!.y).toBeLessThan(40);
   await page.locator("#hud-block-filter [data-unblock]").click();
-  await expect(page.locator("#hud-categories")).toBeVisible();
-  await expect(page.locator("#hud-home")).not.toHaveAttribute("aria-haspopup");
   await page.locator("#hud-search").fill("stair");
   await ideas.first().click();
 
@@ -2313,9 +2340,8 @@ test("back and forward: buttons, keys and the browser's own go through the stamp
   await expect(forward).toBeDisabled();
   const home = await place.textContent();
 
-  // From another category, found by its name.
+  // Another, found by its name.
   const other = catalog.stamps.find((stamp) => stamp.category !== "redstone" && !stamp.shape)!;
-  await page.locator("#hud-home").click();
   await page.locator("#hud-search").fill(other.name);
   await page.locator(`#hud-library-grid [data-id="${other.id}"]`).first().click();
   await expect(title).toHaveText(other.name);
@@ -2324,10 +2350,9 @@ test("back and forward: buttons, keys and the browser's own go through the stamp
   await expect(title).toHaveText(andGate.name);
   await expect(place).toHaveText(home!);
   await expect(back).toBeDisabled();
-  expect(page.url()).toContain(`#/redstone/${andGate.id}`);
+  expect(page.url()).toContain(`/${andGate.id}`);
   await page.keyboard.press("]");
   await expect(title).toHaveText(other.name);
-  await expect(page.locator("#hud-search")).toHaveValue(other.name);
   await page.goBack();
   await expect(title).toHaveText(andGate.name);
   await expect.poll(async () => (await snapshot(page)).volume).not.toBeNull();
@@ -2427,7 +2452,7 @@ test("add to: one button puts a stamp in Favorites, and lists where else it can 
   expect(errors).toEqual([]);
 });
 
-test("collections: C puts the open stamp in a new one; it opens from the list; rename and delete", async ({ page }) => {
+test("collections: C puts the open stamp in a new one; it is chosen like a tag; rename and delete", async ({ page }) => {
   const errors = watchErrors(page);
   await openLoaded(page, `/#/redstone/${andGate.id}`);
   await page.locator("#world").click({ position: { x: 700, y: 450 } });
@@ -2449,35 +2474,37 @@ test("collections: C puts the open stamp in a new one; it opens from the list; r
   await expect(page.locator("#hud-keep")).toHaveClass(/active/);
   await expect(page.locator("#hud-in-collections")).toContainText("Gates to try");
 
-  await page.locator("#hud-home").click();
-  const row = page.locator('.hud-cat[data-tab="c:gates-to-try"]');
-  await expect(row).toContainText("1");
+  await page.locator("#hud-library-title").click();
+  const row = page.locator('.place-menu [data-place="c:gates-to-try"]');
+  await expect(row).toContainText("1 stamp");
   await row.click();
-  await expect(page.locator("#hud-library-title")).toHaveText("Gates to try");
+  const chosen = page.locator('#hud-block-filter [data-untag="c:gates-to-try"]');
+  await expect(chosen).toContainText("Gates to try");
   await expect(page.locator("#hud-library-grid .hud-thumb")).toHaveCount(1);
 
   await page.locator("[data-col-rename]").click();
   await page.locator("#hud-place-tools input").fill("Logic gates");
   await page.locator("#hud-place-tools input").press("Enter");
-  await expect(page.locator("#hud-library-title")).toHaveText("Logic gates");
+  await expect(chosen).toContainText("Logic gates");
 
   await reload(page);
-  await expect(page.locator("#hud-library-title")).toHaveText("Logic gates");
+  await expect(chosen).toContainText("Logic gates");
   await page.locator("[data-col-delete]").click();
   await page.locator("[data-col-delete-yes]").click();
   await expect(page.locator("#hud-home")).toBeDisabled();
-  await expect(page.locator('.hud-cat[data-tab^="c:"]')).toHaveCount(0);
+  await expect(chosen).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 
 test("book: O opens full screen on the open stamp; arrows, pages, Enter opens it in 3D, Esc goes back", async ({ page }) => {
   const errors = watchErrors(page);
+  await onlyCircuits(page);
   await openLoaded(page, `/#/redstone/${andGate.id}`);
   await page.locator("#world").click({ position: { x: 700, y: 450 } });
   await page.keyboard.press("o");
   const book = page.locator(".book-view");
   await expect(book).toBeVisible();
-  await expect(book.locator(".book-place")).toHaveText("Redstone");
+  await expect(book.locator(".book-place")).toHaveText("All stamps");
   await expect(book.locator(".book-tile.focus")).toHaveAttribute("title", andGate.name);
   await expect(book.locator(".book-facing h2")).toHaveText(andGate.name);
   await expect(book.locator(".book-count")).toHaveText(`${redstone.length} stamps`);
@@ -2516,8 +2543,9 @@ test("book: O opens full screen on the open stamp; arrows, pages, Enter opens it
   expect(errors.filter((text) => !text.startsWith("Failed to load resource"))).toEqual([]);
 });
 
-test("book: scrolls through a whole category, and both the pictures and the details can be resized", async ({ page }) => {
+test("book: scrolls through everything, and both the pictures and the details can be resized", async ({ page }) => {
   const errors = watchErrors(page);
+  await onlyCircuits(page);
   await openLoaded(page, `/#/redstone/${andGate.id}`);
   await page.keyboard.press("o");
   const book = page.locator(".book-view");
@@ -2621,11 +2649,11 @@ test("book: takes photos of the stamps shown, counts along, and shows them as th
   await expect(button).toBeHidden();
 });
 
-test("dragging over the category heading or the view never selects text", async ({ page }) => {
+test("dragging over the heading or the view never selects text", async ({ page }) => {
   await page.goto("/#/redstone/" + andGate.id);
   const heading = page.locator("#hud-library-title");
   const amount = page.locator("#hud-library-count");
-  await expect(heading).toHaveText(/Redstone/i);
+  await expect(heading).toHaveText("All stamps");
   await expect(amount).not.toBeEmpty();
   const middle = async (part: typeof heading) => {
     const box = (await part.boundingBox())!;
@@ -2656,7 +2684,6 @@ test("a build made in steps opens finished and can be walked through", async ({ 
   const errors = watchErrors(page);
   const probe = () => page.evaluate(() => (window as any).__stampDebug.snapshot());
   await page.goto("/");
-  await page.locator('.hud-cat[data-tab="details"]').click();
   // The grid holds only the rows near its viewport.
   await page.locator("#hud-search").fill(catalog.stamps.find((s) => s.id === "steps-piston-push")!.name);
   await page.locator('#hud-library-grid [data-id="steps-piston-push"]').click();
@@ -2692,7 +2719,6 @@ test("a build made in steps opens finished and can be walked through", async ({ 
 
   // Another stamp takes the bar away.
   await page.locator("#hud-home").click();
-  await page.locator('.hud-cat[data-tab="redstone"]').click();
   await page.locator("#hud-library-grid .hud-thumb").first().click();
   await expect(bar).toBeHidden();
   expect(errors).toEqual([]);
@@ -3183,8 +3209,11 @@ test("the gallery is the Stamps panel pulled out: what both have stays in its pl
   await expect(book).toHaveCount(1);
 
   // The book leads to all stamps, as it does in the viewer.
+  await page.locator(".book-search").fill("piston");
+  await expect(page.locator(".book-place")).toHaveText("Stamps");
   await page.locator(".book-home").click();
   await expect(page.locator(".book-place")).toHaveText("All stamps");
+  await expect(page.locator(".book-search")).toHaveValue("");
   await expect(page.locator(".book-home")).toBeDisabled();
   await page.locator(".book-close").click();
   await expect(book).toHaveCount(0);
@@ -3277,7 +3306,7 @@ test("book page: the description, tags, setup notes and blocks open in place, an
   await page.keyboard.press("o");
   const book = page.locator(".book-view");
   const about = book.locator(".book-facing");
-  await expect(about.locator(".page-credit")).toContainText("By Ada · source · Redstone");
+  await expect(about.locator(".page-credit")).toContainText("By Ada · source");
 
   // Three lines, then all of it, moving the rest down.
   const words = about.locator(".about-words");
@@ -3318,12 +3347,12 @@ test("book page: the description, tags, setup notes and blocks open in place, an
   await expect(about.locator("h2")).toHaveText(andGate.name);
   await block.click();
   await expect(book.locator(".block-chip.on")).toHaveCount(0);
-  await expect(book.locator(".book-count")).toHaveText(`${redstone.length} stamps`);
+  await expect(book.locator(".book-count")).toHaveText(`${builds.toLocaleString("en-US")} stamps`);
   await about.locator(`[data-tag="${shared}"]`).click();
   await expect(book.locator(".book-count")).toHaveText("2 stamps");
   await expect(about.locator(`[data-tag="${shared}"]`)).toHaveAttribute("aria-pressed", "true");
   await about.locator(`[data-tag="${shared}"]`).click();
-  await expect(book.locator(".book-count")).toHaveText(`${redstone.length} stamps`);
+  await expect(book.locator(".book-count")).toHaveText(`${builds.toLocaleString("en-US")} stamps`);
 
   // Only what this computer can do is in the menu, and it tells how it went.
   await about.locator("[data-game]").click();
@@ -3419,8 +3448,8 @@ test("favorites and collections: the server's list shows, this browser's joins i
   await page.locator("#hud-keep-in .keep-list label", { hasText: "Benches" }).click();
   await expect.poll(() => kept.collections[0].ids).toEqual([other.id, andGate.id]);
   await page.keyboard.press("Escape");
-  await page.locator("#hud-home").click();
-  await expect(page.locator('.hud-cat[data-tab="c:benches"]')).toContainText("2");
+  await page.locator("#hud-library-title").click();
+  await expect(page.locator('.place-menu [data-place="c:benches"]')).toContainText("2");
   expect(sent[0]).toBe("merge");
   expect(sent.slice(1)).not.toContain("merge");
 });
@@ -3435,12 +3464,12 @@ test("two tabs keep each other's favorites and ticks", async ({ page, context })
   await page.locator("#hud-keep").click();
   await expect.poll(kept).toEqual([andGate.id]);
   // The tab that was opened before that draws again, then adds its own.
-  await second.locator("#hud-home").click();
+  await second.locator('[data-layout="list"]').click();
   await expect.poll(kept).toEqual([andGate.id]);
   await second.locator("#hud-keep").click();
   await expect.poll(kept).toEqual([andGate.id, other.id]);
   await page.keyboard.press("Escape");
-  await page.locator("#hud-home").click();
+  await page.locator('[data-layout="list"]').click();
   await expect.poll(kept).toEqual([andGate.id, other.id]);
 });
 
@@ -3508,7 +3537,7 @@ test("the start page fills the view while no stamp is open, and brings back the 
   await start.getByRole("button", { name: "Open", exact: true }).click();
   await expect(start).toBeHidden();
   await expect(page.locator("#hud-materials-title")).toHaveText(andGate.name);
-  await expect(page.locator("#hud-library-title")).toHaveText(/Redstone/i);
+  await expect(page.locator("#hud-library-title")).toHaveText("All stamps");
 
   await page.keyboard.press("h");
   await start.getByRole("button", { name: "Surprise me" }).click();
@@ -3583,7 +3612,7 @@ test("on a phone the build and one panel share the screen", async ({ page }) => 
   await expect(page.locator(".hud-library")).toBeVisible();
 });
 
-test("a background color set for a place or a tag is behind its pictures everywhere, and can be switched off", async ({ page }) => {
+test("a background color set for everything or a tag is behind its pictures everywhere, and can be switched off", async ({ page }) => {
   const errors = watchErrors(page);
   const stamp = (catalog.stamps as Stamp[]).find((s) => s.category === "redstone" && !s.photos && s.tags?.length)!;
   const tag = stamp.tags![0];
@@ -3595,13 +3624,13 @@ test("a background color set for a place or a tag is behind its pictures everywh
   await expect.poll(filter).toMatch(/picture-outline-\d"?\)$/);
 
   await swatch.click();
-  await expect(picker).toContainText("For Redstone");
+  await expect(picker).toContainText("everything else");
   await picker.getByRole("button", { name: "Honey" }).click();
   await expect.poll(filter).toMatch(/picture-outline-\d-honey/);
   await page.keyboard.press("Escape");
   await expect(picker).toBeHidden();
 
-  // A tag says more than the category.
+  // A tag says more.
   await page.locator("#hud-search").fill(tag);
   await expect(tile).toBeVisible();
   await swatch.click();
@@ -3728,7 +3757,6 @@ test("a wide screen starts with the start page and has none of the phone's butto
   await expect(page.locator("#start-page .start-card").first()).toBeVisible();
   await expect(page.locator(".book-view")).toHaveCount(0);
   await expect(page.locator("#hud-book-open")).toBeVisible();
-  await page.locator('.hud-cat[data-tab="redstone"]').click();
   await expect(page.locator(".hud-library .hud-thumb").first()).toBeVisible();
   await expect(page.locator(".book-view")).toHaveCount(0);
   await page.locator("#hud-book-open").click();
@@ -3780,8 +3808,9 @@ test("every drawn picture of a build has a line around it, and no photo does", a
   expect(await wrong("#hud-library-grid")).toEqual([]);
   await page.locator('[data-layout="list"]').click();
   expect(await wrong("#hud-library-grid")).toEqual([]);
-  await page.locator("#hud-home").click();
-  expect(await wrong("#hud-categories")).toEqual([]);
+  await page.locator("#hud-library-title").click();
+  expect(await wrong(".place-menu")).toEqual([]);
+  await page.keyboard.press("Escape");
   await page.keyboard.press("h");
   await expect(page.locator(".start-big .traced")).toHaveCSS("filter", /picture-outline-3/);
   expect(await wrong("#start-page")).toEqual([]);
@@ -3932,7 +3961,7 @@ test("on a phone no two buttons lie on each other, and icons sit in the middle o
   await page.setViewportSize({ width: 390, height: 760 });
   for (const pane of ["stamps", "build"]) {
     await page.locator(`[data-pane-tab="${pane}"]`).click();
-    if (pane === "stamps") await page.locator("[data-to-categories]").click();
+    if (pane === "stamps") await page.locator("[data-to-panel]").click();
     await expect(page.locator(".book-view")).toHaveCount(0);
     const covered = await page.locator("#hud-root button").evaluateAll((all) =>
       all.flatMap((button) => {
@@ -3948,7 +3977,7 @@ test("on a phone no two buttons lie on each other, and icons sit in the middle o
     expect(covered).toEqual([]);
   }
   await page.locator('[data-pane-tab="stamps"]').click();
-  await page.locator("[data-to-categories]").click();
+  await page.locator("[data-to-panel]").click();
   for (const layout of ["grid", "list"]) {
     const off = await page.locator(`[data-layout="${layout}"]`).evaluate((button) => {
       const [outer, inner] = [button, button.querySelector("svg")!].map((el) => el.getBoundingClientRect());
@@ -3977,7 +4006,7 @@ test("the bars cast a shadow on the stamps only while some lie beneath them", as
   await list.evaluate((el) => el.scrollTo(0, el.scrollHeight));
   await expect.poll(shadows).toEqual([1, 0]);
   // The view chosen is marked inside the frame around the two.
-  await page.locator("[data-to-categories]").click();
+  await page.locator("[data-to-panel]").click();
   await expect(page.locator(".book-view")).toHaveCount(0);
   await page.locator('[data-layout="list"]').click();
   const [frame, chosen] = await page.locator('[data-layout="list"]').evaluate((button) => [button.parentElement!, button].map((el) => el.getBoundingClientRect().right));
@@ -4055,10 +4084,10 @@ for (const [device, width, height] of [["a very small phone", 320, 568], ["a pho
     await expect(page.locator("#start-page [data-favorites]")).toBeVisible();
     await fits("start page");
     await pane("stamps");
-    await page.locator("[data-to-categories]").click();
+    await page.locator("[data-to-panel]").click();
     await expect(page.locator(".book-view")).toHaveCount(0);
-    await fits("categories");
-    await page.locator('.hud-cat[data-tab="redstone"]').click();
+    await fits("stamps panel");
+    await pane("stamps");
     await expect(page.locator(".book-tile").first()).toBeVisible();
     await fits("stamps as pictures");
     // The stamps get at least a third of the screen, and the way into 3D is in sight.

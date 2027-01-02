@@ -1,6 +1,6 @@
 /**
  * The Book: the stamps shown full screen in one long scroll, with the stamp you are on open large beside
- * them. A slider sizes the stamps and the divider sizes the two sides; both are remembered. It browses whatever the stamps panel shows (a category, Favorites, a collection, a search
+ * them. A slider sizes the stamps and the divider sizes the two sides; both are remembered. It browses whatever the stamps panel shows (all of them, a tag, Favorites, a collection, a search
  * or block filter), so it is a bigger way to look, not a second place to keep in step.
  *
  * Arrows move, Page Up / Page Down go a screen at a time, Enter opens the stamp in 3D, Esc goes back.
@@ -28,9 +28,8 @@ export type BookSource = PageSource & {
   stamps: () => Stamp[];
   /** Where the panel is ("Redstone", "Castle build", "All stamps"), for the head. */
   place: () => string;
-  /** Categories and tags to go to; its button here is .book-place. */
+  /** Tags, Favorites and collections to choose; its button here is .book-place. */
   placeMenu: PlaceMenu;
-  tab: () => string;
   goTo: (tab: string) => void;
   search: () => string;
   setSearch: (text: string) => void;
@@ -54,8 +53,8 @@ export type BookSource = PageSource & {
   closeKeep: () => void;
   /** The colour behind the pictures; its button here is .book-backdrop. */
   backdrop: BackdropPicker;
-  /** On a phone, where the panel and its buttons are out of sight: the categories and the order. */
-  toCategories: () => void;
+  /** On a phone, where the panel and its buttons are out of sight: Import and Share are there. */
+  toPanel: () => void;
   /** Pictures or a list, as in the panel: changed in one place, changed in both. */
   layout: () => BookLayout;
   setLayout: (layout: BookLayout) => void;
@@ -215,8 +214,7 @@ export function mountBookView(source: BookSource): BookView {
           <header class="book-head">
             <div class="book-nav">
               <button type="button" class="hud-home book-home" data-home title="All stamps" aria-label="All stamps">${icon("bookOpen", 18)}</button>
-              <span class="hud-crumb-sep" aria-hidden="true">/</span>
-              <button type="button" class="book-only-phone" data-to-categories title="All categories" aria-label="All categories">${icon("bookOpen", 18)}</button>
+              <button type="button" class="book-only-phone" data-to-panel title="Import and share" aria-label="Import and share">${icon("share", 18)}</button>
               <button type="button" class="book-place" aria-haspopup="dialog" aria-expanded="false"></button>
               <span class="book-count book-aside" aria-live="polite"></span>
             </div>
@@ -302,13 +300,9 @@ export function mountBookView(source: BookSource): BookView {
     // Its own clicks may have redrawn what was clicked, so ask where the click went, not what holds it now.
     if (event.composedPath().includes(page.el)) return;
     if (target.closest("[data-close]")) return close();
-    if (target.closest("[data-home]")) {
-      source.goTo("");
-      if (source.search()) source.setSearch("");
-      return refresh();
-    }
+    if (target.closest("[data-home]")) return source.goTo("");
     if (target.closest(".book-backdrop")) return source.backdrop.press();
-    if (target.closest("[data-to-categories]")) return source.toCategories();
+    if (target.closest("[data-to-panel]")) return source.toPanel();
     const layoutBtn = target.closest<HTMLElement>("[data-book-layout]");
     if (layoutBtn) return setLayout(layoutBtn.dataset.bookLayout as BookLayout);
     const step = target.closest<HTMLElement>("[data-book-size]");
@@ -482,7 +476,7 @@ export function mountBookView(source: BookSource): BookView {
     const facts = [stamp.fit ? stamp.fit.join("×") : stamp.size, stamp.blocks ? `${stamp.blocks} blocks` : ""].filter(Boolean);
     const on = index === focus ? " focus" : "";
     if (layout === "list") {
-      const tags = rowTagsHtml(stamp, palettes, { before: badge, category: source.tab() === stamp.category ? "" : source.label(stamp.category) });
+      const tags = rowTagsHtml(stamp, palettes, { before: badge });
       const main = (stamp.main ?? []).join(", ");
       const lines = (stamp.summary ? `<span class="book-row-line">${esc(stamp.summary)}</span>` : "") + (main ? `<span class="book-row-line of-blocks">${esc(main)}</span>` : "");
       return `<button type="button" class="book-row${on}" data-index="${index}" title="${title}">${pic}<span class="book-row-text"><b>${esc(name)}</b>${lines}${tags}</span>${star}</button>`;
@@ -529,13 +523,11 @@ export function mountBookView(source: BookSource): BookView {
 
   function renderHead(): void {
     const name = el!.querySelector<HTMLButtonElement>(".book-place")!;
-    const tab = source.tab();
-    el!.querySelector<HTMLButtonElement>(".book-home")!.disabled = !tab && !source.narrowed();
-    el!.querySelector<HTMLElement>(".hud-crumb-sep")!.hidden = !tab;
+    el!.querySelector<HTMLButtonElement>(".book-home")!.disabled = !source.narrowed();
     // Beside it stands how many are shown, which a phone has no room for.
     name.innerHTML = placeNameHtml(source.place(), document.documentElement.hasAttribute("data-phone") ? stamps.length : null);
-    name.title = "Categories and tags";
-    name.setAttribute("aria-label", `${source.place()}: categories and tags`);
+    name.title = "Tags, Favorites and collections";
+    name.setAttribute("aria-label", `${source.place()}: tags, Favorites and collections`);
     const search = el!.querySelector<HTMLInputElement>(".book-search")!;
     if (document.activeElement !== search) search.value = source.search();
     for (const btn of el!.querySelectorAll<HTMLElement>("[data-book-layout]")) btn.setAttribute("aria-pressed", String(btn.dataset.bookLayout === layout));
