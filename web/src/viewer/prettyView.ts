@@ -50,7 +50,7 @@ export function createPrettyView(renderer: THREE.WebGLRenderer, scene: THREE.Sce
     shadowsOld = false;
     // The ground needs a map before the first build is there, if only an empty one.
     const geometry = source?.geometry ?? caster.geometry;
-    if (source) geometry.computeBoundingSphere();
+    if (source && !geometry.boundingSphere) geometry.computeBoundingSphere();
     const { center, radius: found } = geometry.boundingSphere ?? new THREE.Sphere(new THREE.Vector3(), 1);
     const radius = Math.max(1, found) + 0.5;
     const wanted = Math.min(renderer.capabilities.maxTextureSize, SHADOW_SIZES.find((each) => (2 * radius) / each <= SHADOW_PIXEL) ?? SHADOW_SIZES[SHADOW_SIZES.length - 1]);

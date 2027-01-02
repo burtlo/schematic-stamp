@@ -25,7 +25,13 @@ export function geometryFromArrays(mesh: MeshArrays, origin: MeshArrays): THREE.
   geometry.setAttribute("light", new THREE.BufferAttribute(mesh.lights, 2));
   geometry.setAttribute("surface", new THREE.BufferAttribute(mesh.surfaces, 2));
   geometry.setAttribute("tone", new THREE.BufferAttribute(mesh.tones, 4, true));
-  geometry.translate(-origin.center[0], -origin.min[1], -origin.center[2]);
+  const by = new THREE.Vector3(-origin.center[0], -origin.min[1], -origin.center[2]);
+  geometry.translate(by.x, by.y, by.z);
+  // The builder knows how large the build is: found here, every corner would be gone through twice more before the first frame.
+  if (mesh.positions.length) {
+    geometry.boundingBox = new THREE.Box3(new THREE.Vector3(...mesh.min).add(by), new THREE.Vector3(...mesh.max).add(by));
+    geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(...mesh.center).add(by), mesh.radius);
+  }
   const total = mesh.positions.length / 3;
   const opaque = mesh.opaqueVertices ?? total;
   if (opaque) geometry.addGroup(0, opaque, 0);
@@ -58,22 +64,27 @@ export async function loadMcAssets(): Promise<{ assets: McAssets; texture: THREE
 export function disposeSchematic(scene: THREE.Scene, loaded: LoadedSchematic | null): void {
   if (!loaded) return;
   scene.remove(loaded.group);
-  const materials: THREE.Material[] = [];
+  const total = loaded.mesh.positions.length / 3;
+  const solid = loaded.mesh.opaqueVertices ?? total;
+  const drawn = [solid > 0, total > solid];
   loaded.group.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
     if (!mesh.isMesh) return;
     mesh.geometry.dispose();
-    materials.push(...(Array.isArray(mesh.material) ? mesh.material : [mesh.material]));
+    (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).forEach((material, kind) => {
+      if (mesh !== loaded.display || !drawn[kind] || kind >= kept.length) return material.dispose();
+      kept[kind]?.dispose();
+      kept[kind] = material;
+    });
   });
-  for (const material of retired) material.dispose();
-  retired = materials;
 }
 
 /**
- * The materials of the build that was taken away last. They are let go one build late: the renderer deletes a shader
- * with the last material that uses it, and the next build would then compile the same shader again in its first frame.
+ * The last material that drew solid blocks, and the last that drew clear ones, of builds taken away. The renderer
+ * deletes a shader with the last material that uses it, and a later build would then compile the same shader again
+ * in its first frame. A build without clear blocks never had the shader for them, so each kind is kept by itself.
  */
-let retired: THREE.Material[] = [];
+const kept: (THREE.Material | null)[] = [null, null];
 
 /** Phase timings of the most recent load (read by the dev probe). */
 export let lastLoadPhases = { fetchMs: 0, parseMs: 0, meshMs: 0 };
