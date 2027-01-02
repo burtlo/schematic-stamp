@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { spreadLight } from "./light";
+import { EMBER, PETAL } from "./finish";
 import { GLASS, WATER, buildSchematicMesh, liftedVerts, quadLight, type McAssets } from "./meshBuild";
 
 const cube: McAssets = {
@@ -223,5 +224,15 @@ describe("surfaces for the pretty view", () => {
     const corners = Array.from({ length: mesh.surfaces.length / 2 }, (_, i) => [mesh.surfaces[i * 2], mesh.surfaces[i * 2 + 1]].join());
     assert.equal(mesh.surfaces.length / 2, mesh.positions.length / 3);
     assert.deepEqual([...new Set(corners)], ["12,0", `0,${WATER}`, `0,${GLASS}`]);
+  });
+
+  it("gives metal its gloss, and makes ore and flowers glow without lighting anything", () => {
+    const quads = cube.states["minecraft:oak_planks"].quads.slice(0, 1);
+    const names = ["minecraft:gold_block", "minecraft:oak_leaves", "minecraft:redstone_block", "minecraft:deepslate_diamond_ore", "minecraft:poppy", "minecraft:potted_poppy"];
+    const states = Object.fromEntries(names.map((name) => [name, { opaque: false, quads }]));
+    const mesh = buildSchematicMesh(names.length, 1, 1, Uint16Array.from(names, (_, i) => i), names, { ...cube, states });
+    const corners = names.map((_, i) => [mesh.surfaces[i * 12], mesh.surfaces[i * 12 + 1], mesh.tones[i * 24 + 3]]);
+    assert.deepEqual(corners, [[0, 0, 230], [0, 0, 0], [9, EMBER, 179], [8, EMBER, 0], [5, PETAL, 13], [0, 0, 13]]);
+    assert.ok(mesh.grid.block.every((level) => level === 0));
   });
 });
