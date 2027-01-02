@@ -44,9 +44,13 @@ Python runs through `node scripts/python.mjs`, which uses `.venv` when there is 
 - **A build is read and drawn on a worker** (`web/src/schem/build.worker.ts`). What it needs is sent to it: only
   `empty` and `states` of the block assets. If `buildSchematicMesh` starts reading anything else from them, send
   that too (`web/src/viewer/buildWorker.ts`).
-- **Hot files.** `web/src/book/stampBook.ts`, `web/src/main.ts`, `web/src/styles.css` and
-  `web/e2e/stampBook.spec.ts` are large and change in most pull requests. Put new code in a module of its own with a
-  `mount…` function, as `bookView.ts` and `tagEditor.ts` do, and merge `main` often.
+- **Hot files.** `web/src/book/stampBook.ts`, `web/src/main.ts` and `web/src/styles.css` are large and change in
+  most pull requests. Put new code in a module of its own with a `mount…` function, as `bookView.ts` and
+  `tagEditor.ts` do, and merge `main` often.
+- **Browser tests are one file for each part of the book** in `web/e2e/` (`library`, `viewer`, `lists`, `design`,
+  `gallery`, `sharing`, `text`, `layout`, `phone`, `house`), with what they share in `helpers.ts`. A new test goes in
+  the file for its part; a new file starts with the same two lines as the others (`test.skip` and `test.beforeEach`).
+  One part alone: `npm run e2e -- gallery`.
 - **Names and licences.** Schematics made by others are not in the repository; `import/sources.json` says where each
   comes from. Block textures are read from the user's own game jar and never distributed.
 
