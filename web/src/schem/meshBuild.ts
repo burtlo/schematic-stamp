@@ -67,15 +67,6 @@ const CULL_DELTA: Record<string, [number, number, number]> = {
   north: [0, 0, -1],
 };
 
-const TRIANGLES: Array<[number, number, number]> = [
-  [0, 1, 2],
-  [0, 2, 3],
-];
-const FLIPPED_TRIANGLES: Array<[number, number, number]> = [
-  [0, 1, 3],
-  [1, 2, 3],
-];
-
 export function baseName(state: string): string {
   const bracket = state.indexOf("[");
   return bracket === -1 ? state : state.slice(0, bracket);
@@ -86,37 +77,6 @@ export function idxXyz(x: number, y: number, z: number, width: number, length: n
 }
 
 export type VoxelHidden = (x: number, y: number, z: number) => boolean;
-
-function isEmpty(state: string, empty: Set<string>, x: number, y: number, z: number, hidden?: VoxelHidden): boolean {
-  if (hidden?.(x, y, z)) return true;
-  return empty.has(baseName(state));
-}
-
-function neighborOk(
-  face: string | undefined,
-  x: number,
-  y: number,
-  z: number,
-  width: number,
-  height: number,
-  length: number,
-  stateAt: (x: number, y: number, z: number) => string,
-  assets: McAssets,
-  empty: Set<string>,
-  hidden?: VoxelHidden,
-): boolean {
-  if (!face || !(face in CULL_DELTA)) return true;
-  const [dx, dy, dz] = CULL_DELTA[face];
-  const nx = x + dx;
-  const ny = y + dy;
-  const nz = z + dz;
-  if (nx < 0 || ny < 0 || nz < 0 || nx >= width || ny >= height || nz >= length) return true;
-  const neighbor = stateAt(nx, ny, nz);
-  if (isEmpty(neighbor, empty, nx, ny, nz, hidden)) return true;
-  if (assets.states[neighbor]?.opaque) return false;
-  const base = baseName(neighbor);
-  return !(SELF_CULLING.test(base) && base === baseName(stateAt(x, y, z)));
-}
 
 /** Clear blocks that hide the faces they share with the same block, as glass and water do in game. */
 const SELF_CULLING = /^minecraft:(water|bubble_column|ice|frosted_ice|slime_block|honey_block|glass|tinted_glass|[a-z_]+_stained_glass)$/;
@@ -168,10 +128,10 @@ export const AO_LEVELS = [0.4, 0.6, 0.8, 1];
 type CornerLight = { shade: number; block: number; sky: number; /** Color of the block light, when it differs around the build. */ tone?: number[] };
 
 /** Faces that only show while blocks are apart are lit as if nothing were next to them. */
-const OPEN_AIR: CornerLight[] = Array.from({ length: 4 }, () => ({ shade: 0.9, block: 0, sky: 14 }));
+const OPEN_AIR = { shade: 0.9, block: 0, sky: 14 };
 
 /** What stays the same for every copy of a quad: which way it looks, and how near each corner is to its block's. */
-type QuadShape = { axis: number; t1: number; t2: number; out: number; outside: boolean; weights: number[][] };
+type QuadShape = { axis: number; t1: number; t2: number; out: number; outside: boolean; weights: number[][]; /** Its corners, as `liftedVerts` has them. */ lifted: number[][] };
 
 const shapes = new WeakMap<Quad, QuadShape>();
 
@@ -193,7 +153,7 @@ function shapeOf(quad: Quad): QuadShape {
     const q = Math.min(1, Math.max(0, vert[t2]));
     return [(1 - p) * (1 - q), p * (1 - q), (1 - p) * q, p * q];
   });
-  const shape = { axis, t1, t2, out, outside: level && (out > 0 ? a[axis] > 0.999 : a[axis] < 0.001), weights };
+  const shape = { axis, t1, t2, out, outside: level && (out > 0 ? a[axis] > 0.999 : a[axis] < 0.001), weights, lifted: liftedVerts(verts) };
   shapes.set(quad, shape);
   return shape;
 }
@@ -209,33 +169,39 @@ const cornerBlock = [0, 0, 0, 0];
 const cornerSky = [0, 0, 0, 0];
 const cornerTone = [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]];
 
-/** Color of the light at a corner: that of the cells around it, by how brightly each is lit. */
-function mixTones(into: number[], cells: number[], tones: Uint8Array, block: Uint8Array): void {
-  let total = 0;
-  into.fill(0);
-  for (const at of cells) {
-    const level = block[at] + 0.01;
-    total += level;
-    for (let k = 0; k < 3; k++) into[k] += tones[at * 3 + k] * level;
-  }
-  for (let k = 0; k < 3; k++) into[k] /= total;
+/** Light at the four corners of the quad being worked on; `toned` says whether `tone` was filled in. */
+const lit = { shade: [0, 0, 0, 0], block: [0, 0, 0, 0], sky: [0, 0, 0, 0], tone: [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]], toned: false };
+
+/** Color of the light at a corner: that of the four cells around it, by how brightly each is lit. */
+function mixTones(into: number[], a: number, b: number, c: number, d: number, tones: Uint8Array, block: Uint8Array): void {
+  const la = block[a] + 0.01;
+  const lb = block[b] + 0.01;
+  const lc = block[c] + 0.01;
+  const ld = block[d] + 0.01;
+  const total = 0 + la + lb + lc + ld;
+  for (let k = 0; k < 3; k++) into[k] = (0 + tones[a * 3 + k] * la + tones[b * 3 + k] * lb + tones[c * 3 + k] * lc + tones[d * 3 + k] * ld) / total;
 }
 
-/**
- * Light and shade at each corner of a quad, as the game's smooth lighting has it: a face on the outside of its block
- * is lit by the cells in front of it, one further in by the cells beside its own.
- */
-export function quadLight(quad: Quad, x: number, y: number, z: number, grid: LightGrid): CornerLight[] {
-  const { axis, t1, t2, out, outside, weights } = shapeOf(quad);
+/** Fills `lit` for a quad of the block at x, y, z; nothing is made anew, as this runs for every face of a build. */
+function lightQuad(quad: Quad, shape: QuadShape, x: number, y: number, z: number, grid: LightGrid): void {
+  const { axis, t1, t2, out, outside, weights } = shape;
   const { block, sky, dark, lamp, solid, steps, tones } = grid;
   const own = grid.cell(x, y, z);
   const front = out * steps[axis];
   const moved = outside || solid[own] === 1;
   const base = moved ? own + front : own;
   const glow = quad.glow ?? 0;
+  lit.toned = tones !== null;
   if (quad.flat || lamp[own]) {
-    const flat = { shade: 1, block: Math.max(block[base], glow), sky: Math.max(sky[base], glow), tone: tones ? [tones[base * 3], tones[base * 3 + 1], tones[base * 3 + 2]] : undefined };
-    return weights.map(() => flat);
+    const blockLight = Math.max(block[base], glow);
+    const skyLight = Math.max(sky[base], glow);
+    for (let k = 0; k < 4; k++) {
+      lit.shade[k] = 1;
+      lit.block[k] = blockLight;
+      lit.sky[k] = skyLight;
+      if (tones) for (let j = 0; j < 3; j++) lit.tone[k][j] = tones[base * 3 + j];
+    }
+    return;
   }
   // Beyond the ring of cells kept around the build there is only open air.
   const at1 = t1 === 0 ? x : y;
@@ -254,15 +220,29 @@ export function quadLight(quad: Quad, x: number, y: number, z: number, grid: Lig
     const diagonal = boxed ? side1 : side1 + side2 - base;
     cornerShade[i] = AO_LEVELS[3 - dark[side1] - dark[side2] - dark[diagonal]];
     cornerBlock[i] = blend(block[side1], block[side2], block[diagonal], block[base], fill);
-    if (tones) mixTones(cornerTone[i], [base, side1, side2, diagonal], tones, block);
+    if (tones) mixTones(cornerTone[i], base, side1, side2, diagonal, tones, block);
     cornerSky[i] = blend(sky[side1], sky[side2], sky[diagonal], sky[base], fill);
   }
-  return weights.map(([a, b, c, d]) => ({
-    shade: cornerShade[0] * a + cornerShade[1] * b + cornerShade[2] * c + cornerShade[3] * d,
-    block: Math.max(glow, cornerBlock[0] * a + cornerBlock[1] * b + cornerBlock[2] * c + cornerBlock[3] * d),
-    sky: Math.max(glow, cornerSky[0] * a + cornerSky[1] * b + cornerSky[2] * c + cornerSky[3] * d),
-    tone: tones ? [0, 1, 2].map((k) => cornerTone[0][k] * a + cornerTone[1][k] * b + cornerTone[2][k] * c + cornerTone[3][k] * d) : undefined,
-  }));
+  for (let k = 0; k < 4; k++) {
+    const weight = weights[k];
+    const a = weight[0];
+    const b = weight[1];
+    const c = weight[2];
+    const d = weight[3];
+    lit.shade[k] = cornerShade[0] * a + cornerShade[1] * b + cornerShade[2] * c + cornerShade[3] * d;
+    lit.block[k] = Math.max(glow, cornerBlock[0] * a + cornerBlock[1] * b + cornerBlock[2] * c + cornerBlock[3] * d);
+    lit.sky[k] = Math.max(glow, cornerSky[0] * a + cornerSky[1] * b + cornerSky[2] * c + cornerSky[3] * d);
+    if (tones) for (let j = 0; j < 3; j++) lit.tone[k][j] = cornerTone[0][j] * a + cornerTone[1][j] * b + cornerTone[2][j] * c + cornerTone[3][j] * d;
+  }
+}
+
+/**
+ * Light and shade at each corner of a quad, as the game's smooth lighting has it: a face on the outside of its block
+ * is lit by the cells in front of it, one further in by the cells beside its own.
+ */
+export function quadLight(quad: Quad, x: number, y: number, z: number, grid: LightGrid): CornerLight[] {
+  lightQuad(quad, shapeOf(quad), x, y, z, grid);
+  return [0, 1, 2, 3].map((k) => ({ shade: lit.shade[k], block: lit.block[k], sky: lit.sky[k], tone: lit.toned ? [...lit.tone[k]] : undefined }));
 }
 
 /** The one light a cart, a cushion or an armour stand is drawn in, as in the game: that of the open cell it is in, or the one above. */
@@ -301,6 +281,85 @@ const TRANSLUCENT = /(?:^|[:_])(?:glass|glass_pane)$|^(?:minecraft:)?(?:ice|fros
 export const WATER = 1;
 export const GLASS = 2;
 
+/** Corners in the order they are drawn: two triangles, split along one diagonal or the other. */
+const SPLIT = [0, 1, 2, 0, 2, 3];
+const FLIPPED_SPLIT = [0, 1, 3, 1, 2, 3];
+
+function longer<T extends Float32Array | Uint8Array | Uint16Array>(list: T, length: number): T {
+  const next = new (list.constructor as new (length: number) => T)(length);
+  next.set(list);
+  return next;
+}
+
+/** The corners drawn so far, in lists that are made longer as they fill up. */
+class Corners {
+  count = 0;
+  private room = 4096;
+  positions = new Float32Array(this.room * 3);
+  uvs = new Float32Array(this.room * 2);
+  colors = new Float32Array(this.room * 3);
+  lights = new Float32Array(this.room * 2);
+  surfaces = new Uint8Array(this.room * 2);
+  tones = new Uint8Array(this.room * 4);
+  cells: Uint16Array | null;
+
+  constructor(apart: boolean) {
+    this.cells = apart ? new Uint16Array(this.room * 3) : null;
+  }
+
+  /** Make room for this many more corners. */
+  fit(more: number): void {
+    if (this.count + more <= this.room) return;
+    while (this.count + more > this.room) this.room *= 2;
+    this.positions = longer(this.positions, this.room * 3);
+    this.uvs = longer(this.uvs, this.room * 2);
+    this.colors = longer(this.colors, this.room * 3);
+    this.lights = longer(this.lights, this.room * 2);
+    this.surfaces = longer(this.surfaces, this.room * 2);
+    this.tones = longer(this.tones, this.room * 4);
+    if (this.cells) this.cells = longer(this.cells, this.room * 3);
+  }
+}
+
+/** Two lists end to end, each as far as it was filled. */
+function joined<T extends Float32Array | Uint8Array | Uint16Array>(first: T, second: T, filled: number, also: number): T {
+  const all = new (first.constructor as new (length: number) => T)(filled + also);
+  all.set(first.subarray(0, filled));
+  all.set(second.subarray(0, also), filled);
+  return all;
+}
+
+/** What is the same for every block of one state in a build, so it is looked up once and not for each block and each of its neighbours. */
+type Kind = {
+  baked: BakedState | undefined;
+  base: string;
+  /** Air and the like: nothing is drawn, and nothing next to it is covered. */
+  empty: boolean;
+  opaque: boolean;
+  selfCulling: boolean;
+  clear: boolean;
+  /** Light it gives off, 0 to 15. */
+  own: number;
+  /** `WATER`, `GLASS` or 0. */
+  made: number;
+};
+
+function kindOf(state: string, assets: McAssets, empty: Set<string>): Kind {
+  const baked = assets.states[state];
+  const base = baseName(state);
+  const clear = TRANSLUCENT.test(base);
+  return {
+    baked,
+    base,
+    empty: empty.has(base),
+    opaque: !!baked?.opaque,
+    selfCulling: SELF_CULLING.test(base),
+    clear,
+    own: lightNumbers(state, assets)[0],
+    made: base === "minecraft:water" ? WATER : clear ? GLASS : 0,
+  };
+}
+
 export function buildSchematicMesh(
   width: number,
   height: number,
@@ -316,52 +375,106 @@ export function buildSchematicMesh(
   apart = false,
 ): MeshArrays {
   const empty = new Set(assets.empty);
-  const opaque = { positions: [] as number[], uvs: [] as number[], colors: [] as number[], lights: [] as number[], surfaces: [] as number[], tones: [] as number[] };
-  const glass = { positions: [] as number[], uvs: [] as number[], colors: [] as number[], lights: [] as number[], surfaces: [] as number[], tones: [] as number[] };
+  const opaque = new Corners(apart);
+  const glass = new Corners(apart);
   const grid = given ?? spreadLight(width, height, length, blocks, palette, assets, hidden);
-  const cells = { opaque: [] as number[], glass: [] as number[] };
-  const lifted = new Map<Quad, number[][]>();
-  const stateAt = (x: number, y: number, z: number): string =>
-    palette[blocks[idxXyz(x, y, z, width, length)]] ?? "minecraft:air";
+  const kinds = palette.map((state) => kindOf(state, assets, empty));
+  const air = kindOf("minecraft:air", assets, empty);
+  const layer = width * length;
+  let [minX, minY, minZ] = [Infinity, Infinity, Infinity];
+  let [maxX, maxY, maxZ] = [-Infinity, -Infinity, -Infinity];
+
+  /** Whether the face of `kind` at x, y, z looking along `face` has something to be seen from: nothing there, or something clear. */
+  const open = (face: string | undefined, kind: Kind, x: number, y: number, z: number): boolean => {
+    const delta = face === undefined ? undefined : CULL_DELTA[face];
+    if (!delta) return true;
+    const nx = x + delta[0];
+    const ny = y + delta[1];
+    const nz = z + delta[2];
+    if (nx < 0 || ny < 0 || nz < 0 || nx >= width || ny >= height || nz >= length) return true;
+    const neighbor = kinds[blocks[nx + nz * width + ny * layer]] ?? air;
+    if (hidden?.(nx, ny, nz) || neighbor.empty) return true;
+    if (neighbor.opaque) return false;
+    return !(neighbor.selfCulling && neighbor.base === kind.base);
+  };
+
+  const toneOfGrid = grid.tone;
+  const draw = (out: Corners, quad: Quad, kind: Kind, x: number, y: number, z: number): void => {
+    const covered = !!quad.cull && !open(quad.cull, kind, x, y, z);
+    if (covered && (!apart || kind.clear)) return;
+    const shape = shapeOf(quad);
+    const verts = shape.lifted;
+    const tint = quad.tint;
+    const tr = tint[0];
+    const tg = tint[1];
+    const tb = tint[2];
+    if (covered) {
+      lit.toned = false;
+      lit.shade.fill(OPEN_AIR.shade);
+      lit.block.fill(OPEN_AIR.block);
+      lit.sky.fill(OPEN_AIR.sky);
+    } else lightQuad(quad, shape, x, y, z, grid);
+    // Split along the brighter diagonal so the shading doesn't show a crease.
+    const bright0 = lit.shade[0] * (1 + lit.block[0] + lit.sky[0]);
+    const bright1 = lit.shade[1] * (1 + lit.block[1] + lit.sky[1]);
+    const bright2 = lit.shade[2] * (1 + lit.block[2] + lit.sky[2]);
+    const bright3 = lit.shade[3] * (1 + lit.block[3] + lit.sky[3]);
+    const order = bright0 + bright2 < bright1 + bright3 ? FLIPPED_SPLIT : SPLIT;
+    const surface = Math.max(kind.own, quad.glow ?? 0);
+    out.fit(6);
+    const { positions, uvs, colors, lights, surfaces, tones, cells } = out;
+    for (let i = 0; i < 6; i++) {
+      const k = order[i];
+      const at = out.count++;
+      const vert = verts[k];
+      const px = vert[0] + x;
+      const py = vert[1] + y;
+      const pz = vert[2] + z;
+      if (px < minX) minX = px;
+      if (px > maxX) maxX = px;
+      if (py < minY) minY = py;
+      if (py > maxY) maxY = py;
+      if (pz < minZ) minZ = pz;
+      if (pz > maxZ) maxZ = pz;
+      positions[at * 3] = px;
+      positions[at * 3 + 1] = py;
+      positions[at * 3 + 2] = pz;
+      if (cells) {
+        cells[at * 3] = x;
+        cells[at * 3 + 1] = y;
+        cells[at * 3 + 2] = z;
+      }
+      const uv = quad.uvs[k];
+      uvs[at * 2] = uv[0];
+      uvs[at * 2 + 1] = uv[1];
+      const light = quad.shade * lit.shade[k];
+      colors[at * 3] = tr * light;
+      colors[at * 3 + 1] = tg * light;
+      colors[at * 3 + 2] = tb * light;
+      lights[at * 2] = lit.block[k];
+      lights[at * 2 + 1] = lit.sky[k];
+      surfaces[at * 2] = surface;
+      surfaces[at * 2 + 1] = kind.made;
+      const tone = lit.toned ? lit.tone[k] : toneOfGrid;
+      tones[at * 4] = tone[0];
+      tones[at * 4 + 1] = tone[1];
+      tones[at * 4 + 2] = tone[2];
+    }
+  };
 
   for (let z = 0; z < length; z++) {
     for (let y = 0; y < height; y++) {
       for (let x = 0; x < width; x++) {
-        const state = stateAt(x, y, z);
-        if (isEmpty(state, empty, x, y, z, hidden)) continue;
-        const baked = assets.states[state];
-        if (!baked) continue;
-        const block = state.split("[", 1)[0];
-        const clear = TRANSLUCENT.test(block);
-        const { positions, uvs, colors, lights, surfaces, tones } = clear ? glass : opaque;
-        const own = lightNumbers(state, assets)[0];
-        const made = block === "minecraft:water" ? WATER : clear ? GLASS : 0;
-        const cap = hidden && halfCap(state, baked);
-        const [dx, dy, dz] = cap ? CULL_DELTA[cap.cull!] : [0, 0, 0];
-        for (const quad of cap && hidden(x + dx, y + dy, z + dz) ? [...baked.quads, cap] : baked.quads) {
-          const covered = !!quad.cull && !neighborOk(quad.cull, x, y, z, width, height, length, stateAt, assets, empty, hidden);
-          if (covered && (!apart || clear)) continue;
-          let verts = lifted.get(quad);
-          if (!verts) lifted.set(quad, (verts = liftedVerts(quad.verts)));
-          const [tr, tg, tb] = quad.tint;
-          const lit = covered ? OPEN_AIR : quadLight(quad, x, y, z, grid);
-          // Split along the brighter diagonal so the shading doesn't show a crease.
-          const bright = (k: number) => lit[k].shade * (1 + lit[k].block + lit[k].sky);
-          const flip = bright(0) + bright(2) < bright(1) + bright(3);
-          for (const [a, b, c] of flip ? FLIPPED_TRIANGLES : TRIANGLES) {
-            for (const k of [a, b, c]) {
-              const [px, py, pz] = verts[k];
-              const light = quad.shade * lit[k].shade;
-              positions.push(px + x, py + y, pz + z);
-              if (apart) (clear ? cells.glass : cells.opaque).push(x, y, z);
-              uvs.push(quad.uvs[k][0], quad.uvs[k][1]);
-              colors.push(tr * light, tg * light, tb * light);
-              lights.push(lit[k].block, lit[k].sky);
-              surfaces.push(Math.max(own, quad.glow ?? 0), made);
-              const tone = lit[k].tone ?? grid.tone;
-              tones.push(tone[0], tone[1], tone[2], 0);
-            }
-          }
+        const index = blocks[x + z * width + y * layer];
+        const kind = kinds[index] ?? air;
+        if (hidden?.(x, y, z) || kind.empty || !kind.baked) continue;
+        const out = kind.clear ? glass : opaque;
+        const quads = kind.baked.quads;
+        for (let i = 0; i < quads.length; i++) draw(out, quads[i], kind, x, y, z);
+        const cap = hidden && halfCap(palette[index], kind.baked);
+        if (cap) {
+          const [dx, dy, dz] = CULL_DELTA[cap.cull!];
+          if (hidden(x + dx, y + dy, z + dz)) draw(out, cap, kind, x, y, z);
         }
       }
     }
@@ -373,21 +486,29 @@ export function buildSchematicMesh(
     const { block, sky, tone } = standLight(stand, grid);
     for (const quad of assets.states[stand.state]?.quads ?? []) {
       const glow = quad.glow ?? 0;
-      for (const k of TRIANGLES.flat()) {
-        const [px, py, pz] = quad.verts[k];
-        opaque.positions.push(px + stand.x - 0.5, py + stand.y, pz + stand.z - 0.5);
-        if (apart) cells.opaque.push(Math.floor(stand.x), Math.floor(stand.y), Math.floor(stand.z));
-        opaque.uvs.push(quad.uvs[k][0], quad.uvs[k][1]);
-        opaque.colors.push(...quad.tint.map((channel) => channel * quad.shade));
-        opaque.lights.push(Math.max(block, glow), Math.max(sky, glow));
-        opaque.surfaces.push(glow, 0);
-        opaque.tones.push(tone[0], tone[1], tone[2], 0);
+      opaque.fit(6);
+      for (const k of SPLIT) {
+        const at = opaque.count++;
+        const [px, py, pz] = [quad.verts[k][0] + stand.x - 0.5, quad.verts[k][1] + stand.y, quad.verts[k][2] + stand.z - 0.5];
+        minX = Math.min(minX, px);
+        maxX = Math.max(maxX, px);
+        minY = Math.min(minY, py);
+        maxY = Math.max(maxY, py);
+        minZ = Math.min(minZ, pz);
+        maxZ = Math.max(maxZ, pz);
+        opaque.positions.set([px, py, pz], at * 3);
+        opaque.cells?.set([Math.floor(stand.x), Math.floor(stand.y), Math.floor(stand.z)], at * 3);
+        opaque.uvs.set(quad.uvs[k], at * 2);
+        opaque.colors.set([quad.tint[0] * quad.shade, quad.tint[1] * quad.shade, quad.tint[2] * quad.shade], at * 3);
+        opaque.lights.set([Math.max(block, glow), Math.max(sky, glow)], at * 2);
+        opaque.surfaces.set([glow, 0], at * 2);
+        opaque.tones.set([tone[0], tone[1], tone[2], 0], at * 4);
       }
     }
   }
 
-  const positions = opaque.positions.concat(glass.positions);
-  if (positions.length === 0) {
+  const [solidCount, clearCount] = [opaque.count, glass.count];
+  if (solidCount + clearCount === 0) {
     return {
       positions: new Float32Array(),
       uvs: new Float32Array(),
@@ -403,34 +524,20 @@ export function buildSchematicMesh(
     };
   }
 
-  let minX = Infinity;
-  let minY = Infinity;
-  let minZ = Infinity;
-  let maxX = -Infinity;
-  let maxY = -Infinity;
-  let maxZ = -Infinity;
-  for (let i = 0; i < positions.length; i += 3) {
-    minX = Math.min(minX, positions[i]);
-    maxX = Math.max(maxX, positions[i]);
-    minY = Math.min(minY, positions[i + 1]);
-    maxY = Math.max(maxY, positions[i + 1]);
-    minZ = Math.min(minZ, positions[i + 2]);
-    maxZ = Math.max(maxZ, positions[i + 2]);
-  }
   const min: [number, number, number] = [minX, minY, minZ];
   const max: [number, number, number] = [maxX, maxY, maxZ];
   const center: [number, number, number] = [(minX + maxX) / 2, (minY + maxY) / 2, (minZ + maxZ) / 2];
   const extent = Math.hypot(maxX - minX, maxY - minY, maxZ - minZ) || 1;
   return {
-    positions: new Float32Array(positions),
-    uvs: new Float32Array(opaque.uvs.concat(glass.uvs)),
-    colors: new Float32Array(opaque.colors.concat(glass.colors)),
-    lights: new Float32Array(opaque.lights.concat(glass.lights)),
-    surfaces: new Uint8Array(opaque.surfaces.concat(glass.surfaces)),
-    tones: new Uint8Array(opaque.tones.concat(glass.tones)),
+    positions: joined(opaque.positions, glass.positions, solidCount * 3, clearCount * 3),
+    uvs: joined(opaque.uvs, glass.uvs, solidCount * 2, clearCount * 2),
+    colors: joined(opaque.colors, glass.colors, solidCount * 3, clearCount * 3),
+    lights: joined(opaque.lights, glass.lights, solidCount * 2, clearCount * 2),
+    surfaces: joined(opaque.surfaces, glass.surfaces, solidCount * 2, clearCount * 2),
+    tones: joined(opaque.tones, glass.tones, solidCount * 4, clearCount * 4),
     grid,
-    opaqueVertices: opaque.positions.length / 3,
-    ...(apart && { cells: Uint16Array.from(cells.opaque.concat(cells.glass)) }),
+    opaqueVertices: solidCount,
+    ...(opaque.cells && glass.cells && { cells: joined(opaque.cells, glass.cells, solidCount * 3, clearCount * 3) }),
     center,
     min,
     max,
