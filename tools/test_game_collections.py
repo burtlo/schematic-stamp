@@ -33,6 +33,13 @@ class GameCollectionsTests(unittest.TestCase):
         self.assertEqual(listed["collections"], [{"name": "Benches", "files": ["others/oak.schem", "details/birch.schem"]}])
         self.assertEqual(listed["tags"], [{"name": "furniture", "files": ["others/oak.schem", "details/birch.schem"]}])
 
+    def test_a_stamp_the_game_has_under_another_name_is_listed_by_that_file(self):
+        self.write("library/game_files.json", {"others/oak": "others/old-bench.schem"})
+        with mock.patch("game_collections.put_in_games", return_value={"say": "x", "added": 0}):
+            send_collections(self.repo, [self.game])
+        listed = json.loads((self.game / LISTED).read_text(encoding="utf-8"))
+        self.assertEqual(listed["tags"], [{"name": "furniture", "files": ["others/old-bench.schem", "details/birch.schem"]}])
+
     def test_one_bad_stamp_does_not_stop_the_rest(self):
         with mock.patch("game_collections.put_in_games", side_effect=ValueError("no blocks")):
             sent = send_collections(self.repo, [self.game])
