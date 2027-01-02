@@ -228,7 +228,6 @@ export function mountBookView(source: BookSource): BookView {
               </span>
               <select class="book-sort" aria-label="Sort stamps">${source.sorts().map(({ value, label }) => `<option value="${value}">${esc(label)}</option>`).join("")}</select>
               <button type="button" class="backdrop-button book-backdrop"><i class="backdrop-chip"></i></button>
-              <button type="button" class="book-library" data-library-file title="Library file: save your whole library as one file, or open one" aria-label="Library file">${icon("archive", 16)}</button>
             </div>
           </header>
           <div class="book-filters"></div>
@@ -241,6 +240,7 @@ export function mountBookView(source: BookSource): BookView {
             </span>
             <div class="book-acts book-aside">
               <button type="button" class="book-photos" hidden></button>
+              <button type="button" class="book-library" data-library-file title="Library file: save your whole library as one file, or open one" aria-label="Library file">${icon("archive", 21)}</button>
               <button type="button" class="book-close" data-close title="Back to the viewer (Esc)">${icon("minimize", 15)}<span>View</span></button>
               <button type="button" class="book-share" data-share title="Share stamps: pick some to download as a pack, with their licenses" aria-label="Share stamps">${icon("share", 15)}<span>Share</span></button>
             </div>

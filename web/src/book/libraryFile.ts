@@ -121,8 +121,12 @@ export function mountLibraryFile({ button, stamps, bought }: LibraryFileOptions)
     const height = Math.max(HEAD, rect.height);
     pop.style.width = `${width}px`;
     pop.style.left = `${Math.max(8, Math.min(rect.right - width, window.innerWidth - 8 - width))}px`;
-    pop.style.top = `${rect.top - (height - rect.height) / 2}px`;
-    pop.style.maxHeight = `${window.innerHeight - 8 - rect.top}px`;
+    const over = (height - rect.height) / 2;
+    const up = rect.top > window.innerHeight / 2;
+    pop.classList.toggle("up", up);
+    pop.style.top = up ? "auto" : `${rect.top - over}px`;
+    pop.style.bottom = up ? `${window.innerHeight - rect.bottom - over}px` : "auto";
+    pop.style.maxHeight = `${(up ? rect.bottom : window.innerHeight - rect.top) - 8}px`;
     head.style.height = `${height - 1}px`;
     head.style.setProperty("--button", `${HEAD}px`);
   }
