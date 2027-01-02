@@ -49,11 +49,11 @@ const plainId = (id: string) => id.replace(/^minecraft:/, "").replaceAll("_", " 
 /**
  * Blocks whose name or id matches the query, ranked: names that start with it, then words that start
  * with it, then anywhere; ties go to the block more stamps use. `within` counts only stamps in view, and stamps with
- * the same `buildOf` count once, as they share a card.
+ * the same `buildOf` count once, as they share a card. Nothing is suggested for fewer than `least` letters.
  */
-export function suggestBlocks(index: BlockIndex, query: string, limit = 6, within?: Set<string>, skip: string[] = [], buildOf?: (stampId: string) => string): BlockSuggestion[] {
+export function suggestBlocks(index: BlockIndex, query: string, limit = 6, within?: Set<string>, skip: string[] = [], buildOf?: (stampId: string) => string, least = 2): BlockSuggestion[] {
   const q = query.trim().toLowerCase().replace(/^minecraft:/, "").replaceAll("_", " ");
-  if (q.length < 2) return [];
+  if (q.length < least) return [];
   const found: (BlockSuggestion & { rank: number })[] = [];
   for (const [id, name] of index.names) {
     if (skip.includes(id)) continue;

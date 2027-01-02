@@ -1942,6 +1942,71 @@ test("block search: suggestions under the search box filter by block; chips come
   expect(errors).toEqual([]);
 });
 
+test("typed search: tag: and has: suggest, narrow as they are typed, and become labels beside other words", async ({ page }) => {
+  const errors = watchErrors(page);
+  // Two tags on a few stamps, one of them with the other's name in it, so the numbers are known.
+  const some = redstone.slice(0, 6);
+  const stamps = (catalog.stamps as Stamp[]).map((stamp) => {
+    const at = some.findIndex(({ id }) => id === stamp.id);
+    return { ...stamp, shape: undefined, tags: at < 0 ? [] : at < 4 ? ["zorb"] : ["big zorb gate"], words: at === 1 ? ["quixotic"] : undefined };
+  });
+  await page.route("**/catalog.json*", (route) => route.fulfill({ json: { ...catalog, stamps } }));
+  await openLoaded(page, `/#/redstone/${some[0].id}`);
+  const box = page.locator("#hud-search");
+  const count = page.locator("#hud-library-count");
+  const tags = page.locator("#hud-block-filter [data-take-tag]");
+  await box.click();
+  // Before a name it offers the tags here, and nothing is narrowed yet.
+  await box.pressSequentially("tag:");
+  await expect(tags).toHaveText(["zorb4", "big zorb gate2"]);
+  await expect(count).toHaveText(String(redstone.length));
+  await box.pressSequentially("zo");
+  await expect(count).toHaveText("6 found");
+  await box.pressSequentially("rb");
+  await expect(count).toHaveText("4 found");
+  // The arrows choose another; Enter takes it, and the box is free for more.
+  await box.press("ArrowDown");
+  await expect(tags.nth(1)).toHaveClass(/now/);
+  await box.press("Enter");
+  await expect(page.locator('#hud-block-filter [data-untag="big zorb gate"]')).toBeVisible();
+  await expect(box).toHaveValue("");
+  await expect(count).toHaveText("2 found");
+  await page.locator("[data-untag]").first().click();
+
+  // Words after a whole name are words again, and what is done with becomes a label.
+  await box.click();
+  await box.pressSequentially("tag:zorb quix");
+  await expect(page.locator('#hud-block-filter [data-untag="zorb"]')).toBeVisible();
+  await expect(box).toHaveValue("quix");
+  await expect(count).toHaveText("1 found");
+  await box.fill("tag:nosuchthing");
+  await expect(page.locator(".hud-empty")).toHaveText("No tag is called “nosuchthing”");
+
+  // A block adds to it, and says how many there will be.
+  await box.fill("has:");
+  const block = page.locator("#hud-block-filter [data-block]").first();
+  await expect(block).toHaveClass(/now/);
+  const many = parseInt((await block.locator("small").textContent())!, 10);
+  await box.press("Enter");
+  await expect(page.locator("#hud-block-filter [data-unblock]")).toHaveCount(1);
+  await expect(count).toHaveText(`${many} found`);
+
+  // The gallery's box does the same.
+  await page.locator("#hud-book-open").click();
+  const search = page.locator(".book-search");
+  await page.locator(".book-filters [data-unblock]").click();
+  await page.locator(".book-filters [data-untag]").click();
+  await search.click();
+  await search.pressSequentially("tag:zorb");
+  await expect(page.locator(".book-count")).toHaveText("4 stamps");
+  await search.press("Enter");
+  await expect(page.locator('.book-filters [data-untag="zorb"]')).toBeVisible();
+  await expect(search).toHaveValue("");
+  await expect(search).toBeFocused();
+  await expect(page.locator(".book-count")).toHaveText("4 stamps");
+  expect(errors).toEqual([]);
+});
+
 test("block search: says how many builds use a block, shows the rest on request, and has room in the gallery", async ({ page }) => {
   test.skip(!fs.existsSync(path.join(web, "public/blocks.json")), "No blocks.json: run npm run generate-guides");
   await openLoaded(page, `/#/redstone/${andGate.id}`);
@@ -3496,6 +3561,7 @@ test("on a phone the build and one panel share the screen", async ({ page }) => 
   // Stamps is the gallery itself, and opening a build from it leads to the build.
   await tab("Stamps").click();
   await expect(page.locator(".book-view")).toBeVisible();
+  // Its button opens the one just chosen, however soon it is pressed: what is beside the gallery takes a moment.
   const other = page.locator(`.book-tile:not([data-id="${andGate.id}"])`).first();
   await other.click();
   await expect(tab("Stamps")).toHaveAttribute("aria-pressed", "true");

@@ -34,6 +34,8 @@ export type BookSource = PageSource & {
   goTo: (tab: string) => void;
   search: () => string;
   setSearch: (text: string) => void;
+  /** A key pressed in the search box that it has a use for. */
+  onSearchKey: (key: string) => boolean;
   /** Block filter chips, as HTML (the panel draws them the same way). */
   filtersHtml: () => string;
   /** Why the search found nothing; "" when it is not for a search. */
@@ -190,7 +192,7 @@ export function mountBookView(source: BookSource): BookView {
   /** The tiles on screen were drawn to be picked. */
   let marked = false;
   const page = mountBuildPage(source, {
-    open: (stamp) => openIn3d(stamp, page.el.querySelector<HTMLImageElement>(".page-shot img")),
+    open: (stamp, pictured) => openIn3d(stamp, pictured ? page.el.querySelector<HTMLImageElement>(".page-shot img") : undefined),
     onPalette: choosePalette,
     onVisit: visit,
     onBlock: (target) => source.onFilterClick(target),
@@ -219,7 +221,7 @@ export function mountBookView(source: BookSource): BookView {
               <span class="book-count book-aside" aria-live="polite"></span>
             </div>
             <div class="book-tools">
-              <input class="book-search" type="search" placeholder="Search names or blocks" autocomplete="off" aria-label="Search">
+              <input class="book-search" type="search" placeholder="Search names or blocks" title="Type tag: for a tag or has: for a block" autocomplete="off" aria-label="Search">
               <span class="book-layout" role="group" aria-label="Show as">
                 <button type="button" data-book-layout="pictures" title="Big pictures (B switches)">${icon("grid", 15)}<span>Pictures</span></button>
                 <button type="button" data-book-layout="list" title="Two columns with descriptions (B switches)">${icon("rows", 15)}<span>List</span></button>
@@ -264,6 +266,8 @@ export function mountBookView(source: BookSource): BookView {
     const search = node.querySelector<HTMLInputElement>(".book-search")!;
     search.addEventListener("input", () => {
       source.setSearch(search.value);
+      // A term that is done with became a label.
+      if (search.value !== source.search()) search.value = source.search();
       focus = 0;
       other = null;
       refresh();
@@ -616,6 +620,16 @@ export function mountBookView(source: BookSource): BookView {
       return;
     }
     if (typing) {
+      if (target.matches(".book-search") && !event.isComposing && source.onSearchKey(event.key)) {
+        event.preventDefault();
+        (target as HTMLInputElement).value = source.search();
+        if (event.key === "Enter") {
+          focus = 0;
+          other = null;
+          refresh();
+        }
+        return;
+      }
       if (event.key === "Enter" || event.key === "ArrowDown") {
         event.preventDefault();
         (event.target as HTMLElement).blur();
