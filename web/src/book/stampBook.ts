@@ -1,4 +1,3 @@
-import { picturesOf, type PhotoInfo } from "./photos";
 import { mountGameMenu } from "./gameMenu";
 import { mountPhotoButton, type PhotoButton } from "./photos";
 import { mountKeepIn, paintKeepButton, type KeepIn } from "./keepIn";
@@ -19,32 +18,19 @@ import { animateResize, EASE, hidePanel, reducedMotion, showPanel } from "../vie
 import { icon } from "../icons/icons";
 import { LONGEST_NAME } from "../viewer/floorPlans";
 import { mountPlansBar, type PlanActions, type PlansInfo } from "./plansBar";
-import { titleCaseId, type SettingsRow, type StampBlockNote } from "../schem/blockSettings";
+import { titleCaseId, type SettingsRow } from "../schem/blockSettings";
 import { createBlockFilter, type BlockFilter, type BlockRow } from "../viewer/visibility";
 import { createVirtualGrid, type VirtualGrid } from "./virtualGrid";
 import { setupDragToToggle } from "../viewer/dragToToggle";
-import { buildPack, download, licenceMix, licenceOf, type SourceInfo } from "./sharePack";
-import {
-  addCollection,
-  checkCollectionName,
-  collectionIdOf,
-  collectionTab,
-  collectionsHolding,
-  readCollections,
-  removeCollection,
-  renameCollection,
-  setMember,
-  COLLECTIONS_KEY,
-  writeCollections,
-  type Collection,
-} from "./collections";
+import { buildPack, download, licenceMix, licenceOf } from "./sharePack";
+import { addCollection, checkCollectionName, collectionIdOf, collectionTab, collectionsHolding, readCollections, removeCollection, renameCollection, setMember, COLLECTIONS_KEY, writeCollections, type Collection } from "./collections";
 import { syncKept, type Kept, type KeptSync } from "./kept";
 import { loadBlockIndex, stampsUsingAll, suggestBlocks, type BlockIndex, type BlockSuggestion } from "./blockSearch";
 import { mountBookView, type BookView } from "./bookView";
 import { keepSaved, mountSaveAs, type SaveAsOptions } from "./saveAs";
 import type { StampChanges } from "./saveOffer";
 import { mountSwapPicker, rowSources, type SwapInfo } from "./swapPicker";
-import { blockToolsHtml, mountBlockFilter } from "./blockTools";
+import { mountBlockFilter } from "./blockTools";
 import { mountDesignPanel, type DesignInfo } from "./designPanel";
 import { mountBuildPalettes } from "./buildPalettes";
 import { arriving, takeOff, pointOut } from "../viewer/flight";
@@ -61,31 +47,23 @@ import { mountAboutTags } from "./aboutTags";
 import { mountTagEditor, type TagEditor } from "./tagEditor";
 import { mountLibraryFile, type LibraryFile } from "./libraryFile";
 import { mountPlaceMenu, placeNameHtml, type MenuTag } from "./placeMenu";
-import { commonTags, searchText, type TagCount } from "./tags";
+import { commonTags, type TagCount } from "./tags";
 import { backdropAttrs, EVERYWHERE, mountBackdrops, placeBackdrop, placeBackdropAttrs, readBackdrops, repaintBackdrops, setBackdrop, stampBackdrop, tagPlace, writeBackdrops, type Backdrops } from "./backdrops";
 import { rowTagsHtml } from "./rowTags";
 import { cardName, cardTile, countHtml, indexShapes, onePerShape, shapeIndex } from "./shapes";
 import { isDialogOpen } from "../viewer/overlays";
 import type { Texture } from "../viewer/texture";
-import { readSteps, type BuildStep, type StepItem } from "../viewer/buildSteps";
+import { type StepItem } from "../viewer/buildSteps";
 import { mountStepsPager, type StepsPager } from "../viewer/stepsPager";
-import { swapMaterials, type SwappedCells, type SwappedRow } from "../viewer/blockSwap";
-
-/** How strictly a block must match: absent means exactly this block. */
-export type MaterialRole = "power" | "any";
-
-export type MaterialRow = { id: string; name: string; count: number; role?: MaterialRole };
-
-/** A finger points at nothing: it taps. */
-const TOUCH = typeof matchMedia === "function" && matchMedia("(hover: none) and (pointer: coarse)").matches;
-const PLAN_INFO_HINT = `<p class="meta">A click on the plan chooses a room. ${TOUCH ? "Tap a row above" : "Point at a row above"} to see its block here, or leave the plan to pick one in the house.</p>`;
-const BLOCK_INFO_HINT = `<p class="meta">${TOUCH ? "Tap a block in the view, or a row above, to see it here and edit how it is set." : "Point at a block in the view, or at a row above. Click a block to keep it here and edit how it is set."}</p>`;
+import { type SwappedCells, type SwappedRow } from "../viewer/blockSwap";
+import { type Catalog, loadMaterials, materialRequests, type MaterialRole, type MaterialRow, materialsLoaded, type Stamp, takeNewPhotos } from "./catalog";
+import { blockList, effortText, gatherRows, LIST_SORTS, type ListRow, listRows, type ListSort, shownMaterials, sortRows, stackPillHtml, stackSize, stackText } from "./blockRows";
+import { ARROW_KEYS, esc, factsHtml, type FilterOptions, filterStamps, label, LIBRARY_SIZES, LIBRARY_SORTS, type LibraryLayout, librarySize, type LibrarySort, nextLibraryIndex, sortStamps, USUAL_SIZE } from "./libraryList";
+import { BLOCK_INFO_HINT, hudHtml, PLAN_INFO_HINT, TOUCH } from "./hudHtml";
 
 /** At the top of each list of blocks. */
 /** Rows and pictures whose block the foot of the panel names. */
 const NAMED_ROWS = "#hud-visible-list > li, #hud-design-blocks > li, #hud-materials-list > li";
-const swapButton = `<button type="button" class="swap-mode" data-swap-mode aria-pressed="false" title="Swap blocks for others (X)">${icon("swap", 15)}<span>Swap</span></button>`;
-const swapHint = `<p class="meta swap-hint">Click ${icon("swap", 14)} on a block to show another in its place.</p>`;
 
 /** What a row says when any solid block can stand in for it, as in redstone stamps. */
 const ROLE_HINTS: Record<MaterialRole, string> = {
@@ -93,274 +71,9 @@ const ROLE_HINTS: Record<MaterialRole, string> = {
   any: "Use any full block you like; these only give the build its shape.",
 };
 
-/** One row of the List: `free` of the blocks can be any solid block, as strictly as `role` says; `noItem` ones, like water, come in no stacks. */
-export type ListRow = { id: string; name: string; count: number; free: number; role?: MaterialRole; noItem?: true };
-
 /** A raw resource as listed. Of the blocks it goes into, only the first few are named. */
 type ListedRaw = { id: string; name: string; count: number; into: string[] };
 const INTO_SHOWN = 3;
-
-/** Most used first; the same count goes by name. */
-const byCount = (a: { count: number; name: string }, b: { count: number; name: string }) => b.count - a.count || a.name.localeCompare(b.name);
-
-/**
- * Every block of a build, once each, from the most used to the least. `kinds` are the blocks counted in the
- * schematic: they add the ones that are no item to gather, like water.
- */
-export function blockList(materials: MaterialRow[], kinds: BlockRow[] = []): ListRow[] {
-  const rows = new Map<string, ListRow>();
-  for (const { id, name, count, role } of materials) {
-    const row = rows.get(id) ?? { id, name, count: 0, free: 0 };
-    row.count += count;
-    if (role) {
-      row.free += count;
-      row.role = row.role === "power" ? "power" : role;
-    }
-    rows.set(id, row);
-  }
-  for (const { id, count } of kinds) if (!rows.has(id)) rows.set(id, { id, name: titleCaseId(id), count, free: 0, noItem: true });
-  return [...rows.values()].sort(byCount);
-}
-
-export type Stamp = {
-  id: string;
-  category: string;
-  name: string;
-  /** What the name is made of, for builds named by their shape: the build, its palette, and its version (Furnished, Empty or Mirrored). */
-  build?: string;
-  palette?: string;
-  version?: string;
-  /** The blocks the palette is named for. */
-  paletteBlocks?: string;
-  tags?: string[];
-  /** More words to find it by, such as "couch" for a sofa, and where Furnish may use it. Not shown. */
-  words?: string[];
-  size?: string;
-  previews: string[];
-  /** The side that is the front, in quarter turns from the south, for stamps with a cover. */
-  front?: number;
-  /** A larger picture cut close around the build (cover_<front>.webp, 384px), or its first photo. */
-  cover?: string;
-  /** Small grid thumbnail (thumb.webp, 128px). */
-  thumb?: string;
-  schem: string;
-  materials: MaterialRow[];
-  /** What it is and does, from stamp.json. */
-  description?: string;
-  /** Steps before the build works (load, prime, tune), from stamp.json. */
-  setup?: string[];
-  /** Notes on single blocks: stamp.json blockNotes plus circuit port descriptions. */
-  blockNotes?: StampBlockNote[];
-  /** Non-default block settings counted from the loaded schematic. */
-  settings?: SettingsRow[];
-  /** Every kind of block in the loaded schematic, for the Visibility list. */
-  blockKinds?: BlockRow[];
-  /** Who made the build and where it came from, from stamp.json. */
-  author?: string;
-  source?: string;
-  /** List view details from catalog.json: total blocks, the three most used, a one-line summary. */
-  blocks?: number;
-  main?: string[];
-  summary?: string;
-  /** Key into Catalog.sources: where the stamp came from (Share mode only shows it). */
-  src?: string;
-  /** How many different blocks it takes, from catalog.json. */
-  kinds?: number;
-  /** Width, height and length of the blocks actually placed (the capture box can be much larger). */
-  fit?: [number, number, number];
-  /** When the stamp joined the library, in seconds since 1970. */
-  added?: number;
-  /** Short [label, text] rows from stamp.json, like a clock's speed, lag and noise. */
-  facts?: [string, string][];
-  /** The stamp this was saved from, with other solid blocks or only some of its layers. */
-  madeFrom?: string;
-  /** How many steps it is built in, from catalog.json, and what they are once stamp.json has arrived. */
-  steps?: number;
-  stepList?: BuildStep[];
-  /** Blocks used on the way that are not in the finished build. */
-  extras?: StepItem[];
-  /** The first stamp with this build: stamps that share it are the same build in other blocks. */
-  shape?: string;
-  /** Photos from the real game, shown in place of the drawn pictures. */
-  photos?: PhotoInfo;
-  /** Solid blocks shown as another block right now. */
-  swapped?: SwappedRow[];
-};
-
-/** The List's rows for what is shown. */
-function listRows(stamp: Stamp): ListRow[] {
-  return blockList(shownMaterials(stamp), stamp.blockKinds);
-}
-
-/** The List's rows to gather: a piston's head comes out of the piston, so there is none to find. */
-function gatherRows(stamp: Stamp): ListRow[] {
-  return listRows(stamp).filter((row) => row.id !== "minecraft:piston_head");
-}
-
-/** What to gather for what is shown: the stamp's own with swapped blocks in place, and any blocks only used on the way.
- * An extra below 0 is what is no longer needed. */
-export function shownMaterials(stamp: Stamp): MaterialRow[] {
-  const rows: MaterialRow[] = swapMaterials(stamp.materials ?? [], stamp.swapped ?? []);
-  const extras = stamp.extras ?? [];
-  const less = new Map(extras.filter(({ count }) => count < 0).map(({ id, count }) => [id, count]));
-  const left = less.size ? rows.map((row) => ({ ...row, count: row.count + (less.get(row.id) ?? 0) })).filter(({ count }) => count > 0) : rows;
-  return [...left, ...extras.filter(({ count }) => count > 0)];
-}
-
-type StampJson = {
-  description?: unknown;
-  author?: unknown;
-  source?: unknown;
-  setup?: unknown;
-  steps?: unknown;
-  blockNotes?: { x: number; y: number; z: number; note: string }[];
-  circuit?: { ports?: { name: string; x: number; y: number; z: number; description?: string }[] };
-};
-
-/** Description, setup lines and per-block notes from a stamp's stamp.json. */
-export function stampInfo(data: StampJson): Pick<Stamp, "description" | "setup" | "blockNotes" | "author" | "source" | "stepList"> {
-  const setup = Array.isArray(data.setup) ? data.setup.filter((line): line is string => typeof line === "string") : [];
-  const notes: StampBlockNote[] = (data.blockNotes ?? []).filter((n) => typeof n.note === "string");
-  for (const port of data.circuit?.ports ?? []) {
-    if (port.description) notes.push({ x: port.x, y: port.y, z: port.z, note: `Port ${port.name}: ${port.description}` });
-  }
-  const text = (value: unknown) => (typeof value === "string" && value.trim() ? value.trim() : undefined);
-  return { description: typeof data.description === "string" ? data.description : "", setup, blockNotes: notes, author: text(data.author), source: text(data.source), stepList: readSteps(data.steps) };
-}
-
-export type Catalog = {
-  categories: string[];
-  stamps: Stamp[];
-  sources?: Record<string, SourceInfo>;
-};
-
-/** Slim index entry as written to catalog.json. */
-export type CatalogEntry = Pick<
-  Stamp,
-  "id" | "category" | "name" | "tags" | "words" | "size" | "blocks" | "main" | "summary" | "src" | "kinds" | "fit" | "added" | "facts" | "madeFrom" | "steps" | "shape" | "photos" | "front"
->;
-
-export const PREVIEW_COUNT = 4;
-
-/** Rebuild library URLs from category + id; materials are fetched on select. */
-export function hydrateCatalog(raw: { categories: string[]; stamps: CatalogEntry[]; sources?: Record<string, SourceInfo> }): Catalog {
-  return {
-    categories: raw.categories,
-    sources: raw.sources,
-    stamps: raw.stamps.map((entry) => {
-      const base = `/library/${encodeURIComponent(entry.category)}/${encodeURIComponent(entry.id)}`;
-      return {
-        ...entry,
-        tags: entry.tags ?? [],
-        ...picturesOf(base, PREVIEW_COUNT, entry.photos, entry.front),
-        schem: `${base}/schematic.schem`,
-        materials: [],
-      };
-    }),
-  };
-}
-
-/** Take over photos made since the page loaded; true when there were any. */
-export function takeNewPhotos(stamps: Stamp[], entries: CatalogEntry[]): boolean {
-  const photos = new Map(entries.map((entry) => [entry.id, entry.photos]));
-  let changed = false;
-  for (const stamp of stamps) {
-    const now = photos.get(stamp.id);
-    if (!now || now[1] === stamp.photos?.[1]) continue;
-    const base = stamp.schem.slice(0, stamp.schem.lastIndexOf("/"));
-    Object.assign(stamp, { photos: now, ...picturesOf(base, PREVIEW_COUNT, now) });
-    changed = true;
-  }
-  return changed;
-}
-
-const materialRequests = new Map<string, Promise<void>>();
-/** Stamps whose materials.json and stamp.json have arrived. */
-const materialsLoaded = new Set<string>();
-
-/** Fetch a stamp's materials.json once and fill stamp.materials in place. */
-export function loadMaterials(stamp: Stamp): Promise<void> {
-  let pending = materialRequests.get(stamp.id);
-  if (!pending) {
-    const url = stamp.schem.replace(/schematic\.schem$/, "materials.json");
-    pending = fetch(url, { priority: "high" } as RequestInit)
-      .then((res) => (res.ok ? res.json() : { items: [] }))
-      .then((data: { items?: MaterialRow[] } | MaterialRow[]) => {
-        // Older stamps store a bare list; newer ones wrap it in { items }.
-        stamp.materials = Array.isArray(data) ? data : data.items ?? [];
-      })
-      .then(() => fetch(stamp.schem.replace(/schematic\.schem$/, "stamp.json")))
-      .then((res) => (res.ok ? res.json() : {}))
-      .then(async (data: StampJson) => {
-        const circuit = await fetch(stamp.schem.replace(/\.schem$/, ".circuit.json")).then((res) => (res.ok ? res.json() : null)).catch(() => null);
-        if (circuit?.ports) data = { ...data, circuit };
-        Object.assign(stamp, stampInfo(data));
-        materialsLoaded.add(stamp.id);
-      })
-      .catch(() => {
-        materialRequests.delete(stamp.id);
-      });
-    materialRequests.set(stamp.id, pending);
-  }
-  return pending;
-}
-
-/** How many of an item fit in one inventory slot, by item id; most items stack to 64. */
-export function stackSize(itemId: string): number {
-  const id = itemId.replace(/^minecraft:/, "");
-  if (/(_sword|_pickaxe|_axe|_shovel|_hoe|_helmet|_chestplate|_leggings|_boots|_bed|_boat|_raft|minecart|potion|_bucket|_horse_armor)$/.test(id)) return 1;
-  if (/^(bow|crossbow|trident|shield|elytra|saddle|cake|totem_of_undying|flint_and_steel|shears|fishing_rod|writable_book|written_book|enchanted_book|music_disc_.*)$/.test(id)) return 1;
-  if (/(_sign|_hanging_sign|_banner)$/.test(id)) return 16;
-  if (/^(bucket|ender_pearl|snowball|egg|honey_bottle|armor_stand)$/.test(id)) return 16;
-  return 64;
-}
-
-/** What a build takes to carry: each kind of block fills its own slots, and 27 of them fill a shulker box. */
-export function effortText(rows: Pick<ListRow, "id" | "count" | "noItem">[]): string {
-  const slots = rows.reduce((sum, { id, count, noItem }) => sum + (noItem ? 0 : Math.ceil(count / stackSize(id))), 0);
-  if (!slots) return "";
-  const boxes = Math.ceil(slots / 27);
-  return `${slots.toLocaleString("en-US")} ${slots === 1 ? "stack" : "stacks"}${boxes > 1 ? ` · ${boxes.toLocaleString("en-US")} shulker boxes` : ""} to bring`;
-}
-
-/** A count as full slots and what is left; things that don't stack are all left over. */
-export function stackParts(count: number, size: number): { stacks: number; rest: number } {
-  return size <= 1 ? { stacks: 0, rest: count } : { stacks: Math.floor(count / size), rest: count % size };
-}
-
-/** "2 stacks + 5" for a count that fills at least one slot, else "". */
-export function stackText(count: number, size: number): string {
-  const { stacks, rest } = stackParts(count, size);
-  if (!stacks) return "";
-  return `${stacks} stack${stacks === 1 ? "" : "s"}${rest ? ` + ${rest}` : ""}`;
-}
-
-/** The count on a picture, read as "3 stacks + 59": full stacks before their symbol, then what is left. */
-export function stackPillHtml(count: number, size: number): string {
-  const { stacks, rest } = stackParts(count, size);
-  const full = stacks ? `<b>${stacks}${icon("layers", 12)}</b>` : "";
-  const left = rest || !stacks ? `<span>${stacks ? "<i>+</i>" : ""}${rest}</span>` : "";
-  return `<span class="stack-pill">${full}${left}</span>`;
-}
-
-export type ListSort = "most" | "fewest" | "name" | "left";
-const LIST_SORTS: { value: ListSort; label: string }[] = [
-  { value: "most", label: "Most" },
-  { value: "fewest", label: "Fewest" },
-  { value: "name", label: "Name" },
-  { value: "left", label: "Not ticked" },
-];
-
-/** The rows of the List in the order chosen; "left" puts what is ticked off last. */
-export function sortRows<T extends { count: number; name: string }>(rows: T[], sort: ListSort, done: (row: T) => boolean): T[] {
-  const order: Record<ListSort, (a: T, b: T) => number> = {
-    most: byCount,
-    fewest: (a, b) => a.count - b.count || a.name.localeCompare(b.name),
-    name: (a, b) => a.name.localeCompare(b.name),
-    left: (a, b) => Number(done(a)) - Number(done(b)) || byCount(a, b),
-  };
-  return [...rows].sort(order[sort]);
-}
 
 export type ListView = "visibility" | "shopping" | "settings" | "design" | "rooms" | "furnish";
 /** What is being looked at: the whole build, one floor of a house, or that floor as a plan. */
@@ -507,8 +220,6 @@ export type StampHudHandle = {
   openBook: () => void;
 };
 
-export type LibraryLayout = "grid" | "list";
-
 type HudState = {
   search: string;
   selectedId: string;
@@ -524,26 +235,6 @@ type HudState = {
 };
 
 const STORE = "schematic-stamp-book";
-export const LIBRARY_COLUMNS = 4;
-
-/** The sizes on the slider under the stamps, smallest first; `sharp` ones outgrow the 128px thumbnail. */
-export const LIBRARY_SIZES: Record<LibraryLayout, { columns: number; picture: number; lines: number; tagRows?: number; sharp?: boolean }[]> = {
-  grid: [
-    { columns: 8, picture: 0, lines: 0 },
-    { columns: 6, picture: 0, lines: 0 },
-    { columns: LIBRARY_COLUMNS, picture: 0, lines: 0 },
-    { columns: 3, picture: 0, lines: 0, sharp: true },
-    { columns: 2, picture: 0, lines: 0, sharp: true },
-  ],
-  list: [
-    { columns: 1, picture: 28, lines: 0 },
-    { columns: 1, picture: 40, lines: 0 },
-    { columns: 1, picture: 52, lines: 1 },
-    { columns: 1, picture: 80, lines: 1, tagRows: 2, sharp: true },
-    { columns: 1, picture: 120, lines: 2, tagRows: 3, sharp: true },
-  ],
-};
-const USUAL_SIZE = 2;
 /** What a list row adds to its picture: 4px padding each side and the 4px gap, as .hud-row in styles.css. */
 const LIST_ROW_EXTRA = 12;
 /** Blocks offered for a search before "Show all". */
@@ -558,124 +249,8 @@ const TAG_IDEAS = 8;
 /** Room under the selected stamp for the cards behind it and its glow. */
 const SELECTED_MARGIN = 12;
 
-/** A size that exists, from whatever was stored or asked for. */
-export function librarySize(value: unknown): number {
-  const last = LIBRARY_SIZES.grid.length - 1;
-  return typeof value === "number" && Number.isFinite(value) ? Math.min(last, Math.max(0, Math.round(value))) : USUAL_SIZE;
-}
-
 /** Longest the lists panel keeps the last stamp up while the next one loads (e.g. its schematic fails). */
 const PANEL_WAIT_MS = 2500;
-
-const ARROW_KEYS = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]);
-
-function esc(value: string): string {
-  return String(value).replace(/[&<>"']/g, (ch) => ({
-    "&": "&amp;",
-    "<": "&lt;",
-    ">": "&gt;",
-    '"': "&quot;",
-    "'": "&#39;",
-  }[ch]!));
-}
-
-export type FilterOptions = {
-  /** The stamps in the collection when the group is one ("c:<id>"). */
-  members?: string[];
-  /** Only these stamps (from the block filter); null or absent means no block filter. */
-  withBlocks?: Set<string> | null;
-  /** Only stamps with every one of these tags. */
-  withTags?: string[];
-  /** What else a stamp must answer to. */
-  also?: (stamp: Stamp) => boolean;
-};
-
-/**
- * The stamps in a group you put together, "favorites" or a collection, or with "" all of them, that answer to the search
- * and to the tags and blocks chosen.
- */
-export function filterStamps(stamps: Stamp[], group: string, search: string, favorites: string[], options: FilterOptions = {}): Stamp[] {
-  const q = search.trim().toLowerCase();
-  const members = group === "favorites" ? new Set(favorites) : collectionIdOf(group) !== null ? new Set(options.members ?? []) : null;
-  return stamps.filter((stamp) => {
-    if (members && !members.has(stamp.id)) return false;
-    if (options.withBlocks && !options.withBlocks.has(stamp.id)) return false;
-    if (options.withTags?.some((tag) => !stamp.tags?.includes(tag))) return false;
-    if (options.also && !options.also(stamp)) return false;
-    if (!q) return true;
-    return searchText(stamp).includes(q);
-  });
-}
-
-/** A stamp's facts as definition-list rows (label, then text). */
-export function factsHtml(stamp: Pick<Stamp, "facts">): string {
-  return (stamp.facts ?? []).map(([name, text]) => `<dt>${esc(name)}</dt><dd>${esc(text)}</dd>`).join("");
-}
-
-export function label(tab: string): string {
-  if (tab === "favorites") return "Favorites";
-  return tab.replaceAll("_", " ").replace(/\b\w/g, (c) => c.toUpperCase());
-}
-
-export type LibrarySort = "catalog" | "newest" | "smallest" | "largest" | "simplest" | "varied" | "fewest" | "most";
-
-/** Sort choices in the order the menu lists them. */
-export const LIBRARY_SORTS: { value: LibrarySort; label: string }[] = [
-  { value: "catalog", label: "Library order" },
-  { value: "newest", label: "Newest" },
-  { value: "smallest", label: "Smallest" },
-  { value: "largest", label: "Largest" },
-  { value: "simplest", label: "Fewest types" },
-  { value: "varied", label: "Most types" },
-  { value: "fewest", label: "Fewest blocks" },
-  { value: "most", label: "Most blocks" },
-];
-
-const footprint = (stamp: Stamp) => (stamp.fit ? stamp.fit[0] * stamp.fit[2] : Infinity);
-const volume = (stamp: Stamp) => (stamp.fit ? stamp.fit[0] * stamp.fit[1] * stamp.fit[2] : Infinity);
-
-/**
- * Stamps in the chosen order; a stamp missing the fact sorts last, and ties keep library order.
- * Footprint is the ground area the build covers, then its volume.
- */
-export function sortStamps(stamps: Stamp[], sort: LibrarySort): Stamp[] {
-  if (sort === "catalog") return stamps;
-  const missingLast = (value: number | undefined, descending: boolean) =>
-    value === undefined || !Number.isFinite(value) ? Infinity : descending ? -value : value;
-  const keys: Record<Exclude<LibrarySort, "catalog">, (stamp: Stamp) => number[]> = {
-    newest: (s) => [missingLast(s.added, true)],
-    smallest: (s) => [missingLast(footprint(s), false), missingLast(volume(s), false)],
-    largest: (s) => [missingLast(footprint(s), true), missingLast(volume(s), true)],
-    simplest: (s) => [missingLast(s.kinds, false), missingLast(s.blocks, false)],
-    varied: (s) => [missingLast(s.kinds, true), missingLast(s.blocks, true)],
-    fewest: (s) => [missingLast(s.blocks, false)],
-    most: (s) => [missingLast(s.blocks, true)],
-  };
-  const key = keys[sort];
-  return stamps
-    .map((stamp, index) => ({ stamp, index, key: key(stamp) }))
-    .sort((a, b) => {
-      for (let i = 0; i < a.key.length; i++) if (a.key[i] !== b.key[i]) return a.key[i] - b.key[i];
-      return a.index - b.index;
-    })
-    .map((entry) => entry.stamp);
-}
-
-/** Next index in the library grid (or a one-column list), or null if the key does not move. */
-export function nextLibraryIndex(index: number, count: number, key: string, columns = LIBRARY_COLUMNS): number | null {
-  if (count <= 0 || !ARROW_KEYS.has(key)) return null;
-  if (index < 0) {
-    if (key === "ArrowRight" || key === "ArrowDown") return 0;
-    return count - 1;
-  }
-  let next = index;
-  if (key === "ArrowLeft") next = index - 1;
-  else if (key === "ArrowRight") next = index + 1;
-  else if (key === "ArrowUp") next = index - columns;
-  else next = index + columns;
-  if (next < 0 || next >= count || next === index) return null;
-  return next;
-}
 
 export function mountStampHud(
   root: HTMLElement,
@@ -2184,147 +1759,7 @@ export function mountStampHud(
   /** Names of Favorites and the collections a stamp is in. */
   const keptIn = (id: string) => [...(state.favorites.includes(id) ? ["Favorites"] : []), ...collectionsHolding(collections, id).map((item) => item.name)];
 
-  root.innerHTML = `
-    <div class="hud-col hud-col-left">
-    <aside class="hud-library" aria-label="Stamps">
-      <div class="hud-library-head">
-        <div class="hud-nav">
-          <button type="button" class="hud-home" id="hud-home" title="All stamps (Backspace)" aria-label="All stamps">${icon("bookOpen", 18)}</button>
-          <h2><button type="button" class="hud-place" id="hud-library-title" title="Tags, Favorites and collections" aria-haspopup="dialog"></button></h2>
-          <span class="hud-nav-count" id="hud-library-count"></span>
-        </div>
-        <input id="hud-search" type="search" placeholder="Search stamps or blocks" title="Type tag: for a tag or has: for a block" autocomplete="off">
-        <div class="hud-block-filter" id="hud-block-filter" hidden></div>
-        <div class="hud-library-tools has-sort">
-          <span class="hud-layout" role="group" aria-label="Show as">
-            <button type="button" data-layout="grid" title="Show as pictures (B switches)" aria-label="Pictures">${icon("grid", 15)}<b>Pictures</b></button>
-            <button type="button" data-layout="list" title="Show as a list with names (B switches)" aria-label="List">${icon("rows", 15)}<b>List</b></button>
-          </span>
-          <select id="hud-sort" class="hud-sort" aria-label="Sort stamps" title="Sort by: Smallest/Largest = ground area the build covers; types = different blocks it uses">
-            ${LIBRARY_SORTS.map((option) => `<option value="${option.value}">${esc(option.label)}</option>`).join("")}
-          </select>
-          <button type="button" class="backdrop-button" id="hud-backdrop"><i class="backdrop-chip"></i></button>
-        </div>
-        <div class="hud-place-tools" id="hud-place-tools" hidden></div>
-      </div>
-      <div class="hud-library-scroll">
-        <div id="hud-library-grid" class="hud-library-grid"></div>
-      </div>
-      <button type="button" class="hud-pull" id="hud-pull" title="Pull out into the gallery (O)" aria-label="Open the gallery" tabindex="-1"></button>
-      <div class="hud-library-foot" id="hud-library-foot">
-        <span class="hud-size" role="group" aria-label="Size of the stamps">
-          <button type="button" data-size-step="-1" title="Smaller" aria-label="Smaller">${icon("grid", 12)}</button>
-          <input type="range" id="hud-size" min="0" max="${LIBRARY_SIZES.grid.length - 1}" step="1" title="Size of the stamps" aria-label="Size">
-          <button type="button" data-size-step="1" title="Larger" aria-label="Larger">${icon("grid", 19)}</button>
-        </span>
-        <button type="button" class="hud-share-toggle hud-book-open" id="hud-book-open" title="Open the gallery (O)" aria-label="Open the gallery">${icon("maximize", 15)}</button>
-        <button type="button" class="hud-share-toggle" id="hud-share-toggle" title="Share stamps: pick some to download as a pack, with their licences" aria-label="Share stamps" aria-pressed="false">${icon("share", 16)}</button>
-      </div>
-      <div class="hud-share-bar" id="hud-share-bar" hidden>
-        <div class="hud-share-line">
-          <span class="hud-share-count" id="hud-share-count"></span>
-          <button type="button" class="link" id="hud-share-all"></button>
-        </div>
-        <div class="hud-share-mix" id="hud-share-mix"></div>
-        <div class="hud-share-actions">
-          <button type="button" id="hud-share-clear" title="Leave Share and clear the picks (Esc)">Cancel</button>
-          <button type="button" class="primary" id="hud-share-go">Share</button>
-        </div>
-      </div>
-    </aside>
-    <aside class="hud-side hud-palettes" id="hud-palettes" aria-label="Palettes" hidden>
-      <h2 class="hud-side-head">Palettes</h2>
-      <div class="design-ui design-scroll"><section id="hud-build-palettes" aria-label="This build's palettes" hidden></section><div class="design-picks"></div></div>
-    </aside>
-    <div class="hud-corner" role="group" aria-label="App"></div>
-    </div>
-    <div class="hud-col hud-col-right">
-    <aside class="hud-materials" id="hud-materials" hidden aria-label="Stamp lists">
-      <div class="hud-materials-head">
-        <h2 id="hud-materials-title"></h2>
-        <div class="stamp-about">
-          <div class="about-row">
-            <p class="about-line"><span class="meta credit" id="hud-materials-credit" hidden></span><button type="button" id="hud-describe" hidden>Add a description</button></p>
-            <p class="save-line" id="hud-changes"></p>
-            <div id="hud-description" hidden></div>
-            <div class="about-tags" id="hud-about-tags" role="group" aria-label="Tags" hidden></div>
-          </div>
-          <p class="meta in-collections" id="hud-in-collections" hidden></p>
-          <dl class="stamp-facts" id="hud-facts" hidden></dl>
-        </div>
-        <span class="head-actions">
-          <button type="button" class="star" id="hud-save-undo" aria-label="Undo all" disabled>${icon("undo", 20)}</button>
-          <button type="button" class="star save-as" id="hud-save-new" aria-label="Save as" aria-expanded="false" aria-controls="hud-save" disabled>${icon("save", 20)}</button>
-          <button type="button" class="star keep" id="hud-keep"></button>
-          <button type="button" class="star" id="hud-game" title="Minecraft: put it in the game, or take photos" aria-label="Minecraft" aria-haspopup="dialog" aria-expanded="false" hidden>${icon("cube", 18)}</button>
-        </span>
-      </div>
-      <div class="hud-stage">
-      <div class="hud-lists">
-      <section class="hud-floors" id="hud-floors" aria-label="Floors" hidden></section>
-      <div class="list-tabs" role="tablist" aria-label="List">
-        <button type="button" role="tab" data-list="visibility">Visibility<span class="tab-off" hidden></span></button>
-        <button type="button" role="tab" data-list="design" title="Mix other blocks into one, in a pattern (L switches tabs)">Design</button>
-        <button type="button" role="tab" data-list="settings">Block setup</button>
-        <button type="button" role="tab" data-list="shopping" title="Everything to gather before you build (L switches tabs)">List</button>
-        <button type="button" role="tab" data-list="rooms" title="The rooms on this floor: name them, and see what fits (L switches tabs)">Rooms</button>
-        <button type="button" role="tab" data-list="furnish" title="Put furniture in the rooms (L switches tabs)">Furnish</button>
-      </div>
-      <div class="gather-as floor-scope" id="hud-floor-scope" role="group" aria-label="What to change and count" hidden>
-        <button type="button" data-scope="floor">This floor</button>
-        <button type="button" data-scope="house" title="Every floor, the walls and the roof">Whole house</button>
-      </div>
-      <div class="hud-plans" id="hud-plans" hidden></div>
-      <div id="hud-steps" hidden></div>
-      <div class="list-tools" id="hud-list-tools"></div>
-      <div class="hud-visibility" id="hud-visibility">
-        <section class="hud-blocks" aria-label="Blocks">
-          <h3><span class="hud-slices-title">Blocks <small id="hud-block-count" title="Blocks and items in all"></small></span>
-            ${swapButton}
-            <button type="button" class="hud-slice-all" id="hud-blocks-all" title="Show every kind of block again">All</button>
-          </h3>
-          ${swapHint}
-          <p class="meta" id="hud-hidden-elsewhere" hidden></p>
-          ${blockToolsHtml()}
-          <ol id="hud-visible-list"></ol>
-        </section>
-      </div>
-      <section class="hud-list" id="hud-list" aria-label="List" hidden>
-      <div class="list-head" id="hud-list-head">
-        <h3><span class="hud-slices-title">Blocks</span>
-          <span class="gather-as" role="group" aria-label="List" hidden>
-            <button type="button" data-gather="blocks" title="The blocks to build with">Blocks</button>
-            <button type="button" data-gather="raw" title="What to collect to make them: logs, sand, iron ingots">Raw resources</button>
-          </span>
-          ${swapButton}</h3>
-        ${swapHint}
-        <p class="meta gather-note" hidden></p>
-        ${blockToolsHtml(`<select id="hud-list-sort" aria-label="Sort the list" title="Sort the list">${LIST_SORTS.map((option) => `<option value="${option.value}">${option.label}</option>`).join("")}</select>`)}
-      </div>
-      <ol id="hud-materials-list"></ol>
-      </section>
-      <ol id="hud-settings-list" data-motion="settings" hidden></ol>
-      <div class="hud-design design-ui" id="hud-design" hidden></div>
-      <div class="hud-rooms" id="hud-rooms" hidden></div>
-      <div class="hud-rooms hud-furnish" id="hud-furnish" hidden></div>
-      <div class="panel-foot">
-        <p class="block-name" id="hud-block-name" aria-live="polite"></p>
-        <button type="button" class="foot-photos" id="hud-photos" hidden></button>
-      </div>
-      </div>
-      <section class="swap-screen" id="hud-swap-screen" aria-label="Choose a block"></section>
-      </div>
-    </aside>
-    <aside class="hud-side hud-mix" id="hud-mix" aria-label="Composition" hidden>
-      <h2 class="hud-side-head">Composition</h2>
-      <div class="design-ui design-scroll"></div>
-    </aside>
-    <aside class="hud-info" id="hud-info" hidden aria-label="Block info" aria-live="polite">
-      <h2 class="hud-info-head">Block</h2>
-      <div id="hud-info-body">${BLOCK_INFO_HINT}</div>
-    </aside>
-    </div>
-  `;
+  root.innerHTML = hudHtml();
 
   const listsPanel = root.querySelector("#hud-materials") as HTMLElement;
   const swapPicker = mountSwapPicker(root.querySelector("#hud-swap-screen")!, listsPanel, {

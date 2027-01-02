@@ -10,7 +10,8 @@ import { mountRenameTitle } from "./renameTitle";
 import { backdropAttrs, paintBackdrop } from "./backdrops";
 import { paletteName } from "./shapes";
 import { similarBuilds, tellingTags } from "./similar";
-import type { ListRow, Stamp } from "./stampBook";
+import type { ListRow } from "./blockRows";
+import type { Stamp } from "./catalog";
 import { mountDescription } from "./stampNotes";
 import { editTagsHtml } from "./tagEditor";
 

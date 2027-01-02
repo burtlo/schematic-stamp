@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { photoTime, picturesOf } from "./photos";
-import { hydrateCatalog, takeNewPhotos, type CatalogEntry } from "./stampBook";
+import { hydrateCatalog, takeNewPhotos, type CatalogEntry } from "./catalog";
 
 const entry: CatalogEntry = { id: "ring-tide", category: "rings", name: "Tide" };
 

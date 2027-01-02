@@ -2,7 +2,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
-import { filterStamps, type Stamp } from "../src/book/stampBook";
+import { type Stamp } from "../src/book/catalog";
+import { filterStamps } from "../src/book/libraryList";
 import { onePerShape } from "../src/book/shapes";
 import { applyChange, type Kept, type KeptChange } from "../src/book/kept";
 import { andGate, answerForEveryTest, builds, built, catalog, count, NO_LIBRARY, openLoaded, redstone, reload, snapshot, watchErrors, web } from "./helpers";

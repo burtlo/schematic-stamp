@@ -17,7 +17,7 @@ import { placeNameHtml, type PlaceMenu } from "./placeMenu";
 import { mountPhotoButton, type PhotoButton } from "./photos";
 import { rowTagsHtml } from "./rowTags";
 import { cardName, cardTile, countHtml, shapeIndex } from "./shapes";
-import type { Stamp } from "./stampBook";
+import type { Stamp } from "./catalog";
 import { createVirtualGrid, type VirtualGrid } from "./virtualGrid";
 
 export type BookLayout = "pictures" | "list";

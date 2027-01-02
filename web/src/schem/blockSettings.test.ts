@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { blockDetails, contentsLines, settingsSummary, sharedDetails, stateSettings } from "./blockSettings";
 import { idxXyz, parseSchematicBytes } from "./parseSchem";
-import { stampInfo } from "../book/stampBook";
+import { stampInfo } from "../book/catalog";
 
 describe("blockSettings", () => {
   it("lists only non-default hand settings", () => {

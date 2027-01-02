@@ -1,6 +1,6 @@
 /** Putting furniture in a house: what fits the room chosen on a plan, the piece in hand, and those already there. */
 import type { FurnishInfo, FurnishTile } from "./book/furnishPanel";
-import type { Stamp } from "./book/stampBook";
+import type { Stamp } from "./book/catalog";
 import { buildSchematicMesh, type McAssets, type MeshArrays } from "./schem/meshBuild";
 import type { SchematicVolume } from "./schem/parseSchem";
 import { turnedPlace } from "./schem/turnState";

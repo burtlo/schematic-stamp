@@ -7,7 +7,7 @@ import { icon } from "../icons/icons";
 import { returnTo } from "../viewer/flight";
 import { fadePage } from "../viewer/panelMotion";
 import { outlineOf } from "./pictureOutline";
-import type { Stamp } from "./stampBook";
+import type { Stamp } from "./catalog";
 
 /** More than fit the widest window. */
 const ROW = 12;

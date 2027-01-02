@@ -1,6 +1,6 @@
 /** Inside a house: its floors, the floor plan, rooms and furniture. */
 import { expect, test } from "@playwright/test";
-import { type Stamp } from "../src/book/stampBook";
+import { type Stamp } from "../src/book/catalog";
 import { answerForEveryTest, barrelSchem, built, catalog, NO_LIBRARY, watchErrors } from "./helpers";
 
 test.skip(!built, NO_LIBRARY);

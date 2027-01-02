@@ -2,7 +2,7 @@ import { icon } from "../icons/icons";
 import { animateResize } from "../viewer/panelMotion";
 import { popOut } from "../viewer/popOut";
 import type { PhotoButton } from "./photos";
-import type { Stamp } from "./stampBook";
+import type { Stamp } from "./catalog";
 
 export type GameMenuOptions = {
   /** The Minecraft button now on screen: the stamp panel's, or the one on the book's page. */
