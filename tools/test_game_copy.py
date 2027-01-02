@@ -8,7 +8,7 @@ from pathlib import Path
 import nbtlib
 import numpy as np
 
-from game_copy import NAMES, anchor, copy_to_games, put_in_games
+from game_copy import NAMES, anchor, copy_to_games, put_in_games, spoken
 from litematic_to_schem import build_schem
 
 
@@ -31,6 +31,11 @@ class GameCopyTests(unittest.TestCase):
 
     def rows(self, game: Path) -> list[str]:
         return (game / NAMES).read_text(encoding="utf-8").splitlines()
+
+    def test_numbers_in_a_name_are_what_the_mod_hears(self) -> None:
+        for name, said in {"Two-way Door 04": "2 way door 4", "3x2 piston door (four-sided)": "3 by 2 piston door 4 sided",
+                           "Twenty One Steps": "21 steps", "Twenty Ten": "20 10", "Lamp X7": "lamp x7", "Stone Ring": "stone ring"}.items():
+            self.assertEqual(spoken(name), said)
 
     def test_anchor_is_the_middle_of_the_lowest_blocks(self) -> None:
         self.assertEqual(anchor(self.stamp / "schematic.schem"), (4, 1, 1))
@@ -64,6 +69,16 @@ class GameCopyTests(unittest.TestCase):
         self.assertEqual(put_in_games(self.stamp, self.picture, name, self.games), {"say": "portal ring", "added": 1})
         self.assertTrue(build.is_file())
         self.assertEqual(self.rows(self.games[1]), ["rings/portal--stone.schem\trings\tportal ring\t4\t1\t1"])
+
+    def test_a_stamp_a_game_has_under_another_file_name_is_not_put_there_twice(self) -> None:
+        (self.root / "library/game_files.json").write_text('{"rings/portal--stone": "rings/old-ring.schem"}', encoding="utf-8")
+        for game in self.games:
+            (game / "schematics/rings").mkdir()
+            (game / "schematics/rings/old-ring.schem").write_bytes(b"ring")
+            (game / NAMES).parent.mkdir()
+            (game / NAMES).write_text("rings/old-ring.schem\trings\tblue ring\t4\t1\t1\n", encoding="utf-8")
+        self.assertEqual(put_in_games(self.stamp, self.picture, "Portal Ring", self.games), {"say": "blue ring", "added": 0})
+        self.assertEqual([path.name for path in (self.games[0] / "schematics/rings").iterdir()], ["old-ring.schem"])
 
     def test_a_missing_game_folder_changes_nothing(self) -> None:
         with self.assertRaises(ValueError):
