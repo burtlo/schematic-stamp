@@ -1,5 +1,5 @@
 /**
- * Category / library HUD over a Three.js world. Picking a stamp loads it in 3D.
+ * Library HUD over a Three.js world. Picking a stamp loads it in 3D.
  */
 import { abort, arriving, land, setFlightField } from "./viewer/flight";
 import { fadePage } from "./viewer/panelMotion";
@@ -1518,11 +1518,11 @@ function mountShortcutsAndExtras(): void {
     { group: "Inside", keys: [], match: ["PageDown"], label: "", run: () => floorPicker.step(-1) },
     { group: "Inside", keys: ["Y"], match: ["y"], label: "Floor plan, seen from straight above", run: () => floorPicker.togglePlan() },
     { group: "Stamps", keys: ["← → ↑ ↓"], match: [], label: "Move through the stamps shown", run: () => {} },
-    { group: "Stamps", keys: ["/"], match: ["/"], label: "Search (everything, or the open category); tag: finds a tag, has: a block", run: () => hud?.focusSearch() },
+    { group: "Stamps", keys: ["/"], match: ["/"], label: "Search; tag: finds a tag, has: a block", run: () => hud?.focusSearch() },
     { group: "Stamps", keys: ["[", "Alt ←"], match: ["["], label: "Back to the stamp you had open before", run: () => hud?.step(-1) },
     { group: "Stamps", keys: ["]", "Alt →"], match: ["]"], label: "Forward again", run: () => hud?.step(1) },
     { group: "Stamps", keys: ["H"], match: ["h"], label: "Start page: what you had open, favorites, and something new", run: () => hud?.start() },
-    { group: "Stamps", keys: ["Backspace"], match: ["Backspace"], label: "Back to all categories", run: () => furnishing?.remove() || hud?.back() },
+    { group: "Stamps", keys: ["Backspace"], match: ["Backspace"], label: "Back to all stamps", run: () => furnishing?.remove() || hud?.back() },
     { group: "Stamps", keys: ["B"], match: ["b"], label: "Show stamps as pictures or a list", run: () => hud?.toggleLayout() },
     { group: "Stamps", keys: ["F"], match: ["f"], label: "Put the open stamp in Favorites, or take it out", run: () => hud?.toggleStar() },
     { group: "Stamps", keys: ["C"], match: ["c"], label: "Choose what the open stamp is in: Favorites and your collections", run: () => hud?.toggleCollections() },

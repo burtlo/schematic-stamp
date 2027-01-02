@@ -35,7 +35,6 @@ export type PageSource = {
   iconHtml: (itemId: string) => string;
   /** Paint item icon canvases inside an element. */
   paintIcons: (el: HTMLElement) => void;
-  label: (category: string) => string;
   /** The gallery only shows stamps that use this block. */
   filtering: (blockId: string) => boolean;
   /** The gallery only shows stamps with this tag. */
@@ -193,7 +192,7 @@ export function mountBuildPage(source: PageSource, actions: PageActions): BuildP
     const lic = source.licence(stamp!);
     const link = from && /^https?:\/\//.test(from) ? `<a href="${esc(from)}" target="_blank" rel="noopener noreferrer">source</a>` : from ? esc(from) : "";
     const size = stamp!.fit ? stamp!.fit.join("×") : stamp!.size;
-    $(".page-credit").innerHTML = [author ? `By ${esc(author)}` : "", link, esc(source.label(stamp!.category)), size ? `<span title="Width × height × length">${esc(size)}</span>` : ""]
+    $(".page-credit").innerHTML = [author ? `By ${esc(author)}` : "", link, size ? `<span title="Width × height × length">${esc(size)}</span>` : ""]
       .filter(Boolean)
       .join(" · ") + ` <span class="lic lic-${esc(lic.kind)}" title="${esc(lic.title)}">${esc(lic.short)}</span>`;
     const back = $<HTMLButtonElement>("[data-back]");

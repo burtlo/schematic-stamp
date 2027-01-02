@@ -1,7 +1,7 @@
 /**
  * Windowed rendering for the stamp library grid.
  *
- * Categories hold up to ~12k stamps. Putting every tile in the DOM makes tab
+ * The library holds tens of thousands of stamps. Putting every tile in the DOM makes tab
  * switches expensive far beyond layout: the browser rebuilds its accessibility
  * tree for every node, which stalled network requests for seconds. Only the
  * rows near the viewport are rendered; padding keeps the scrollbar honest.
@@ -60,7 +60,7 @@ export function createVirtualGrid(
     const padX = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
     const columns = cols();
     const tile = fixedRowHeight() ?? Math.max(1, (grid.clientWidth - padX - gap * (columns - 1)) / columns);
-    // Content above the grid in the same scroller (e.g. matching categories) shifts every row down.
+    // Content above the grid in the same scroller shifts every row down.
     const offset = grid.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
     return { gap, rowHeight: tile + gap, offset, columns };
   }

@@ -7,22 +7,18 @@ There are two ways to run the viewer, and both can import:
 
 ## Import
 
-**Import** beside the search box opens a dropdown for the category you are in (on the category list it asks which one):
+**Import** beside the search box opens a dropdown:
 
-- **Drop files in this folder.** Each category has a folder in the inbox (`import/inbox/<category>/`, or the `watchFolder` you set in `stamp.config.json` or `STAMP_WATCH_FOLDER`). Copy the path, then save or copy schematics there. They are imported even while the dropdown is closed. Files outside a category folder go into Others.
+- **Drop files in this folder.** It is a folder in the inbox (`import/inbox/others/`, or the `watchFolder` you set in `stamp.config.json` or `STAMP_WATCH_FOLDER`). Copy the path, then save or copy schematics there. They are imported even while the dropdown is closed. Each folder of the library has one of its own beside it; files outside them go into `others`. Folders only keep files apart: the book never shows them, and finds stamps by their tags.
 - **Upload from your computer.** Choose files or drag them onto the dropdown.
 
 Supported files: `.litematic` (Litematica), `.schem` (Sponge versions 1 to 3, as WorldEdit saves them), and `.zip` files of either. Up to 100 files and 128 MiB at a time. A file that cannot be read is named, and the others are still added.
 
 From a terminal: `python tools/add_stamps.py --category redstone FILE ...`, or no arguments for a file picker (needs Tk).
 
-## New categories
-
-**New category** at the end of the category list makes an empty category and opens it, ready to import into. It is a folder in `library/`, so it lasts.
-
 ## What an import costs
 
-An import builds previews and thumbnails for its category only (just the stale ones), then the catalog and web assets. With about 21,000 stamps that is roughly a minute, mostly the catalog. The built viewer gets the new catalog and block pictures.
+An import builds previews and thumbnails for its folder only (just the stale ones), then the catalog and web assets. With about 21,000 stamps that is roughly a minute, mostly the catalog. The built viewer gets the new catalog and block pictures.
 
 The inbox watcher uses the `watchdog` package to sleep until the system reports a change; it reads the whole inbox once at start. Without `watchdog` it reads the inbox every 5 seconds, which is fine for a small inbox but not for a large folder. Open pages show **Open new stamp** when the catalog changes; nothing in the browser polls.
 

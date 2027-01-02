@@ -324,6 +324,10 @@ def write_lists_html(out_path: Path, summary: list[tuple[str, int]]) -> None:
     out_path.write_text("\n".join(parts), encoding="utf-8")
 
 
+# Folder names that say what a stamp is, as stamps in other folders have them for a tag too.
+FOLDERS_AS_TAGS = {"redstone"}
+
+
 def slim_record(record: dict, details: bool = False) -> dict:
     """Index entry: everything else is derived from category + id or loaded on demand.
     With details (the web viewer's list view): block count, main materials and a one-line summary."""
@@ -333,7 +337,7 @@ def slim_record(record: dict, details: bool = False) -> dict:
         "name": record["name"],
         "size": record["size"],
     }
-    tags = [t for t in record.get("tags") or [] if t != record["category"]]
+    tags = [t for t in record.get("tags") or [] if t != record["category"] or t in FOLDERS_AS_TAGS]
     if tags:
         slim["tags"] = tags
     if details and record.get("words"):

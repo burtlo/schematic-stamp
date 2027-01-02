@@ -6,7 +6,7 @@
 export type Collection = { id: string; name: string; ids: string[] };
 
 export const COLLECTIONS_KEY = "stamp-book:collections";
-/** Navigation tabs for a collection are this prefix plus its id, next to "favorites" and the categories. */
+/** A collection is chosen like a tag: this prefix plus its id, next to "favorites". */
 export const COLLECTION_TAB = "c:";
 
 export const collectionTab = (id: string) => `${COLLECTION_TAB}${id}`;

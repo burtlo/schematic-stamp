@@ -1,5 +1,5 @@
 /**
- * The colour behind the drawn pictures, set for a category, a collection, Favorites, a tag or everything, so that small
+ * The colour behind the drawn pictures, set for a collection, Favorites, a tag or everything, so that small
  * decorations tell themselves apart from large builds. Kept in this browser, like the collections.
  * No picture is drawn again: the filter that traces the build (pictureOutline.ts) lays it on another colour.
  */
@@ -56,7 +56,7 @@ export function placeBackdrop(set: Backdrops, place: string): BackdropId {
 }
 
 /**
- * The colour behind a stamp: what you put together yourself says more than a tag, and a tag more than the category.
+ * The colour behind a stamp: what you put together yourself says more than a tag, and a tag more than its folder.
  * In a collection with a colour everything has that colour, whatever else it is in.
  */
 export function stampBackdrop(

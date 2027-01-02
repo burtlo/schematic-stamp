@@ -1,6 +1,6 @@
 /**
  * On a screen too narrow for a panel on each side the tabs along the edge lead to four places: the start page, the
- * stamps (the full-screen gallery, with the list of categories behind it), the build in 3D, and the build's own panel.
+ * stamps (the full-screen gallery, with the panel to import and share behind it), the build in 3D, and the build's own panel.
  * styles.css lays them out from what is set on the page here: data-phone, data-pane, data-tall and data-typing.
  */
 import { icon, type IconName } from "../icons/icons";
@@ -89,7 +89,7 @@ export function mountPhoneLayout(hudRoot: HTMLElement, gallery: Gallery): void {
     const button = (event.target as HTMLElement).closest<HTMLButtonElement>("[data-pane-tab]");
     const next = button?.dataset.paneTab as Pane | "home" | undefined;
     if (next === "home") return gallery.home();
-    // The categories lie under the same tab as the gallery: it leads back there.
+    // The stamps panel lies under the same tab as the gallery: it leads back there.
     if (next && (next !== pane || (next === "stamps" && !gallery.isOpen()))) go(next);
   });
 

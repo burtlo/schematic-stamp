@@ -21,11 +21,11 @@ describe("stampHud", () => {
     assert.equal(stamp.schem, "/library/japanese_houses/japanese-houses-0001-x-249-z-1546/schematic.schem");
     assert.equal(stamp.previews.length, 4);
     assert.equal(stamp.previews[3], "/library/japanese_houses/japanese-houses-0001-x-249-z-1546/preview_3.png");
-    assert.deepEqual(stamp.tags, ["japanese_houses"]);
+    assert.deepEqual(stamp.tags, [], "its folder is not a tag");
     assert.deepEqual(stamp.materials, []);
   });
 
-  it("searches everything at the top level and only the open category inside one", () => {
+  it("searches every stamp, or only Favorites", () => {
     const { stamps } = hydrateCatalog({
       categories: ["redstone", "boats"],
       stamps: [
@@ -34,10 +34,9 @@ describe("stampHud", () => {
         { id: "clock", category: "redstone", name: "Clock" },
       ],
     });
-    const ids = (tab: string, q: string, fav: string[] = []) => filterStamps(stamps, tab, q, fav).map((s) => s.id);
+    const ids = (group: string, q: string, fav: string[] = []) => filterStamps(stamps, group, q, fav).map((s) => s.id);
     assert.deepEqual(ids("", "silver"), ["silver-brewer", "silver-sloop"]);
-    assert.deepEqual(ids("redstone", "silver"), ["silver-brewer"]);
-    assert.deepEqual(ids("redstone", ""), ["silver-brewer", "clock"]);
+    assert.deepEqual(ids("", ""), ["silver-brewer", "silver-sloop", "clock"]);
     assert.deepEqual(ids("", "boats"), ["silver-sloop"]);
     assert.deepEqual(ids("favorites", "silver", ["silver-sloop", "clock"]), ["silver-sloop"]);
   });
@@ -50,27 +49,28 @@ describe("stampHud", () => {
         { id: "torch", category: "redstone", name: "Torch clock", facts: [["Noise", "Silent"]] },
       ],
     });
-    assert.deepEqual(filterStamps(stamps, "redstone", "silent", []).map((s) => s.id), ["torch"]);
+    assert.deepEqual(filterStamps(stamps, "", "silent", []).map((s) => s.id), ["torch"]);
     assert.equal(factsHtml(stamps[0]), "<dt>Noise</dt><dd>Loud: clicks</dd>");
     assert.equal(factsHtml({}), "");
   });
 
-  it("filters a collection by its members, and any place by the blocks chosen", () => {
+  it("filters a collection by its members, and adds up with tags and blocks", () => {
     const { stamps } = hydrateCatalog({
       categories: ["redstone", "boats"],
       stamps: [
         { id: "silver-brewer", category: "redstone", name: "Silver Brewer" },
         { id: "silver-sloop", category: "boats", name: "Silver Sloop" },
-        { id: "clock", category: "redstone", name: "Clock" },
+        { id: "clock", category: "redstone", name: "Clock", tags: ["redstone"] },
       ],
     });
-    const ids = (tab: string, q: string, options = {}) => filterStamps(stamps, tab, q, [], options).map((s) => s.id);
-    assert.deepEqual(ids("c:mine", "", { members: ["clock", "silver-sloop"] }), ["silver-sloop", "clock"], "any category, in library order");
+    const ids = (group: string, q: string, options = {}) => filterStamps(stamps, group, q, [], options).map((s) => s.id);
+    assert.deepEqual(ids("c:mine", "", { members: ["clock", "silver-sloop"] }), ["silver-sloop", "clock"], "in library order");
     assert.deepEqual(ids("c:mine", "silver", { members: ["clock", "silver-sloop"] }), ["silver-sloop"]);
     assert.deepEqual(ids("c:gone", ""), [], "a collection with no members shows nothing");
     assert.deepEqual(ids("", "", { withBlocks: new Set(["clock", "silver-sloop"]) }), ["silver-sloop", "clock"]);
-    assert.deepEqual(ids("redstone", "", { withBlocks: new Set(["clock", "silver-sloop"]) }), ["clock"]);
-    assert.deepEqual(ids("redstone", "", { withBlocks: null }), ["silver-brewer", "clock"], "null is no block filter");
+    assert.deepEqual(ids("c:mine", "", { members: ["clock", "silver-sloop"], withTags: ["redstone"] }), ["clock"]);
+    assert.deepEqual(ids("", "", { withTags: ["redstone"], withBlocks: new Set(["silver-sloop"]) }), []);
+    assert.deepEqual(ids("", "", { withTags: ["redstone"], withBlocks: null }), ["clock"], "null is no block filter");
   });
 
   it("tells what a build takes to carry", () => {
@@ -113,7 +113,7 @@ describe("stampHud", () => {
     assert.equal(rows[0].name, "Oak");
   });
 
-  it("labels favorites first and title-cases categories", () => {
+  it("names favorites and title-cases folders", () => {
     assert.equal(label("favorites"), "Favorites");
     assert.equal(label("fish_drying"), "Fish Drying");
     assert.equal(label("details"), "Details");

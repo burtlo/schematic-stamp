@@ -21,7 +21,6 @@ export type StartPageOptions = {
   covers: ReadonlySet<string>;
   recent: () => Stamp[];
   favorites: () => Stamp[];
-  label: (category: string) => string;
   /** `picture` is the one that was clicked, or that stands for the build. */
   open: (stamp: Stamp, picture?: HTMLImageElement | null) => void;
   openFavorites: () => void;
@@ -45,7 +44,10 @@ export function pickSome<T>(from: T[], count: number, seed: number): T[] {
   return picked;
 }
 
-/** The newest stamps, a few of each category, so one large pack does not take the whole row. */
+/** What it is, in its first tags. */
+const saidOf = ({ tags = [] }: Stamp) => tags.slice(0, 2).join(" · ");
+
+/** The newest stamps, a few of each folder, so one large pack does not take the whole row. */
 export function newest(stamps: Stamp[], count: number): Stamp[] {
   const taken = new Map<string, number>();
   return [...stamps]
@@ -79,7 +81,7 @@ export function mountStartPage(options: StartPageOptions): StartPage {
   const today = Math.floor(Date.now() / 86_400_000);
 
   const card = (stamp: Stamp, more = "") =>
-    `<button type="button" class="start-card${more}" data-open="${esc(stamp.id)}" title="${esc(stamp.name)}"><span class="start-pic"${backdropAttrs(stamp)}><img class="${outlineOf(stamp)}" src="${esc(pictureOf(stamp))}" alt="" loading="lazy" decoding="async"></span><span class="start-name">${esc(stamp.name)}</span><span class="start-from">${esc(options.label(stamp.category))}</span></button>`;
+    `<button type="button" class="start-card${more}" data-open="${esc(stamp.id)}" title="${esc(stamp.name)}"><span class="start-pic"${backdropAttrs(stamp)}><img class="${outlineOf(stamp)}" src="${esc(pictureOf(stamp))}" alt="" loading="lazy" decoding="async"></span><span class="start-name">${esc(stamp.name)}</span><span class="start-from">${esc(saidOf(stamp))}</span></button>`;
   const row = (title: string, stamps: Stamp[], extra = "") =>
     stamps.length ? `<section class="start-row" aria-label="${esc(title)}"><h2>${esc(title)}${extra}</h2><div class="start-cards">${stamps.slice(0, ROW).map((stamp) => card(stamp)).join("")}</div></section>` : "";
 
@@ -96,7 +98,7 @@ export function mountStartPage(options: StartPageOptions): StartPage {
     return `
       <header class="start-head"><div><h1>Stamp Book</h1><p>${count}</p></div>
         <button type="button" class="start-surprise" data-surprise title="Open any build">${icon("sparkles", 18)}<span>Surprise me</span></button></header>
-      ${hero ? `<section class="start-hero" aria-label="${recent.length ? "Last opened" : "Today's build"}">${card(hero, " start-big")}<div class="start-beside"><h2>${recent.length ? "Pick up where you left off" : "Today's build"}</h2><p class="start-hero-name">${esc(hero.name)}</p><p>${esc([options.label(hero.category), hero.size].filter(Boolean).join(" · "))}</p><button type="button" class="start-open" data-open="${esc(hero.id)}">Open</button></div></section>` : ""}
+      ${hero ? `<section class="start-hero" aria-label="${recent.length ? "Last opened" : "Today's build"}">${card(hero, " start-big")}<div class="start-beside"><h2>${recent.length ? "Pick up where you left off" : "Today's build"}</h2><p class="start-hero-name">${esc(hero.name)}</p><p>${esc([saidOf(hero), hero.size].filter(Boolean).join(" · "))}</p><button type="button" class="start-open" data-open="${esc(hero.id)}">Open</button></div></section>` : ""}
       ${row("Opened lately", recent.slice(1))}
       ${row("Favorites", favorites, favorites.length ? `<button type="button" class="link" data-favorites>See all ${favorites.length}</button>` : "")}
       ${row(fromGame ? "Photos from the game" : "Have a look", looks)}

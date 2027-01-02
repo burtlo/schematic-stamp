@@ -2,11 +2,11 @@
  * Dev-only browser automation for the stamp viewer.
  *
  * From the dev server's console (npm run dev):
- *   await __stampStress.walk({ perCategory: 6 })   // load stamps across every category
+ *   await __stampStress.walk({ perTag: 6 })   // load stamps across a spread of tags
  *   await __stampStress.rapid({ clicks: 15 })      // click through stamps faster than they load
  *   await __stampStress.layers()                   // toggle slice layers on the current stamp
  *
- *   await __stampStress.scroll()                   // fling through every category's grid
+ *   await __stampStress.scroll()                   // fling through the grid, all stamps and a few tags
  *
  * Each returns a report: timings plus a list of failures (empty = all good).
  */
@@ -57,17 +57,18 @@ async function waitFor<T>(check: () => T | null | false | undefined, timeoutMs: 
   return null;
 }
 
-function tabs(): HTMLButtonElement[] {
-  return [...document.querySelectorAll<HTMLButtonElement>(".hud-cat")].filter((b) => b.dataset.tab !== "favorites");
-}
+/** "" is every stamp. */
+const TAGS = ["", "redstone", "house", "boat", "tree", "furniture"];
 
 function thumbs(): HTMLButtonElement[] {
   return [...document.querySelectorAll<HTMLButtonElement>("#hud-library-grid .hud-thumb")];
 }
 
-async function openTab(tab: string): Promise<number> {
+async function openTag(tag: string): Promise<number> {
   const started = performance.now();
-  tabs().find((b) => b.dataset.tab === tab)?.click();
+  const search = document.querySelector<HTMLInputElement>("#hud-search")!;
+  search.value = tag && `tag:"${tag}"`;
+  search.dispatchEvent(new Event("input", { bubbles: true }));
   await frame();
   await frame();
   return Math.round(performance.now() - started);
@@ -118,36 +119,36 @@ function stats(values: number[]) {
   return { n: sorted.length, median: pick(0.5), p90: pick(0.9), max: sorted[sorted.length - 1] ?? 0 };
 }
 
-/** Load a spread of stamps (first, last, and evenly spaced) from every category. */
-async function walk({ perCategory = 6, categories }: { perCategory?: number; categories?: string[] } = {}) {
+/** Load a spread of stamps (first, last, and evenly spaced) from each of these tags. */
+async function walk({ perTag = 6, tags = TAGS }: { perTag?: number; tags?: string[] } = {}) {
   const failures: string[] = [];
-  const results: { category: string; tabMs: number; picks: Awaited<ReturnType<typeof pickAndVerify>>[] }[] = [];
+  const results: { tag: string; openMs: number; picks: Awaited<ReturnType<typeof pickAndVerify>>[] }[] = [];
   const before = debug().snapshot();
-  for (const tab of categories ?? tabs().map((b) => b.dataset.tab!)) {
-    const tabMs = await openTab(tab);
+  for (const tag of tags) {
+    const openMs = await openTag(tag);
     const all = hud().visibleIds();
     if (!all.length) {
-      failures.push(`${tab}: empty grid`);
+      failures.push(`${tag}: empty grid`);
       continue;
     }
     const picks: Awaited<ReturnType<typeof pickAndVerify>>[] = [];
     const indices = new Set<number>([0, all.length - 1]);
-    for (let i = 1; indices.size < Math.min(perCategory, all.length); i++) {
-      indices.add(Math.floor((i * all.length) / perCategory) % all.length);
+    for (let i = 1; indices.size < Math.min(perTag, all.length); i++) {
+      indices.add(Math.floor((i * all.length) / perTag) % all.length);
     }
     for (const index of indices) picks.push(await pickAndVerify(all[index], failures));
     const domTiles = thumbs().length;
-    if (domTiles > 400) failures.push(`${tab}: ${domTiles} tiles in the DOM (virtualisation off?)`);
-    results.push({ category: tab, tabMs, picks });
+    if (domTiles > 400) failures.push(`${tag}: ${domTiles} tiles in the DOM (virtualisation off?)`);
+    results.push({ tag, openMs, picks });
   }
   const after = debug().snapshot();
   return {
     failures,
     load: stats(results.flatMap((r) => r.picks.map((p) => p.readyMs))),
     click: stats(results.flatMap((r) => r.picks.map((p) => p.clickMs))),
-    tabs: results.map((r) => ({
-      category: r.category,
-      tabMs: r.tabMs,
+    tags: results.map((r) => ({
+      tag: r.tag,
+      openMs: r.openMs,
       loads: r.picks.map((p) => p.readyMs),
       maxVertices: Math.max(...r.picks.map((p) => p.vertices)),
     })),
@@ -156,9 +157,9 @@ async function walk({ perCategory = 6, categories }: { perCategory?: number; cat
 }
 
 /** Click stamps faster than they can load; the last click must win and nothing may leak. */
-async function rapid({ clicks = 15, gapMs = 40, tab }: { clicks?: number; gapMs?: number; tab?: string } = {}) {
+async function rapid({ clicks = 15, gapMs = 40, tag }: { clicks?: number; gapMs?: number; tag?: string } = {}) {
   const failures: string[] = [];
-  if (tab) await openTab(tab);
+  if (tag) await openTag(tag);
   const all = hud().visibleIds();
   const before = debug().snapshot();
   const started = performance.now();
@@ -293,13 +294,13 @@ async function layers() {
   };
 }
 
-/** Fling the library grid top-to-bottom in every category; frames must keep coming. */
-async function scroll({ steps = 30, categories }: { steps?: number; categories?: string[] } = {}) {
+/** Fling the library grid top-to-bottom for each of these tags; frames must keep coming. */
+async function scroll({ steps = 30, tags = TAGS }: { steps?: number; tags?: string[] } = {}) {
   const failures: string[] = [];
   const scroller = document.querySelector<HTMLElement>(".hud-library-scroll")!;
-  const out: { category: string; worstFrameMs: number; maxTiles: number }[] = [];
-  for (const tab of categories ?? tabs().map((b) => b.dataset.tab!)) {
-    await openTab(tab);
+  const out: { tag: string; worstFrameMs: number; maxTiles: number }[] = [];
+  for (const tag of tags) {
+    await openTag(tag);
     let worst = 0;
     let maxTiles = 0;
     for (let i = 0; i <= steps; i++) {
@@ -310,14 +311,14 @@ async function scroll({ steps = 30, categories }: { steps?: number; categories?:
       worst = Math.max(worst, performance.now() - t);
       const tiles = thumbs();
       maxTiles = Math.max(maxTiles, tiles.length);
-      if (!tiles.length && hud().visibleIds().length) failures.push(`${tab}: empty window at step ${i}`);
+      if (!tiles.length && hud().visibleIds().length) failures.push(`${tag}: empty window at step ${i}`);
     }
     // The last stamp must be reachable at the very bottom.
     const ids = hud().visibleIds();
-    if (ids.length && !tile(ids[ids.length - 1])) failures.push(`${tab}: last stamp not rendered at bottom`);
-    out.push({ category: tab, worstFrameMs: Math.round(worst), maxTiles });
+    if (ids.length && !tile(ids[ids.length - 1])) failures.push(`${tag}: last stamp not rendered at bottom`);
+    out.push({ tag, worstFrameMs: Math.round(worst), maxTiles });
   }
-  return { failures, categories: out };
+  return { failures, tags: out };
 }
 
 export function installStress(): void {

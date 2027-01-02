@@ -2,17 +2,18 @@ import { icon } from "../icons/icons";
 import { popOut } from "../viewer/popOut";
 import type { TagCount } from "./tags";
 
-/** Somewhere to browse: everything, Favorites, a collection or a category. `picture` is the HTML of its picture. */
+/** Everything, Favorites or a collection. `picture` is the HTML of its picture. */
 export type MenuPlace = { tab: string; label: string; count: number; unit: string; picture: string; attrs: string };
+/** A tag, the ones on most builds with a picture. */
+export type MenuTag = TagCount & { picture?: string; attrs?: string };
 
 export type PlaceMenuOptions = {
-  /** The name of the place now open, at the top of the book. */
+  /** The name at the top of the gallery, or of the stamps panel. */
   button: () => HTMLButtonElement;
   places: () => MenuPlace[];
-  tab: () => string;
-  /** The tags to offer for what is typed in the box: the common ones of this place while it is empty. */
-  tags: (query: string) => TagCount[];
-  /** The tags chosen now. */
+  /** The tags to offer for what is typed in the box: the common ones among the stamps shown while it is empty. */
+  tags: (query: string) => MenuTag[];
+  /** The tags chosen now, Favorites and collections among them. */
   tagsOn: () => string[];
   goTo: (tab: string) => void;
   toggleTag: (tag: string) => void;
@@ -26,18 +27,18 @@ const number = (count: number) => count.toLocaleString("en-US");
 /** What the button shows, and the top of the panel over it: the same, so the name stays put while the panel opens. */
 export const placeNameHtml = (label: string, count: number | null = null) => `<span class="place-name">${esc(label)}${count === null ? "" : ` (${number(count)})`}</span>${icon("chevronDown", 16)}`;
 
-/** Categories with their pictures, and tags, in a panel that grows out of the name of the place. */
-export function mountPlaceMenu({ button, places, tab, tags, tagsOn, goTo, toggleTag }: PlaceMenuOptions): PlaceMenu {
+/** Favorites, the collections and the tags with their pictures, in a panel that grows out of the name of the place. */
+export function mountPlaceMenu({ button, places, tags, tagsOn, goTo, toggleTag }: PlaceMenuOptions): PlaceMenu {
   const pop = document.createElement("section");
   pop.className = "pop-out place-menu";
-  pop.setAttribute("aria-label", "Categories and tags");
+  pop.setAttribute("aria-label", "Tags, Favorites and collections");
   pop.innerHTML = `
     <button type="button" class="pop-head" aria-label="Close"></button>
-    <input type="search" class="place-find" placeholder="Find a category or tag" aria-label="Find a category or tag" autocomplete="off">
+    <input type="search" class="place-find" placeholder="Find a tag or collection" aria-label="Find a tag or collection" autocomplete="off">
     <div class="place-body">
-      <div class="place-list" role="group" aria-label="Categories"></div>
-      <div class="place-tags" role="group" aria-label="Tags"><h3></h3><div></div></div>
-      <p class="place-none" hidden>No category or tag has that in its name.</p>
+      <div class="place-list" role="group" aria-label="Favorites and collections"></div>
+      <div class="place-tags" role="group" aria-label="Tags"><h3>Tags</h3><div class="place-list"></div><div class="place-chips"></div></div>
+      <p class="place-none" hidden>No tag or collection has that in its name.</p>
     </div>`;
   document.body.append(pop);
   const $ = <T extends HTMLElement>(selector: string) => pop.querySelector<T>(selector)!;
@@ -65,17 +66,20 @@ export function mountPlaceMenu({ button, places, tab, tags, tagsOn, goTo, toggle
 
   function draw(): void {
     const wanted = find.value.trim().toLowerCase();
-    const all = places();
-    const shown = all.filter(({ tab, label }) => (wanted ? tab && label.toLowerCase().includes(wanted) : true));
-    const here = tab();
+    const on = tagsOn();
+    const shown = places().filter(({ tab, label }) => (wanted ? tab && label.toLowerCase().includes(wanted) : true));
     list.innerHTML = shown
-      .map(({ tab, label, count, unit, picture, attrs }) => `<button type="button" data-place="${esc(tab)}"${attrs}${tab === here ? ' aria-current="true"' : ""}>${picture}<span>${esc(label)}<small>${number(count)} ${count === 1 ? unit : `${unit}s`}</small></span></button>`)
+      .map(({ tab, label, count, unit, picture, attrs }) => `<button type="button" data-place="${esc(tab)}"${attrs}${tab ? ` aria-pressed="${on.includes(tab)}"` : ""}>${picture}<span>${esc(label)}<small>${number(count)} ${count === 1 ? unit : `${unit}s`}</small></span></button>`)
       .join("");
     const found = tags(wanted);
-    const on = tagsOn();
-    tagBox.querySelector("h3")!.textContent = wanted || !here ? "Tags" : `Tags in ${all.find(({ tab }) => tab === here)?.label ?? "here"}`;
-    tagBox.querySelector("div")!.innerHTML = found
-      .map(({ tag, count }) => `<button type="button" data-place-tag="${esc(tag)}" aria-pressed="${on.includes(tag)}" title="Show stamps tagged ${esc(tag)}">${esc(tag.replaceAll("_", " "))}<small>${number(count)}</small></button>`)
+    const said = ({ tag, attrs = "" }: MenuTag) => `type="button" data-place-tag="${esc(tag)}"${attrs} aria-pressed="${on.includes(tag)}" title="Show stamps tagged ${esc(tag)}"`;
+    const pictured = found.filter(({ picture }) => picture);
+    tagBox.querySelector(".place-list")!.innerHTML = pictured
+      .map((each) => `<button ${said(each)}>${each.picture}<span>${esc(each.tag)}<small>${number(each.count)} ${each.count === 1 ? "build" : "builds"}</small></span></button>`)
+      .join("");
+    tagBox.querySelector(".place-chips")!.innerHTML = found
+      .filter(({ picture }) => !picture)
+      .map((each) => `<button ${said(each)}>${esc(each.tag)}<small>${number(each.count)}</small></button>`)
       .join("");
     list.hidden = !shown.length;
     tagBox.hidden = !found.length;
