@@ -2438,8 +2438,10 @@ test("back and forward: buttons, keys and the browser's own go through the stamp
   await page.keyboard.press("o");
   await expect(page.locator(".book-pages")).toBeVisible();
   await page.goBack();
-  await expect(page.locator(".book-pages")).toHaveCount(0);
-  await expect(title).toHaveText(andGate.name);
+  await expect(page.locator(".book-view")).toHaveCount(0);
+  await expect(page.locator(".book-pages")).toBeHidden();
+  // The gallery keeps its own title where it waits, out of sight.
+  await expect(page.locator("#hud-materials-title .title-name")).toHaveText(andGate.name);
   expect(errors.filter((message) => !message.startsWith("Failed to load resource"))).toEqual([]);
 });
 
@@ -3359,7 +3361,8 @@ test("book page: palettes keep the picture's angle and mark new blocks; similar 
 
   // Open is the way out, on the palette shown.
   await about.locator(".page-open").click();
-  await expect(about).toHaveCount(0);
+  await expect(page.locator(".book-view")).toHaveCount(0);
+  await expect(about).toBeHidden();
   await expect(page.locator("#hud-materials-title")).toHaveText(third.name);
   expect(errors.filter((text) => !text.startsWith("Failed to load resource"))).toEqual([]);
 });

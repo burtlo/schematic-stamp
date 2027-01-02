@@ -189,6 +189,11 @@ export function mountBookView(source: BookSource): BookView {
   let focus = 0;
   let other: Stamp | null = null;
   let gallery: VirtualGrid | null = null;
+  /**
+   * The gallery that was closed last, on its way out or out of sight: it stays in the document, so that opening it
+   * again has nothing to build, lay out and load a second time. Out of sight it is no `.book-view`.
+   */
+  let away: { node: HTMLElement; gallery: VirtualGrid; phone: boolean } | null = null;
   let photos: PhotoButton | null = null;
   /** The tiles on screen were drawn to be picked. */
   let marked = false;
@@ -457,6 +462,7 @@ export function mountBookView(source: BookSource): BookView {
       },
       2,
       () => shape().rowHeight,
+      true,
     );
   }
 
@@ -706,7 +712,10 @@ export function mountBookView(source: BookSource): BookView {
     node.querySelector(".book-foot")!.append(corner);
     returnCorner = () => {
       returnCorner = null;
-      corner.replaceWith(corner.cloneNode(true));
+      // A picture of it stays to leave with the gallery.
+      const left = corner.cloneNode(true) as HTMLElement;
+      left.dataset.left = "";
+      corner.replaceWith(left);
       home.append(corner);
     };
   }
@@ -714,8 +723,25 @@ export function mountBookView(source: BookSource): BookView {
   function open(): void {
     if (el) return;
     layout = source.layout();
-    el = build();
-    document.body.append(el);
+    const phone = document.documentElement.hasAttribute("data-phone");
+    // Built for a phone or for a wide window, it only suits the same.
+    if (away && away.phone !== phone) away.node.remove();
+    const kept = away?.phone === phone ? away : null;
+    away = null;
+    if (kept) {
+      el = kept.node;
+      el.querySelector(".book-foot [data-left]")?.remove();
+      el.className = "book-view";
+      el.inert = false;
+      el.querySelector<HTMLSelectElement>(".book-sort")!.value = source.sort();
+      el.querySelector<HTMLElement>(".book-filters")!.scrollTop = 0;
+      // A button without what the last gallery made it do.
+      const old = el.querySelector<HTMLElement>(".book-photos")!;
+      old.replaceWith(old.cloneNode(true));
+    } else {
+      el = build();
+      document.body.append(el);
+    }
     stamps = source.stamps();
     const at = stamps.findIndex((stamp) => stamp.id === source.selectedId());
     focus = Math.max(0, at);
@@ -723,14 +749,18 @@ export function mountBookView(source: BookSource): BookView {
     const body = el.querySelector<HTMLElement>(".book-body")!;
     if (facing !== null) facing = facingWidth(facing, body.clientWidth);
     applyFacing(body);
-    gallery = mountGallery(el);
-    shadeEdges(el.querySelector<HTMLElement>(".book-pages")!);
+    if (kept) gallery = kept.gallery;
+    else {
+      gallery = mountGallery(el);
+      shadeEdges(el.querySelector<HTMLElement>(".book-pages")!);
+    }
     // It says how it stands while it is made, and the page is drawn below anyway.
     photos = mountPhotoButton(el.querySelector<HTMLButtonElement>(".book-photos")!, () => {
       if (el && photos) renderFacing();
     });
     marked = false;
-    gallery.setItems(stamps.length, focus);
+    if (kept) gallery.resume(stamps.length, focus);
+    else gallery.setItems(stamps.length, focus);
     renderHead();
     renderFacing();
     if (stamps.length) showFocus("center");
@@ -746,12 +776,22 @@ export function mountBookView(source: BookSource): BookView {
     el.querySelector<HTMLElement>(`[data-index="${focus}"]`)?.focus({ preventScroll: true });
   }
 
+  /** The gallery has left the screen: out of sight, unless it is open again or another one took its place. */
+  function putAway(node: HTMLElement): void {
+    if (node === el) return;
+    if (node !== away?.node) return node.remove();
+    node.querySelector(".book-foot [data-left]")?.remove();
+    node.className = "book-kept";
+    node.inert = true;
+  }
+
   /** `back` to the stamp in the 3D view, whose picture goes there if it is on screen. */
   function close(back = true): void {
     if (!el) return;
     const open = back && stamps.find((stamp) => stamp.id === source.selectedId());
     if (open) takeOff(open.id, pictureOf(open));
     const node = el;
+    away = { node, gallery: gallery!, phone: document.documentElement.hasAttribute("data-phone") };
     el = null;
     gallery = null;
     source.game.close();
@@ -764,7 +804,7 @@ export function mountBookView(source: BookSource): BookView {
     source.placeMenu.close();
     source.onClose();
     returnCorner?.();
-    pullDrawer(node, source.sides(), false, () => node.remove());
+    pullDrawer(node, source.sides(), false, () => putAway(node));
   }
 
   return { open, close: () => close(), leave: () => close(false), isOpen: () => !!el, refresh, toStart, refreshShare: renderShare, refreshPage: () => void (el && renderFacing()), photos: () => photos };

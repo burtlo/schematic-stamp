@@ -1940,7 +1940,7 @@ kbd {
 .hud-library-foot { gap: 0.35rem; }
 
 /* The Book: the stamps full screen in one scroll, with the one you are on open large beside them. */
-.book-view {
+.book-view, .book-kept {
   position: fixed;
   inset: 0;
   z-index: 100;
@@ -1948,6 +1948,8 @@ kbd {
   padding: 0.75rem;
   color: var(--text);
 }
+/* Closed, the gallery stays where it was, laid out and with its pictures, for the next time (bookView.ts). */
+.book-kept { visibility: hidden; pointer-events: none; }
 .book-scrim { position: absolute; inset: 0; background: var(--bg); }
 /* The Stamps panel pulled out (viewer/drawerMotion.ts): what both have is in the same place in both. */
 .book-drawer { position: relative; isolation: isolate; display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 0.5rem 0.3rem 0.5rem 0.75rem; border: 1px solid transparent; }

@@ -19,6 +19,11 @@ export type VirtualGrid = {
   endOf: (index: number) => number;
   /** First/last item index currently in the DOM. */
   range: () => [number, number];
+  /**
+   * As `setItems` with `show`, for a grid made to remember its tiles that was out of sight for a while: the tiles that
+   * are there stay, with their pictures, if they would be drawn the same now.
+   */
+  resume: (count: number, show: number) => void;
 };
 
 export function rowWindow(
@@ -36,7 +41,8 @@ export function rowWindow(
 
 /**
  * `columns` and `fixedRowHeight` are read on every render, so a layout switch (grid ↔ list) only needs
- * a refresh. With no fixed row height, tiles are square: as tall as one column is wide.
+ * a refresh. With no fixed row height, tiles are square: as tall as one column is wide. With `remembers`,
+ * `renderTiles` is asked for one tile at a time, and what it gave is kept for `resume` to compare.
  */
 export function createVirtualGrid(
   scroller: HTMLElement,
@@ -46,6 +52,7 @@ export function createVirtualGrid(
   afterRender: () => void,
   overscan = 3,
   fixedRowHeight: () => number | null = () => null,
+  remembers = false,
 ): VirtualGrid {
   const cols = () => Math.max(1, typeof columnsOf === "function" ? columnsOf() : columnsOf);
   let count = 0;
@@ -53,6 +60,10 @@ export function createVirtualGrid(
   let raf = 0;
   /** What the tiles were last all drawn for. */
   let width = -1;
+  /** What each tile in place was drawn from, if they are remembered. */
+  let drawn: string[] = [];
+  const htmlOf = (from: number, to: number): string[] =>
+    remembers ? Array.from({ length: to - from }, (_, i) => renderTiles(from + i, from + i + 1)) : [renderTiles(from, to)];
 
   function metrics() {
     const style = getComputedStyle(grid);
@@ -80,14 +91,27 @@ export function createVirtualGrid(
     grid.style.paddingTop = `${firstRow * rowHeight}px`;
     const after = Math.max(0, rows - lastRow - 1);
     grid.style.paddingBottom = `${Math.max(0, after * rowHeight - (after ? 0 : gap))}px`;
-    if (overlaps) {
+    if (force && remembers && count > 0 && start === oldStart && end - 1 === oldLast && grid.childElementCount === drawn.length) {
+      // The same tiles again: only those that come out differently are made anew, so the others keep their pictures.
+      const fresh = htmlOf(start, end);
+      const tiles = [...grid.children];
+      fresh.forEach((html, i) => {
+        if (html !== drawn[i]) tiles[i].outerHTML = html;
+      });
+      drawn = fresh;
+    } else if (overlaps) {
       // Scrolling: keep the tiles still in view so their pictures never reload or flash.
       for (let i = oldStart; i < start; i++) grid.firstElementChild?.remove();
       for (let i = oldLast; i > end - 1; i--) grid.lastElementChild?.remove();
-      if (start < oldStart) grid.insertAdjacentHTML("afterbegin", renderTiles(start, oldStart));
-      if (end - 1 > oldLast) grid.insertAdjacentHTML("beforeend", renderTiles(oldLast + 1, end));
+      const before = start < oldStart ? htmlOf(start, oldStart) : [];
+      const behind = end - 1 > oldLast ? htmlOf(oldLast + 1, end) : [];
+      if (before.length) grid.insertAdjacentHTML("afterbegin", before.join(""));
+      if (behind.length) grid.insertAdjacentHTML("beforeend", behind.join(""));
+      if (remembers) drawn = [...before, ...drawn.slice(Math.max(0, start - oldStart), drawn.length - Math.max(0, oldLast - end + 1)), ...behind];
     } else {
-      grid.innerHTML = count ? renderTiles(start, end) : renderTiles(0, 0);
+      const all = count ? htmlOf(start, end) : [];
+      grid.innerHTML = count ? all.join("") : renderTiles(0, 0);
+      drawn = remembers ? all : [];
     }
     afterRender();
   }
@@ -110,20 +134,37 @@ export function createVirtualGrid(
     render(next !== width);
   }).observe(scroller);
 
-  return {
-    setItems(next, show = -1) {
-      count = next;
-      scroller.scrollTop = 0;
-      if (show >= 0 && show < count) {
-        const { gap, rowHeight, offset, columns } = metrics();
-        const top = offset + Math.floor(show / columns) * rowHeight - (scroller.clientHeight - rowHeight + gap) / 2;
-        if (top > 0) {
-          // Room for the scroll position before the tiles are drawn, so they are drawn once, where they are seen.
-          grid.style.paddingBottom = `${Math.ceil(count / columns) * rowHeight}px`;
-          scroller.scrollTop = top;
-        }
+  /** Where to scroll to for item `show` in the middle, and how high all the rows are. */
+  function middle(show: number): { top: number; all: number } {
+    const { gap, rowHeight, offset, columns } = metrics();
+    return { top: Math.max(0, offset + Math.floor(show / columns) * rowHeight - (scroller.clientHeight - rowHeight + gap) / 2), all: Math.ceil(count / columns) * rowHeight };
+  }
+
+  function setItems(next: number, show = -1): void {
+    count = next;
+    scroller.scrollTop = 0;
+    if (show >= 0 && show < count) {
+      const { top, all } = middle(show);
+      if (top > 0) {
+        // Room for the scroll position before the tiles are drawn, so they are drawn once, where they are seen.
+        grid.style.paddingBottom = `${all}px`;
+        scroller.scrollTop = top;
       }
-      render(true);
+    }
+    render(true);
+  }
+
+  return {
+    setItems,
+    resume(next, show) {
+      const same = next === count && drawn.length > 0 && drawn.length === shown[1] - shown[0] + 1
+        && drawn.every((html, i) => html === renderTiles(shown[0] + i, shown[0] + i + 1));
+      if (!same) return setItems(next, show);
+      scroller.scrollTop = show >= 0 && show < count ? middle(show).top : 0;
+      const before = shown;
+      // Only the rows that come into view are drawn; the others keep their tiles.
+      render();
+      if (shown === before) afterRender();
     },
     refresh: () => render(true),
     endOf(index) {
