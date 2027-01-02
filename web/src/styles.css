@@ -1239,7 +1239,7 @@ kbd {
   font-size: 0.85rem;
   cursor: pointer;
 }
-.list-tabs button[hidden], .tab-off[hidden], .tab-steps[hidden] { display: none; }
+.list-tabs button[hidden], .tab-off[hidden] { display: none; }
 .list-tabs button:first-child { border-radius: 6px 0 0 6px; }
 .list-tabs button + button { margin-left: -1px; }
 .list-tabs button:last-child { border-radius: 0 6px 6px 0; }
@@ -1251,7 +1251,7 @@ kbd {
   color: var(--gold);
 }
 /* On the tab's corner, so the label stays where it is when something is hidden. */
-.tab-off, .tab-steps {
+.tab-off {
   position: absolute;
   z-index: 1;
   top: -0.4rem;
@@ -1259,17 +1259,17 @@ kbd {
   display: grid;
   place-items: center;
   box-sizing: border-box;
-  min-width: 1.2rem;
-  height: 1.2rem;
+  min-width: 1.25rem;
+  height: 1.25rem;
   padding: 0 0.3rem;
   border-radius: 999px;
   background: var(--gold);
+  line-height: 1;
+  text-box: trim-both cap alphabetic; /* Only the digits' own height is centered, not the room letters have below the line. */
   color: rgb(var(--panel-rgb));
   font-size: 0.75rem;
   font-weight: 700;
 }
-/* How many steps it is built in: an outline, as the filled one counts what is hidden. */
-.tab-steps { border: 1px solid var(--gold); background: rgb(var(--panel-rgb)); color: var(--gold); }
 .hud-materials ol[hidden] { display: none; }
 
 .hud-info {
@@ -2625,8 +2625,9 @@ button.page-over:hover { background: rgba(12, 20, 38, 0.85); }
 /* Build steps: pages in Block setup. The arrows and numbers keep their place while the page under them scrolls. */
 #hud-steps { display: flex; flex: 0 1 auto; flex-direction: column; min-height: 0; }
 #hud-steps[hidden], #steps-pager[hidden] { display: none; }
-/* A long page scrolls by itself, not the short list of notes under it. */
-#hud-steps:has(#steps-pager:not([hidden])) + ol { flex: none; max-height: 40%; }
+/* The start page keeps its height, with all there is to set under it. A step's own page says what to set in it, and has the room to itself. */
+#hud-steps:not(:has([data-paging])) { flex: none; max-height: 65%; }
+#hud-steps:not([hidden]):has([data-paging]) ~ :is(#hud-list-tools, #hud-settings-list) { display: none; }
 #steps-pager { display: flex; flex-direction: column; gap: 0.5rem; min-height: 0; padding: 0.2rem 0 0.5rem; }
 #steps-pager button { background: transparent; border: 1px solid var(--line); border-radius: 8px; color: var(--text); font: inherit; cursor: pointer; }
 #steps-pager button:hover:not(:disabled) { border-color: var(--gold); color: var(--gold); }
@@ -2649,11 +2650,13 @@ button.page-over:hover { background: rgba(12, 20, 38, 0.85); }
 #steps-pager .step-start:hover:not(:disabled) { color: rgb(var(--panel-rgb)); filter: brightness(1.1); }
 .step-place h4 { color: #5ee08a; }
 .step-remove h4 { color: #ff6b6b; }
-.step-set h4 { color: #ffb347; }
+.step-set h4, .step-hand h4 { color: #ffb347; }
+.step-hand ul:not(#_) { grid-template-columns: 1fr; }
+.step-hand small { display: block; color: var(--muted); font-size: 0.78rem; line-height: 1.3; }
 .step-auto h4 { color: #b79bff; }
 :root[data-theme="bright"] .step-place h4 { color: #14713a; }
 :root[data-theme="bright"] .step-remove h4 { color: #b3261e; }
-:root[data-theme="bright"] .step-set h4 { color: #8a4b00; }
+:root[data-theme="bright"] :is(.step-set, .step-hand) h4 { color: #8a4b00; }
 :root[data-theme="bright"] .step-auto h4 { color: #5b3cc4; }
 /* One row of equal parts that always fills the panel, however many steps there are. */
 .step-track { display: grid; flex: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 3px; }

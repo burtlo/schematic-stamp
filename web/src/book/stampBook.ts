@@ -1572,10 +1572,6 @@ export function mountStampHud(
     const setTab = root.querySelector<HTMLButtonElement>('[data-list="settings"]')!;
     const nothing = !setup.length && !settings.length;
     const inSteps = stamp.steps ?? 0;
-    const badge = setTab.querySelector<HTMLElement>(".tab-steps")!;
-    badge.textContent = inSteps ? String(inSteps) : "";
-    badge.hidden = !inSteps;
-    setTab.setAttribute("aria-label", inSteps ? `Block setup, build it in ${inSteps} steps` : "Block setup");
     setTab.title = nothing && inSteps
       ? `Build it yourself in ${inSteps} steps (. starts, L switches tabs)`
       : nothing
@@ -2263,7 +2259,7 @@ export function mountStampHud(
       <div class="list-tabs" role="tablist" aria-label="List">
         <button type="button" role="tab" data-list="visibility">Visibility<span class="tab-off" hidden></span></button>
         <button type="button" role="tab" data-list="design" title="Mix other blocks into one, in a pattern (L switches tabs)">Design</button>
-        <button type="button" role="tab" data-list="settings">Block setup<span class="tab-steps" hidden></span></button>
+        <button type="button" role="tab" data-list="settings">Block setup</button>
         <button type="button" role="tab" data-list="shopping" title="Everything to gather before you build (L switches tabs)">List</button>
         <button type="button" role="tab" data-list="rooms" title="The rooms on this floor: name them, and see what fits (L switches tabs)">Rooms</button>
         <button type="button" role="tab" data-list="furnish" title="Put furniture in the rooms (L switches tabs)">Furnish</button>
@@ -2273,6 +2269,7 @@ export function mountStampHud(
         <button type="button" data-scope="house" title="Every floor, the walls and the roof">Whole house</button>
       </div>
       <div class="hud-plans" id="hud-plans" hidden></div>
+      <div id="hud-steps" hidden></div>
       <div class="list-tools" id="hud-list-tools"></div>
       <div class="hud-visibility" id="hud-visibility">
         <section class="hud-blocks" aria-label="Blocks">
@@ -2300,7 +2297,6 @@ export function mountStampHud(
       </div>
       <ol id="hud-materials-list"></ol>
       </section>
-      <div id="hud-steps" hidden></div>
       <ol id="hud-settings-list" data-motion="settings" hidden></ol>
       <div class="hud-design design-ui" id="hud-design" hidden></div>
       <div class="hud-rooms" id="hud-rooms" hidden></div>

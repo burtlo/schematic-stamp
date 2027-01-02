@@ -65,7 +65,7 @@ import {
 import { choicesOn, floorCells, followHouse, partCells, partRows, sourcesOn, swapOn, swapParts, textureOn, withoutEmpty, type FloorCells, type FloorEdit, type SwapPart } from "./viewer/floorSwaps";
 import { buildPalettes, buildParts, wears, type BuildPalette, type PlacedSource } from "./viewer/buildPalette";
 import { isFlat, mixable, otherShapes, palettesFor, type Texture, type TextureChoice } from "./viewer/texture";
-import { occupiedBox, sameSize, standChanges, stepChanges, stepExtras, stepWork, type BuildStep } from "./viewer/buildSteps";
+import { occupiedBox, sameSize, standChanges, stepChanges, stepExtras, stepSettings, stepWork, type BuildStep } from "./viewer/buildSteps";
 import { floorTitle, mountFloorPicker } from "./viewer/floorPicker";
 import { PASSABLE, readHouse, type Floor, type FloorPlan, type HouseReader } from "./viewer/floors";
 import { measureRooms, nameRoom, readRoomNames, roomNames, roomOwners, writeRoomNames, type RoomFacts, type RoomName } from "./viewer/rooms";
@@ -692,7 +692,7 @@ async function showStep(at: number | null): Promise<void> {
     const { placed, removed, set } = stepChanges(before, after, emptyStates());
     const stands = standChanges(before, after);
     const changed = stands.set.map(({ to }) => to);
-    hud?.stepsPager.show(at, stepWork(before, after, emptyStates()));
+    hud?.stepsPager.show(at, stepWork(before, after, emptyStates()), stepSettings(before, after, itemName));
     // Everything is new in the first step, so nothing needs pointing out.
     if (before) {
       const { assets } = assetsReady;
@@ -1175,9 +1175,9 @@ function rowCells(row: ListRowHover): number[] {
   return cells;
 }
 
-/** Outline the shown blocks that Block setup lists; one on a hidden layer would leave its outline hanging in the air. */
+/** Outline the shown blocks that Block setup lists, but in a step only what changes in it; one on a hidden layer would leave its outline hanging in the air. */
 function showSettingsOutline(): void {
-  const rows = listView === "settings" && loaded ? hud?.selected()?.settings ?? [] : [];
+  const rows = listView === "settings" && loaded && !stepShows() ? hud?.selected()?.settings ?? [] : [];
   const wet = (loaded?.volume.palette ?? []).map((state) => parseState(state).props.waterlogged === "true");
   const cells = new Set(loaded ? shownCells(rows.flatMap((row) => row.cells), loaded.volume, hiddenVoxel) : []);
   const water = [...cells].filter((cell) => wet[loaded!.volume.blocks[cell]]);

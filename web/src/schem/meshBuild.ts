@@ -266,10 +266,14 @@ export function quadLight(quad: Quad, x: number, y: number, z: number, grid: Lig
   }));
 }
 
+/** How high an armour stand's eyes are, where the game takes its light: its feet may be in a dark hole under the floor. */
+const STAND_EYES = 1.7775;
+
 /** The one light a cart, a cushion or an armour stand is drawn in, as in the game: that of the open cell it is in, or the one above. */
 function standLight(stand: Stand, grid: LightGrid): { block: number; sky: number; tone: ArrayLike<number> } {
   const within = (v: number, size: number) => Math.min(size, Math.max(-1, Math.floor(v)));
-  const [x, y, z] = [within(stand.x, grid.width), within(stand.y + 0.5, grid.height), within(stand.z, grid.length)];
+  const lit = stand.y + (baseName(stand.state) === "minecraft:armor_stand" ? STAND_EYES : 0.5);
+  const [x, y, z] = [within(stand.x, grid.width), within(lit, grid.height), within(stand.z, grid.length)];
   const own = grid.cell(x, y, z);
   const at = grid.solid[own] ? grid.cell(x, within(y + 1, grid.height), z) : own;
   return { block: grid.block[at], sky: grid.sky[at], tone: grid.tones ? grid.tones.subarray(at * 3, at * 3 + 3) : grid.tone };
